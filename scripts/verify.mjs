@@ -107,7 +107,7 @@ try {
   await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png')
   await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png')
   await capturePose(page, 3.75, 48.0, -2.28, -0.18, 'previews/qa-4-2026-city-boulevard-bridge.png')
-  await capturePose(page, -2.6, -22.0, 0.85, 0.12, 'previews/qa-5-2026-landmark81-skyline.png')
+  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png')
 
   // Switch instantaneously to 2126 on the same compiled WebGL 2 session
   await page.evaluate(() => window.__setEra?.(true))

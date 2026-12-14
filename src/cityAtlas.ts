@@ -374,48 +374,98 @@ export function createHighRiseMaterials(rnd: () => number) {
     return mat
   })
 
-  // Dedicated Landmark 81 & Bitexco diagrid sapphire-steel curtain wall material
+  // Dedicated Landmark 81 Low-E silver-sapphire curtain wall atlas (4 tube-face variants x 6 panels, 32 floors)
   const lm = makeCanvas(1024, 1024)
   const lmOrm = makeCanvas(1024, 1024)
   const lmLight = makeCanvas(1024, 1024)
-  lm.fillStyle = '#203c52'
+  lm.fillStyle = '#25445c'
   lm.fillRect(0, 0, 1024, 1024)
-  lmOrm.fillStyle = '#ff20cc'
+  lmOrm.fillStyle = '#ff24dc'
   lmOrm.fillRect(0, 0, 1024, 1024)
   lmLight.fillStyle = '#000000'
   lmLight.fillRect(0, 0, 1024, 1024)
 
-  const lmRows = 24
-  const lmCols = 12
+  const lmRows = 32
+  const lmCols = 24
   const rw = 1024 / lmCols
   const rh = 1024 / lmRows
   for (let r = 0; r < lmRows; r++) {
     const y = r * rh
-    const skyBand = r % 8 === 0
+    const mech = r === 10 || r === 26
     for (let k = 0; k < lmCols; k++) {
       const x = k * rw
-      const warm = !skyBand && rnd() < 0.16
-      const g = lm.createLinearGradient(0, y, 0, y + rh)
-      g.addColorStop(0, skyBand ? '#1a2733' : warm ? '#f3c678' : '#2a5675')
-      g.addColorStop(1, skyBand ? '#233240' : warm ? '#98723e' : '#588db2')
-      lm.fillStyle = g
-      lm.fillRect(x + 3, y + 3, rw - 6, rh - 6)
-      if (warm) {
-        lmLight.fillStyle = rnd() < 0.5 ? '#ffe3a8' : '#8ad7ff'
-        lmLight.fillRect(x + 5, y + 5, rw - 10, rh - 10)
+      if (mech) {
+        lm.fillStyle = '#15202b'
+        lm.fillRect(x + 1, y + 3, rw - 2, rh - 6)
+        lm.fillStyle = '#273847'
+        for (let ly = 5; ly < rh - 5; ly += 4) {
+          lm.fillRect(x + 2, y + ly, rw - 4, 1.5)
+        }
+        lmOrm.fillStyle = '#ff9268'
+        lmOrm.fillRect(x, y, rw, rh)
+        continue
       }
-      // Subtle Sunset Reflection glint on glass facade
-      lm.fillStyle = 'rgba(255, 190, 118, 0.12)'
-      lm.fillRect(x + 3, y + rh * 0.45, rw - 6, rh * 0.2)
+
+      const tint = (rnd() - 0.5) * 0.16
+      const g = lm.createLinearGradient(0, y + 3, 0, y + rh - 2)
+      g.addColorStop(0, tint > 0 ? '#396485' : '#315774')
+      g.addColorStop(0.58, tint > 0 ? '#6e9ebb' : '#6593b0')
+      g.addColorStop(1, '#8eb8d1')
+      lm.fillStyle = g
+      lm.fillRect(x + 1.5, y + 3.5, rw - 3, rh - 5.5)
+
+      // Subtle sunset horizon reflection sheen across curtain panes
+      lm.fillStyle = `rgba(255, 208, 152, ${(0.09 + rnd() * 0.08).toFixed(3)})`
+      lm.fillRect(x + 1.5, y + rh * 0.34, rw - 3, rh * 0.28)
+
+      // Brushed metallic Low-E glass ORM (roughness ~0.14, metalness ~0.86)
+      lmOrm.fillStyle = '#ff24dc'
+      lmOrm.fillRect(x + 1.5, y + 3.5, rw - 3, rh - 5.5)
+
+      // Delicate twilight interior glints on ~6% of individual narrow panes
+      if (rnd() < 0.06) {
+        const col = rnd() < 0.55 ? '#d6f0ff' : '#ffe4b5'
+        lm.fillStyle = col
+        lm.globalAlpha = 0.26
+        lm.fillRect(x + 2.5, y + 5, rw - 5, rh - 8)
+        lm.globalAlpha = 1
+        lmLight.fillStyle = col
+        lmLight.fillRect(x + 2.5, y + 5, rw - 5, rh - 8)
+        lmLight.fillStyle = '#000000'
+        for (let by = 7; by < rh - 5; by += 5) {
+          lmLight.fillRect(x + 2, y + by, rw - 4, 2)
+        }
+      }
+
+      // Fine brushed-silver intermediate mullions
+      lm.fillStyle = '#b8cddb'
+      lm.fillRect(x - 0.8, y, 1.6, rh)
+      lmOrm.fillStyle = '#ff8268'
+      lmOrm.fillRect(x - 0.8, y, 1.6, rh)
     }
-    lm.fillStyle = skyBand ? '#9cb6c9' : '#8fa9bc'
-    lm.fillRect(0, y, 1024, skyBand ? 6 : 3)
-    lmOrm.fillStyle = '#ff52b0'
-    lmOrm.fillRect(0, y, 1024, 4)
+
+    // Dark slate floor spandrel + bright silver horizontal transom sill line
+    lm.fillStyle = '#203546'
+    lm.fillRect(0, y, 1024, 5)
+    lm.fillStyle = '#b8cddb'
+    lm.fillRect(0, y + 5, 1024, 1.5)
+    lmOrm.fillStyle = '#ff8268'
+    lmOrm.fillRect(0, y, 1024, 6.5)
   }
-  for (let k = 0; k <= lmCols; k++) {
-    lm.fillStyle = '#99b2c4'
-    lm.fillRect(k * rw - 1.5, 0, 3, 1024)
+
+  // Dark-anodized structural bundle reveal seams at every 6-panel tube boundary (u = 0, 0.25, 0.5, 0.75, 1.0)
+  for (let v = 0; v < 4; v++) {
+    const bx0 = v * 256
+    const bx1 = bx0 + 256
+    lm.fillStyle = '#172533'
+    lm.fillRect(bx0, 0, 3, 1024)
+    lm.fillRect(bx1 - 3, 0, 3, 1024)
+    lm.fillStyle = '#c7d9e6'
+    lm.fillRect(bx0 + 3, 0, 1.5, 1024)
+    lm.fillRect(bx1 - 4.5, 0, 1.5, 1024)
+    lmOrm.fillStyle = '#ff8268'
+    lmOrm.fillRect(bx0, 0, 5, 1024)
+    lmOrm.fillRect(bx1 - 5, 0, 5, 1024)
   }
 
   const landmarkMat = new T.MeshStandardMaterial({
@@ -426,7 +476,7 @@ export function createHighRiseMaterials(rnd: () => number) {
     metalness: 1,
     emissive: 0xffffff,
     emissiveMap: makeTex(lmLight, true, true),
-    emissiveIntensity: 0.55
+    emissiveIntensity: 0.36
   })
   landmarkMat.userData = { noAtlas: true, cityFacade: true }
 

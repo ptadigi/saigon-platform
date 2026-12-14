@@ -103,6 +103,46 @@ function towerMesh(
   return m
 }
 
+function landmarkTubeMesh(
+  parent: T.Object3D,
+  mat: T.Material,
+  x: number,
+  yBase: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+  floorH: number,
+  variantIdx: number
+) {
+  const geo = new T.BoxGeometry(1, 1, 1)
+  const uv = geo.attributes.uv
+  const norm = geo.attributes.normal
+  const rows = h / floorH
+  const vSpan = rows / 32
+  const v0 = ((variantIdx * 5) % 16) / 32
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(norm.getX(i))
+    const ny = Math.abs(norm.getY(i))
+    const uLocal = uv.getX(i)
+    const vLocal = uv.getY(i)
+    if (ny > 0.5) {
+      uv.setXY(i, 0.02 + uLocal * 0.21, 0.02)
+    } else {
+      const faceVariant = (nx > 0.5 ? variantIdx : variantIdx + 1) % 4
+      const u0 = faceVariant * 0.25
+      uv.setXY(i, u0 + uLocal * 0.25, v0 + vLocal * vSpan)
+    }
+  }
+  const m = new T.Mesh(geo, mat)
+  m.position.set(x, yBase + h / 2, z)
+  m.scale.set(w, h, d)
+  m.castShadow = true
+  m.receiveShadow = true
+  parent.add(m)
+  return m
+}
+
 function addPalmTree(
   parent: T.Group,
   leafMat: T.MeshStandardMaterial,
@@ -756,62 +796,146 @@ export async function buildCity(root: T.Group) {
 
   await yieldPage()
 
-  // 6. Hero Skyline: Landmark 81, Bitexco, Vinhomes Central Park & 360-degree Horizon Ring
-  // Landmark 81 (5x5 stepped bundled square-tube glass tower)
+  // 6. Hero Skyline: Vincom Landmark 81 (Atkins 6x6 Bundled-Bamboo Architecture), Bitexco, Vinhomes Central Park & Horizon Ring
+  const crownLedMat = paint(0xbae6fd, 0.2, 0.1, 1.85)
+  crownLedMat.userData.cityLamp = true
+  const vertLedMat = paint(0x93c5fd, 0.2, 0.15, 1.4)
+  vertLedMat.userData.cityLamp = true
+  const atriumGlow = paint(0xffdfa8, 0.3, 0.1, 1.4)
+  atriumGlow.userData.cityLamp = true
+  const beaconMat = paint(0xef4444, 0.2, 0.1, 2.2)
+  beaconMat.userData.cityLamp = true
+  const skyGardenMat = paint(0x2d5a32, 0.9, 0.02)
+
+  // Landmark 81 (6x6 = 36 asymmetric bundled square tubes, 8.54:1 supertall slenderness ratio)
   {
     const lm = new T.Group()
-    lm.position.set(-136, groundY, -104)
+    lm.position.set(-168, groundY, -155)
+    lm.rotation.y = 0.36
     lm.userData.landmarkTower = true
     g.add(lm)
-    const heights = [
-      [70, 92, 108, 88, 66],
-      [94, 134, 158, 128, 90],
-      [114, 158, 198, 152, 110],
-      [88, 132, 152, 124, 86],
-      [64, 88, 104, 82, 60]
+
+    // Vincom Center Landmark 81 Stepped Glazed Mall Podium (y = 0..12.5m)
+    const podiumL = landmarkTubeMesh(lm, landmarkMat, 0, 0, 0, 43.0, 7.0, 43.0, 2.8, 0)
+    podiumL.userData.skylineTower = true
+    box(lm, darkSteel, 0, 7.15, 0, 43.4, 0.35, 43.4)
+    box(lm, silver, 0, 3.6, 0, 43.3, 0.18, 43.3)
+    box(lm, atriumGlow, 0, 6.8, 0, 43.25, 0.28, 43.25)
+
+    const podiumU = landmarkTubeMesh(lm, landmarkMat, 0, 7.0, 0, 36.5, 5.5, 36.5, 2.75, 2)
+    podiumU.userData.skylineTower = true
+    box(lm, darkSteel, 0, 12.65, 0, 36.9, 0.35, 36.9)
+    box(lm, crownLedMat, 0, 12.9, 0, 37.0, 0.18, 37.0)
+    box(lm, skyGardenMat, 0, 12.8, 0, 35.4, 0.2, 35.4)
+
+    const tubeFloors: number[][] = [
+      [18, 29, 43, 34, 24, 15],
+      [27, 48, 63, 56, 41, 22],
+      [38, 61, 79, 81, 66, 35],
+      [32, 53, 75, 72, 58, 28],
+      [23, 39, 54, 47, 36, 20],
+      [14, 25, 33, 26, 19, 12]
     ]
-    const colW = 5.6
-    for (let ix = 0; ix < 5; ix++) {
-      for (let iz = 0; iz < 5; iz++) {
-        const h = heights[ix][iz]
-        const ox = (ix - 2) * colW
-        const oz = (iz - 2) * colW
-        const shaft = towerMesh(lm, landmarkMat, ox, 0, oz, colW * 0.94, h, colW * 0.94, 3.8, 3.5)
+    const colW = 5.2
+    const floorH = 2.73
+    const tubeW = colW * 0.992
+
+    for (let ix = 0; ix < 6; ix++) {
+      for (let iz = 0; iz < 6; iz++) {
+        const fl = tubeFloors[ix][iz]
+        const h = fl * floorH
+        const ox = (ix - 2.5) * colW
+        const oz = (iz - 2.5) * colW
+        const shaft = landmarkTubeMesh(lm, landmarkMat, ox, 0, oz, tubeW, h, tubeW, floorH, ix * 6 + iz)
         shaft.userData.skylineTower = true
-        box(lm, silver, ox, h + 0.35, oz, colW * 0.96, 0.7, colW * 0.96)
-        if ((ix === 2 || iz === 2) && h > 110) {
-          box(lm, paint(0x60a5fa, 0.3, 0.2, 0.85), ox + colW * 0.47, h * 0.75, oz, 0.18, h * 0.38, 0.18)
+
+        // Dark glass roof-garden parapet & signature ice-cyan LED setback rim (no grey concrete slabs)
+        box(lm, darkSteel, ox, h + 0.42, oz, colW * 0.99, 0.85, colW * 0.99)
+        box(lm, crownLedMat, ox, h + 0.86, oz, colW * 0.995, 0.22, colW * 0.995)
+        if (fl < 75) {
+          box(lm, skyGardenMat, ox, h + 0.88, oz, colW * 0.76, 0.16, colW * 0.76)
+        }
+        if (fl >= 38 && (ix === 1 || ix === 4 || iz === 1 || iz === 4)) {
+          box(lm, vertLedMat, ox + colW * 0.49, h * 0.78, oz + colW * 0.49, 0.18, h * 0.36, 0.18)
         }
       }
     }
-    rod(lm, silver, 0, 198, 0, 0, 228, 0, 0.55, 10)
-    box(lm, paint(0x93c5fd, 0.25, 0.2, 1.1), 0, 204, 0, 1.1, 14, 1.1)
+
+    // SkyView Crown & Iconic Square Structural Lattice Spire above Apex Tube (2, 3) -> 272.5m
+    const sx = (2 - 2.5) * colW
+    const sz = (3 - 2.5) * colW
+    const hApex = 81 * floorH // 221.13m
+    const spireLo = landmarkTubeMesh(lm, landmarkMat, sx, hApex, sz, colW * 0.76, 27.37, colW * 0.76, floorH, 2)
+    spireLo.userData.skylineTower = true
+    for (let ry = hApex + 4.5; ry <= 248.5; ry += 4.5) {
+      box(lm, silver, sx, ry, sz, colW * 0.78, 0.28, colW * 0.78)
+    }
+    for (const cx of [-1, 1]) {
+      for (const cz of [-1, 1]) {
+        box(lm, vertLedMat, sx + cx * colW * 0.38, hApex + 13.7, sz + cz * colW * 0.38, 0.18, 27.4, 0.18)
+      }
+    }
+
+    const spireHi = landmarkTubeMesh(lm, landmarkMat, sx, 248.5, sz, colW * 0.48, 18.0, colW * 0.48, floorH, 0)
+    spireHi.userData.skylineTower = true
+    for (let ry = 252.5; ry <= 266.5; ry += 4.5) {
+      box(lm, silver, sx, ry, sz, colW * 0.5, 0.24, colW * 0.5)
+    }
+    box(lm, darkSteel, sx, 266.6, sz, colW * 0.5, 0.32, colW * 0.5)
+    rod(lm, silver, sx, 266.5, sz, sx, 272.5, sz, 0.34, 8)
+    box(lm, beaconMat, sx, 272.7, sz, 0.75, 0.85, 0.75)
   }
 
-  // Bitexco Financial Tower (District 1)
+  // Bitexco Financial Tower (District 1 — tapering elliptical lotus-bud silhouette + 52F Helipad disk)
   {
     const bx = new T.Group()
-    bx.position.set(-74, groundY, -256)
+    bx.position.set(-82, groundY, -285)
+    bx.rotation.y = 0.52
     g.add(bx)
-    const cylinderGeo = new T.CylinderGeometry(7.2, 10.6, 132, 24, 1, false)
-    const m = new T.Mesh(cylinderGeo, landmarkMat)
-    m.position.y = 66
-    m.userData.skylineTower = true
-    bx.add(m)
-    // Helipad cantilevers facing river
-    box(bx, silver, 11.2, 88, 0, 12.6, 1.1, 11.6)
-    rod(bx, silver, 6.2, 74, -2.2, 15.8, 87.6, -1.8, 0.35, 6)
-    rod(bx, silver, 6.2, 74, 2.2, 15.8, 87.6, 1.8, 0.35, 6)
+
+    const cylinderGeo = new T.CylinderGeometry(6.8, 9.6, 162, 24, 1, false)
+    const bUV = cylinderGeo.attributes.uv
+    for (let i = 0; i < bUV.count; i++) {
+      bUV.setXY(i, bUV.getX(i) * 0.5, bUV.getY(i) * 1.85)
+    }
+    const shaft = new T.Mesh(cylinderGeo, landmarkMat)
+    shaft.scale.set(1, 1, 1.36)
+    shaft.position.y = 81
+    shaft.userData.skylineTower = true
+    bx.add(shaft)
+
+    // Slanted diagonal lotus crown at roof top (y ~ 162..172m)
+    const crownGeo = new T.CylinderGeometry(6.8, 6.8, 12, 24, 1, false)
+    const crownPos = crownGeo.attributes.position
+    for (let i = 0; i < crownPos.count; i++) {
+      if (crownPos.getY(i) > 0) {
+        crownPos.setY(i, 6 + (crownPos.getX(i) / 6.8) * 5.2)
+      }
+    }
+    crownGeo.computeVertexNormals()
+    const crown = new T.Mesh(crownGeo, landmarkMat)
+    crown.scale.set(1, 1, 1.36)
+    crown.position.y = 162
+    crown.userData.skylineTower = true
+    bx.add(crown)
+
+    // 52nd-floor signature cantilevered circular helipad disk + diagonal braces
+    const pad = new T.Mesh(new T.CylinderGeometry(7.4, 6.8, 1.0, 20), silver)
+    pad.position.set(12.2, 118, 0)
+    bx.add(pad)
+    box(bx, darkSteel, 6.2, 118, 0, 12.2, 0.9, 6.2)
+    rod(bx, silver, 6.8, 102, -2.1, 14.5, 117.5, -1.6, 0.34, 6)
+    rod(bx, silver, 6.8, 102, 2.1, 14.5, 117.5, 1.6, 0.34, 6)
   }
 
   // Mid-range Vinhomes Central Park, Binh Thanh & Thao Dien High-Rises
   const midTowers: [number, number, number, number, number, number][] = [
-    [-112, -52, 18, 16, 68, 0],
-    [-106, -152, 18, 18, 92, 1],
-    [-176, -86, 20, 18, 88, 0],
-    [-192, -160, 22, 18, 106, 2],
-    [-156, -24, 18, 16, 74, 3],
-    [-98, -196, 20, 18, 84, 1],
+    [-116, -68, 18, 16, 86, 0],
+    [-128, -212, 18, 18, 98, 1],
+    [-216, -116, 20, 18, 94, 0],
+    [-224, -192, 20, 18, 108, 3],
+    [-152, -42, 18, 16, 82, 3],
+    [-102, -176, 19, 18, 90, 1],
     [-92, 64, 18, 18, 72, 0],
     [-142, 84, 22, 18, 84, 3],
     [-168, 225, 24, 20, 82, 1],
@@ -890,9 +1014,13 @@ export async function reclaimCityFor2126(root: T.Group) {
 
   const woodland = createTropicalWoodland(floodedStreet, 212688)
   const rooftops: { x: number; y: number; z: number }[] = []
+  const deadTrim = paint(0x3a4046, 0.78, 0.32)
 
   root.traverse(o => {
     if (o instanceof T.Mesh) {
+      if (o.userData.cityLamp || (o.material as T.Material | undefined)?.userData?.cityLamp) {
+        o.material = deadTrim
+      }
       if (o.userData.billboardFace && rnd() < 0.45) {
         o.visible = false
         return
