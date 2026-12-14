@@ -31,7 +31,7 @@ import {
   vec4
 } from 'three/tsl'
 import { StationNodeMaterial, reflectionFloor } from './materials'
-import { puddleLevel, rippleUniforms, trackLevel, waterExtinction, waterSSR } from './waterline'
+import { puddleLevel, rippleUniforms, trackLevel, waterExtinction, waterMarginTSL, waterSSR } from './waterline'
 
 export function reflectionView(bank: T.DataTexture) {
   type ReflItem = {
@@ -40,6 +40,7 @@ export function reflectionView(bank: T.DataTexture) {
     refl: StationNodeMaterial
     clipped: StationNodeMaterial | null
     minY: number
+    maxY: number
   }
   let clipCache: { scene: T.Scene; items: ReflItem[]; underwater: T.Object3D[] } | undefined
   const mirror = new T.PerspectiveCamera()
@@ -50,34 +51,62 @@ export function reflectionView(bank: T.DataTexture) {
   const puddleMirror = texture(puddle.texture)
   void bank
 
+  function ensureCache(scene: T.Scene) {
+    if (clipCache && clipCache.scene === scene) return clipCache
+    scene.updateMatrixWorld(true)
+    const items: ReflItem[] = []
+    const underwater: T.Object3D[] = []
+    const worldBox = new T.Box3()
+    scene.traverse(o => {
+      const isUnderwater =
+        o.userData.underwater ||
+        (o instanceof T.Mesh && (o.material.userData?.underwater || o.userData.saigonRiver))
+      if (isUnderwater) {
+        underwater.push(o)
+      } else if (o instanceof T.Mesh && o.material instanceof StationNodeMaterial) {
+        let minY = -Infinity
+        let maxY = Infinity
+        if (!(o instanceof T.InstancedMesh)) {
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
+          const box = o.geometry.boundingBox
+          if (box) {
+            worldBox.copy(box).applyMatrix4(o.matrixWorld)
+            const swayPad = o.material.userData.organic ? 0.12 : 0
+            minY = worldBox.min.y - swayPad
+            maxY = worldBox.max.y + swayPad
+          }
+        }
+        const refl = o.material.getReflection(false)
+        const clipped = minY < puddleLevel ? o.material.getReflection(true) : null
+        items.push({ mesh: o, base: o.material, refl, clipped, minY, maxY })
+      }
+    })
+    clipCache = { scene, items, underwater }
+    return clipCache
+  }
+
   return {
     track,
     puddle,
     trackMirror,
     puddleMirror,
+    async prepare(renderer: WebGPURenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
+      const cache = ensureCache(scene)
+      try {
+        for (const item of cache.items) {
+          item.mesh.material = item.clipped ?? item.refl
+        }
+        await renderer.compileAsync(scene, camera)
+      } finally {
+        for (const item of cache.items) item.mesh.material = item.base
+      }
+    },
     draw(renderer: WebGPURenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
       if (waterSSR.value) return
-      if (!clipCache || clipCache.scene !== scene) {
-        const items: ReflItem[] = []
-        const underwater: T.Object3D[] = []
-        scene.traverse(o => {
-          if (o.userData.underwater) {
-            underwater.push(o)
-          } else if (o instanceof T.Mesh && o.material instanceof StationNodeMaterial) {
-            if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
-            const box = o.geometry.boundingBox
-            const swayPad = o.material.userData.organic ? 0.08 : 0
-            const minY = o instanceof T.InstancedMesh || !box ? -Infinity : box.min.y - swayPad
-            const refl = o.material.getReflection(false)
-            const clipped = minY < puddleLevel ? o.material.getReflection(true) : null
-            items.push({ mesh: o, base: o.material, refl, clipped, minY })
-          }
-        })
-        clipCache = { scene, items, underwater }
-      }
+      const cache = ensureCache(scene)
 
       const hidden: T.Object3D[] = []
-      for (const o of clipCache.underwater) {
+      for (const o of cache.underwater) {
         if (o.visible) {
           o.visible = false
           hidden.push(o)
@@ -86,6 +115,9 @@ export function reflectionView(bank: T.DataTexture) {
 
       mirror.copy(camera, false)
       mirror.coordinateSystem = camera.coordinateSystem
+      ;(mirror as unknown as { _reversedDepth: boolean })._reversedDepth = (
+        camera as unknown as { _reversedDepth: boolean }
+      )._reversedDepth
       const q = camera.quaternion
       mirror.quaternion.set(-q.x, q.y, -q.z, q.w)
 
@@ -94,11 +126,23 @@ export function reflectionView(bank: T.DataTexture) {
         mirror.position.y = 2 * level - camera.position.y
         mirror.updateMatrixWorld(true)
         reflectionFloor.value = level
-        for (const item of clipCache!.items) {
-          item.mesh.material = item.clipped && item.minY < level ? item.clipped : item.refl
+        const submergedHidden: T.Mesh[] = []
+        try {
+          for (const item of cache.items) {
+            if (item.maxY <= level) {
+              if (item.mesh.visible) {
+                item.mesh.visible = false
+                submergedHidden.push(item.mesh)
+              }
+            } else {
+              item.mesh.material = item.clipped && item.minY < level ? item.clipped : item.refl
+            }
+          }
+          renderer.setRenderTarget(target)
+          renderer.render(scene, mirror)
+        } finally {
+          for (const m of submergedHidden) m.visible = true
         }
-        renderer.setRenderTarget(target)
-        renderer.render(scene, mirror)
       }
 
       try {
@@ -106,7 +150,7 @@ export function reflectionView(bank: T.DataTexture) {
         reflectPass(puddleLevel, puddle)
       } finally {
         reflectionFloor.value = -1000
-        for (const item of clipCache.items) item.mesh.material = item.base
+        for (const item of cache.items) item.mesh.material = item.base
         for (const o of hidden) o.visible = true
       }
     }
@@ -197,13 +241,14 @@ export function createShallowsTSL(inp: WaterPassInputs) {
   const screenReflection = Fn(([origin, reflected]: [any, any]) => {
     const hitColor = vec3(0).toVar()
     const hitWeight = float(0).toVar()
-    If(reflected.y.greaterThan(-0.08), () => {
+    // Reject downward-tilted reflected rays (<= 0.002) so waves never self-intersect the water plane floor depth
+    If(reflected.y.greaterThan(0.002), () => {
       const dir: any = vec3(camRotInv.mul(reflected))
       const last = float(0).toVar()
       const inFront = bool(true).toVar()
-      Loop(18, ({ i }) => {
+      Loop(40, ({ i }) => {
         const j = float(i).add(1)
-        const t = float(0.04).add(j.mul(float(0.11).add(j.mul(0.045))))
+        const t = float(0.018).add(j.mul(float(0.042).add(j.mul(float(0.011).add(j.mul(0.00062))))))
         const q = origin.add(dir.mul(t))
         If(q.z.greaterThanEqual(-0.05), () => {
           Break()
@@ -216,7 +261,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
         If(inFront.and(gap.greaterThanEqual(0)), () => {
           const lo = last.toVar()
           const hi = t.toVar()
-          Loop(3, () => {
+          Loop(5, () => {
             const mid = lo.add(hi).mul(0.5)
             const sPos = origin.add(dir.mul(mid))
             const sUV = projectSSR(sPos)
@@ -229,11 +274,11 @@ export function createShallowsTSL(inp: WaterPassInputs) {
               lo.assign(mid)
             })
           })
-          const thickness = float(0.08).sub(origin.z.add(dir.z.mul(hi)).mul(0.015))
+          const thickness = float(0.042).sub(origin.z.add(dir.z.mul(hi)).mul(0.012))
           If(gap.lessThan(thickness), () => {
             const edge: any = min(uv, uv.oneMinus())
-            const weight = smoothstep(0.004, 0.06, min(edge.x, edge.y)).mul(
-              smoothstep(thickness.mul(0.25), thickness, gap).oneMinus()
+            const weight = smoothstep(0.003, 0.054, min(edge.x, edge.y)).mul(
+              smoothstep(thickness.mul(0.24), thickness, gap).oneMinus()
             )
             hitColor.assign(dry.sample(rtUV(uv)).level(lod0).rgb)
             hitWeight.assign(weight)
@@ -246,7 +291,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     })
     const out = hitColor.toVar()
     If(hitWeight.lessThan(1), () => {
-      const fallback = cubeTexture(stationProbe as T.CubeTexture, reflected, float(0.75)).rgb
+      const fallback = cubeTexture(stationProbe as T.CubeTexture, reflected, float(0.9)).rgb
       out.assign(mix(fallback, hitColor, hitWeight))
     })
     return out
@@ -263,40 +308,34 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     const hit: any = eye.add(delta.mul(d))
     const xz: any = hit.xz
 
-    // Puddle mask on main island platform (matching waterline.ts basins cleanly on GPU)
-    const n1 = texture(bank, xz.mul(0.06).add(0.5)).level(lod0).r
-    const n2 = texture(erosion, xz.mul(0.11)).level(lod0).g.mul(0.38)
-    const basin = exp(pow(xz.y.add(32), 2).div(-95))
-      .mul(0.28)
-      .add(exp(pow(xz.y.sub(1.5), 2).div(-50)).mul(0.25))
-      .add(exp(pow(xz.y.sub(27), 2).div(-120)).mul(0.31))
-      .add(exp(pow(xz.y.add(2), 2).div(-240)).mul(0.12))
-    const margin = n1.mul(0.65).add(n2).add(basin).sub(0.64)
+    // Unified CPU/GPU puddle SDF matching waterline.ts identically
+    const puddleMargin = waterMarginTSL(bank, xz)
 
-    const stairWell = abs(xz.x).lessThan(2.0).and(xz.y.greaterThan(-20.2)).and(xz.y.lessThan(-5.6))
-    const elevWell = abs(xz.x).lessThan(1.8).and(xz.y.greaterThan(7.2)).and(xz.y.lessThan(13.4))
-    const onMainDeck = abs(xz.x).lessThan(4.05).and(abs(xz.y).lessThan(52))
-    const onOppDeck = abs(xz.x.add(16.8)).lessThan(3.75).and(abs(xz.y).lessThan(52))
+    const stairWell = abs(xz.x).lessThan(1.62).and(xz.y.greaterThan(-20.2)).and(xz.y.lessThan(-7.2))
+    const elevWell = abs(xz.x).lessThan(1.75).and(xz.y.greaterThan(7.4)).and(xz.y.lessThan(13.0))
+    const onMainDeck = abs(xz.x).lessThan(4.06).and(abs(xz.y).lessThan(55.8))
+    const onOppDeck = abs(xz.x.add(16.8)).lessThan(3.82).and(abs(xz.y).lessThan(55.8))
     const inChannel =
-      xz.x.greaterThan(-25.8)
-        .and(xz.x.lessThan(9.0))
-        .and(abs(xz.y).lessThan(57))
+      xz.x.greaterThan(-25.95)
+        .and(xz.x.lessThan(9.05))
+        .and(abs(xz.y).lessThan(118))
         .and(onMainDeck.not())
         .and(onOppDeck.not())
         .and(stairWell.not())
+        .and(elevWell.not())
 
     const inPuddle =
       bottom.y.lessThan(level)
-        .and(bottom.y.greaterThan(-0.02))
-        .and(abs(xz.x).lessThan(3.9))
-        .and(abs(xz.y).lessThan(50))
+        .and(bottom.y.greaterThan(-0.014))
+        .and(abs(xz.x).lessThan(3.92))
+        .and(abs(xz.y).lessThan(51.0))
         .and(stairWell.not())
         .and(elevWell.not())
 
     const wet = select(
       flooded,
       select(inChannel, float(1), float(0)),
-      select(inPuddle, smoothstep(-0.02, 0.035, margin), float(0))
+      select(inPuddle, smoothstep(-0.018, 0.028, puddleMargin), float(0))
     ).toVar()
 
     const aoUV: any = st.toVar()
@@ -309,11 +348,11 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     If(wet.greaterThan(0), () => {
       ray.assign(normalize(delta))
       range.assign(length(eye.sub(hit)))
-      const slope = waterSlope(xz, flooded).mul(smoothstep(8, 30, range).mul(0.8).oneMinus())
+      const slope = waterSlope(xz, flooded).mul(smoothstep(7, 28, range).mul(0.82).oneMinus())
       n.assign(normalize(vec3(slope.x, 1, slope.y)))
       If(flooded, () => {
         refracted.assign(refract(ray, n, 0.751))
-        const path = float(0.65).div(max(refracted.y.negate(), 0.3))
+        const path = float(0.68).div(max(refracted.y.negate(), 0.3))
         const bent = mix(
           st,
           projectView(vec3(camRotInv.mul(hit.add(refracted.mul(path)).sub(eye)))),
@@ -349,7 +388,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       })
 
       const incidence = clamp(dot(n, ray.negate()), 0, 1)
-      const fresnel = float(0.025).add(pow(incidence.oneMinus(), 4.5).mul(0.955))
+      const fresnel = float(0.024).add(pow(incidence.oneMinus(), 4.8).mul(0.956))
       const sun = sampleShadow(hit.add(vec3(0, 0.02, 0)))
       const water = vec3(0).toVar()
 
@@ -357,18 +396,23 @@ export function createShallowsTSL(inp: WaterPassInputs) {
         const depth = clamp(level.sub(wetPoint.y), 0, 1.8)
         const c1 = texture(waves, wetPoint.xz.mul(0.32).add(vec2(time.mul(0.04), 0))).level(lod0).b
         const c2 = texture(waves, wetPoint.xz.mul(0.47).sub(vec2(0, time.mul(0.035)))).level(lod0).b
-        const caustics = pow(min(c1, c2).mul(1.35), 3).mul(sun).mul(smoothstep(0, 0.25, depth))
+        const caustics = pow(min(c1, c2).mul(1.38), 3).mul(sun).mul(smoothstep(0, 0.25, depth))
         const bed = baseColor.mul(float(0.92).add(caustics))
         const trans = exp(extinction.negate().mul(depth).div(max(refracted.y.negate(), 0.3)))
         const tint = texture(erosion, xz.mul(0.12)).level(lod0).r
-        const scatter = mix(vec3(0.014, 0.16, 0.19), vec3(0.025, 0.44, 0.46), sun).mul(
+        const scatter = mix(vec3(0.012, 0.16, 0.19), vec3(0.02, 0.46, 0.48), sun).mul(
           mix(vec3(0.86, 1.15, 0.85), vec3(0.82, 0.9, 1.12), tint)
         )
         const transmitted = bed.mul(trans).add(scatter.mul(trans.oneMinus()).mul(float(0.75).add(caustics.mul(0.45))))
         const amount = min(0.94, float(0.05).add(fresnel.mul(0.86)))
         water.assign(mix(transmitted, reflection.mul(vec3(0.9, 1.0, 1.04)), amount))
       }).Else(() => {
-        const film = mix(baseColor.mul(vec3(0.54, 0.6, 0.62)), reflection, min(0.95, float(0.28).add(fresnel.mul(0.92))))
+        // True dielectric Fresnel on shallow platform puddles: dark wet stone when looking down, crisp mirror at grazing angles
+        const film = mix(
+          baseColor.mul(vec3(0.48, 0.54, 0.56)),
+          reflection,
+          clamp(float(0.035).add(fresnel.mul(0.92)), 0, 0.94)
+        )
         water.assign(mix(baseColor, film, wet))
       })
 
@@ -377,9 +421,9 @@ export function createShallowsTSL(inp: WaterPassInputs) {
         vec3(1, 0.98, 0.9)
           .mul(sun)
           .mul(wet)
-          .mul(pow(spec, 900).mul(11).add(pow(spec, 110).mul(0.55)))
+          .mul(pow(spec, 950).mul(12).add(pow(spec, 120).mul(0.55)))
       )
-      water.assign(mix(water, vec3(0.27, 0.55, 0.84), exp(range.mul(range).mul(-0.000045)).oneMinus()))
+      water.assign(mix(water, vec3(0.27, 0.55, 0.84), exp(range.mul(range).mul(-0.00004)).oneMinus()))
       outColor.assign(vec4(water, max(1, p.z.negate().mul(d))))
     })
     return outColor

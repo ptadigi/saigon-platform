@@ -43,24 +43,22 @@ function skyDome(panorama: T.Texture, future: boolean) {
     const d = distance(ray, sunNode)
     const hdr = max(skyRadianceTSL(panorama, sunVec, ray, future), vec3(0))
     if (future) {
-      const clouds = smoothstep(0.55, 0.92, hdr.r.div(max(0.001, hdr.b)))
-      const clear = mix(vec3(0.14, 0.45, 0.98), vec3(0.03, 0.19, 0.68), smoothstep(0.02, 0.72, ray.y))
-      const blue = clear.mul(float(0.75).add(min(1.8, hdr.b).mul(0.9)))
-      const sky = mix(blue, hdr.mul(vec3(1.55, 1.65, 1.82)), clouds).add(
-        vec3(1.0, 0.95, 0.84).mul(float(0.0045).div(d.mul(d).add(0.002)).add(smoothstep(0.008, 0.013, d).oneMinus().mul(22)))
+      const horizonFade = smoothstep(-0.04, 0.04, ray.y)
+      const mistyBase = vec3(0.27, 0.55, 0.84)
+      const photoSky = mix(mistyBase, hdr.mul(1.62), horizonFade)
+      const sunDisc = vec3(1.0, 0.96, 0.86).mul(
+        float(0.0042).div(d.mul(d).add(0.0018)).add(smoothstep(0.008, 0.014, d).oneMinus().mul(22))
       )
-      return vec4(min(sky, vec3(28)), 1)
+      return vec4(min(photoSky.add(sunDisc), vec3(24)), 1)
     }
-    const zenith = vec3(0.16, 0.34, 0.72)
-    const high = mix(zenith, hdr.mul(vec3(0.55, 0.62, 0.78)), 0.65)
-    const horizon = mix(vec3(0.96, 0.50, 0.21), vec3(0.28, 0.48, 0.82), smoothstep(0.015, 0.48, ray.y))
-    const base = mix(horizon, high, smoothstep(0.22, 0.58, ray.y))
-    const sunHalo = vec3(1.0, 0.48, 0.11).mul(
-      float(0.042).div(d.mul(d).add(0.012)).add(smoothstep(0.009, 0.015, d).oneMinus().mul(26))
+    const horizonFade = smoothstep(-0.045, 0.03, ray.y)
+    const duskMist = vec3(0.76, 0.53, 0.38)
+    const photoSunset = mix(duskMist, hdr.mul(1.58), horizonFade)
+    const sunDisc = vec3(1.0, 0.54, 0.16).mul(
+      float(0.032).div(d.mul(d).add(0.011)).add(smoothstep(0.009, 0.016, d).oneMinus().mul(24))
     )
-    const glow = vec3(1.0, 0.54, 0.19).mul(min(vec3(0.55), hdr.mul(0.28))).mul(exp(d.mul(-2.8)))
-    const sky = base.add(sunHalo).add(glow)
-    return vec4(min(sky, vec3(28)), 1)
+    const scatter = vec3(1.0, 0.52, 0.2).mul(0.28).mul(exp(d.mul(-3.0)))
+    return vec4(min(photoSunset.add(sunDisc).add(scatter), vec3(24)), 1)
   })()
 
   const sky = new T.Mesh(new T.SphereGeometry(1, 40, 20), material)

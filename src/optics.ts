@@ -261,7 +261,7 @@ export function optics(
     shadowTex.value = world.sun.shadow.map!.depthTexture!
     worldToSun.value.copy(world.sun.shadow.matrix)
     abandoned.value = after ? 1 : 0
-    exposureU.value = after ? 1.12 : 1.08
+    exposureU.value = after ? 0.98 : 1.06
     toSRGB.value = output === null ? 1 : 0
     ssrFlag.value = waterSSR.value ? 1 : 0
     nearU.value = camera.near
@@ -330,6 +330,7 @@ export function optics(
         if (i === 2) progress(1)
       }
       await Promise.all([uploadCanvases(renderer, current.scene), uploadCanvases(renderer, future.scene)])
+      await reflected.prepare(renderer, future.scene, camera)
       await gpuReady(renderer)
       progress(2)
     },

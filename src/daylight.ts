@@ -7,12 +7,12 @@ export const solarPower = new T.Color(14.5, 8.6, 4.6)
 
 // High tropical monsoon summer sun in 2126
 export const summerSun = new T.Vector3(0.58, 0.88, 0.42).normalize()
-export const summerPower = new T.Color(9.8, 9.4, 8.3)
+export const summerPower = new T.Color(5.8, 5.6, 5.0)
 
 // 3D volumetric GI probe grid covering both island platforms & 4 tracks
-export const cells = new T.Vector3(32, 12, 112)
-export const origin = new T.Vector3(-22.0, -1.5, -56.0)
-export const pitch = 1.1
+export const cells = new T.Vector3(36, 12, 112)
+export const origin = new T.Vector3(-25.0, -1.5, -56.0)
+export const pitch = 1.05
 
 // Hitachi HCMC Metro Line 1 (3-car 61.5m EMU train)
 export const trainLength = 61.5

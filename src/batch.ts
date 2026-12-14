@@ -179,6 +179,27 @@ function bakeGeometry(
   return g
 }
 
+function hasClampedUVs(g: T.BufferGeometry) {
+  const uv = g.attributes.uv
+  if (!uv) return false
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i)
+    const v = uv.getY(i)
+    if (u < -0.002 || u > 1.002 || v < -0.002 || v > 1.002) return false
+  }
+  return true
+}
+
+function isAtlasCandidate(mat: T.Material, geo: T.BufferGeometry): mat is T.MeshStandardMaterial {
+  if (!(mat instanceof T.MeshStandardMaterial)) return false
+  if (!(mat.map instanceof T.CanvasTexture)) return false
+  if (mat.transparent || mat.alphaTest || mat.vertexColors || mat.userData.noAtlas || mat.userData.organic) return false
+  if (mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.aoMap || mat.alphaMap) return false
+  const img = mat.map.image as HTMLCanvasElement
+  if (!img || img.width > 1024 || img.height > 1024) return false
+  return hasClampedUVs(geo)
+}
+
 export async function batchScene(root: T.Group) {
   root.updateMatrixWorld(true)
   const out = new T.Group()
@@ -188,7 +209,7 @@ export async function batchScene(root: T.Group) {
   const atlasMeshes: T.Mesh[] = []
   const passthrough: T.Object3D[] = []
 
-  root.traverse(o => {
+  root.traverseVisible(o => {
     if (o instanceof T.InstancedMesh) {
       const clone = o.clone()
       clone.applyMatrix4(o.matrixWorld)
@@ -197,7 +218,7 @@ export async function batchScene(root: T.Group) {
     }
     if (!(o instanceof T.Mesh)) return
     const mat = o.material
-    if (!(mat instanceof T.MeshStandardMaterial) || mat.userData.noBatch) {
+    if (!(mat instanceof T.MeshStandardMaterial) || Array.isArray(mat) || mat.userData.noBatch) {
       const clone = new T.Mesh(o.geometry, o.material)
       clone.applyMatrix4(o.matrixWorld)
       clone.castShadow = o.castShadow
@@ -207,18 +228,10 @@ export async function batchScene(root: T.Group) {
       return
     }
 
-    if (
-      mat.map instanceof T.CanvasTexture &&
-      !mat.transparent &&
-      !mat.alphaTest &&
-      !mat.userData.noAtlas
-    ) {
-      const img = mat.map.image as HTMLCanvasElement
-      if (img && img.width <= 1024 && img.height <= 1024) {
-        canvasTexs.push(mat.map)
-        atlasMeshes.push(o)
-        return
-      }
+    if (isAtlasCandidate(mat, o.geometry)) {
+      canvasTexs.push(mat.map as T.CanvasTexture)
+      atlasMeshes.push(o)
+      return
     }
     regularMeshes.push(o)
   })
@@ -227,8 +240,15 @@ export async function batchScene(root: T.Group) {
     packAtlasTextures(canvasTexs)
   }
 
-  // Group atlas meshes by atlas texture + polygonOffset + side + userData finish
-  const atlasGroups = new Map<string, { mat: T.MeshStandardMaterial; items: { mesh: T.Mesh; slot: { u0: number; v0: number; us: number; vs: number }; gain: number }[]; castShadow: boolean }>()
+  // Group atlas meshes by atlas texture + polygonOffset + side + userData finish + shadow + hasEmissive
+  const atlasGroups = new Map<
+    string,
+    {
+      mat: T.MeshStandardMaterial
+      items: { mesh: T.Mesh; slot: { u0: number; v0: number; us: number; vs: number }; gain: number }[]
+      castShadow: boolean
+    }
+  >()
 
   for (const m of atlasMeshes) {
     const mat = m.material as T.MeshStandardMaterial
@@ -237,20 +257,22 @@ export async function batchScene(root: T.Group) {
       regularMeshes.push(m)
       continue
     }
+    const hasEm = !!(mat.emissive && mat.emissive.getHex() && mat.emissiveIntensity > 0)
     const key = [
       slot.atlas.uuid,
       mat.polygonOffset ? mat.polygonOffsetUnits : 0,
       mat.side,
       mat.userData.finish || '',
-      m.castShadow ? 1 : 0
+      m.castShadow ? 1 : 0,
+      hasEm ? 1 : 0
     ].join('|')
     let grp = atlasGroups.get(key)
     if (!grp) {
       const atlasMat = new T.MeshStandardMaterial({
         map: slot.atlas,
-        emissiveMap: slot.atlas,
-        emissive: 0xffffff,
-        emissiveIntensity: 1,
+        emissiveMap: hasEm ? slot.atlas : null,
+        emissive: hasEm ? 0xffffff : 0x000000,
+        emissiveIntensity: hasEm ? 1 : 0,
         roughness: mat.roughness,
         metalness: mat.metalness,
         side: mat.side,
@@ -258,11 +280,11 @@ export async function batchScene(root: T.Group) {
         polygonOffsetFactor: mat.polygonOffsetFactor,
         polygonOffsetUnits: mat.polygonOffsetUnits
       })
-      atlasMat.userData = { ...mat.userData, atlasEmissive: true }
+      atlasMat.userData = { ...mat.userData, atlasEmissive: hasEm }
       grp = { mat: atlasMat, items: [], castShadow: m.castShadow }
       atlasGroups.set(key, grp)
     }
-    const gain = mat.emissive && mat.emissive.getHex() ? mat.emissiveIntensity : 0
+    const gain = hasEm ? mat.emissiveIntensity : 0
     grp.items.push({ mesh: m, slot, gain })
   }
 

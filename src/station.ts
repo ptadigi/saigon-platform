@@ -1,11 +1,12 @@
 import * as T from 'three'
 import { block, box, label, paint, rod, signFaceDepth, slab } from './parts'
+import { posterTexture } from './textures'
 
-const inox = paint(0xcfd5da, 0.3, 0.72)
+const inox = paint(0xcfd5da, 0.28, 0.74)
 const darkFrame = paint(0x283038, 0.5, 0.56)
+const blackTrim = paint(0x14181c, 0.65, 0.35)
 const metroBlue = paint(0x0077c8, 0.4, 0.2)
-const benchMat = paint(0x9ca4ac, 0.34, 0.7)
-const yellowExit = paint(0xf4c430, 0.48, 0.08)
+const redFire = paint(0xdc2626, 0.38, 0.25)
 
 function group(parent: T.Object3D, x: number, y: number, z: number, ry = 0) {
   const g = new T.Group()
@@ -19,7 +20,6 @@ function stationSignMat(trackNum: 1 | 2, destVi: string, destEn: string, prevSta
   return label(1024, 300, ctx => {
     ctx.fillStyle = '#f8fafc'
     ctx.fillRect(0, 0, 1024, 300)
-    // Top Metro Line 1 cerulean band
     ctx.fillStyle = '#0077c8'
     ctx.fillRect(0, 0, 1024, 54)
     ctx.fillStyle = '#ffffff'
@@ -30,7 +30,6 @@ function stationSignMat(trackNum: 1 | 2, destVi: string, destEn: string, prevSta
     ctx.textAlign = 'right'
     ctx.fillText(`LINE 1 · PLATFORM ${trackNum}`, 990, 28)
 
-    // Circular L1-05 station emblem
     ctx.beginPath()
     ctx.arc(112, 162, 62, 0, Math.PI * 2)
     ctx.fillStyle = '#0077c8'
@@ -45,7 +44,6 @@ function stationSignMat(trackNum: 1 | 2, destVi: string, destEn: string, prevSta
     ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
     ctx.fillText('05', 112, 184)
 
-    // Main station name
     ctx.fillStyle = '#0f172a'
     ctx.textAlign = 'left'
     ctx.font = 'bold 64px "DejaVu Sans", sans-serif'
@@ -54,7 +52,6 @@ function stationSignMat(trackNum: 1 | 2, destVi: string, destEn: string, prevSta
     ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
     ctx.fillText(`Tan Cang Station  ·  ${destVi} / ${destEn}`, 208, 196)
 
-    // Bottom directional strip
     ctx.fillStyle = '#e2e8f0'
     ctx.fillRect(0, 244, 1024, 56)
     ctx.fillStyle = '#0f172a'
@@ -85,7 +82,6 @@ function pidBoardMat(towardBenThanh: boolean) {
     ctx.font = 'bold 28px ui-monospace, Consolas, monospace'
     ctx.fillText('17:26', 994, 30)
 
-    // Next train row
     ctx.textAlign = 'left'
     ctx.fillStyle = '#fbbf24'
     ctx.font = 'bold 46px "DejaVu Sans", sans-serif'
@@ -95,7 +91,6 @@ function pidBoardMat(towardBenThanh: boolean) {
     ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
     ctx.fillText(towardBenThanh ? '1 phút · Sắp đến' : '3 phút', 990, 128)
 
-    // Second train row
     ctx.textAlign = 'left'
     ctx.fillStyle = '#cbd5e1'
     ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
@@ -152,7 +147,6 @@ function line1MapMat() {
       '13 ĐH QG',
       '14 BX Suối Tiên'
     ]
-    // Route line
     ctx.strokeStyle = '#0077c8'
     ctx.lineWidth = 10
     ctx.beginPath()
@@ -176,7 +170,7 @@ function line1MapMat() {
       ctx.rotate(idx % 2 === 0 ? -0.55 : 0.55)
       ctx.fillStyle = isHere ? '#b45309' : '#1e293b'
       ctx.font = isHere ? 'bold 21px "DejaVu Sans", sans-serif' : '18px "DejaVu Sans", sans-serif'
-      ctx.textAlign = idx % 2 === 0 ? 'left' : 'left'
+      ctx.textAlign = 'left'
       ctx.fillText(name, 0, 0)
       ctx.restore()
     })
@@ -187,47 +181,19 @@ function line1MapMat() {
   }, 0.5)
 }
 
-function culturalPosterMat(variant: number) {
-  return label(512, 720, ctx => {
-    if (variant === 0) {
-      const g = ctx.createLinearGradient(0, 0, 0, 720)
-      g.addColorStop(0, '#0c4a6e')
-      g.addColorStop(0.55, '#0284c7')
-      g.addColorStop(1, '#f59e0b')
-      ctx.fillStyle = g
-      ctx.fillRect(0, 0, 512, 720)
-      // Stylized Landmark 81 silhouette
-      ctx.fillStyle = '#f8fafc'
-      for (let i = 0; i < 6; i++) {
-        const h = 140 + i * 55
-        ctx.fillRect(195 + i * 20, 560 - h, 22, h)
-      }
-      ctx.fillRect(253, 85, 5, 110)
-      ctx.font = 'bold 42px "DejaVu Sans", sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText('SÀI GÒN', 256, 622)
-      ctx.font = '24px "DejaVu Sans", sans-serif'
-      ctx.fillText('TRÊN ĐƯỜNG RAY MỚI', 256, 668)
-    } else {
-      const g = ctx.createLinearGradient(0, 0, 0, 720)
-      g.addColorStop(0, '#451a03')
-      g.addColorStop(1, '#b45309')
-      ctx.fillStyle = g
-      ctx.fillRect(0, 0, 512, 720)
-      ctx.fillStyle = '#fef3c7'
-      ctx.beginPath()
-      ctx.arc(256, 260, 120, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#78350f'
-      ctx.fillRect(160, 260, 192, 160)
-      ctx.fillStyle = '#fef3c7'
-      ctx.font = 'bold 38px "DejaVu Sans", sans-serif'
-      ctx.textAlign = 'center'
-      ctx.fillText('CÀ PHÊ SỮA ĐÁ', 256, 560)
-      ctx.font = '24px "DejaVu Sans", sans-serif'
-      ctx.fillText('NHỊP SỐNG SÀI GÒN 2026', 256, 610)
-    }
-  }, 0.35)
+function lightboxPosterMat(name: 'metro' | 'caphe') {
+  const map = posterTexture(name)
+  const m = new T.MeshStandardMaterial({
+    map,
+    color: 0xd8dee6,
+    emissive: 0xffffff,
+    emissiveMap: map,
+    emissiveIntensity: 0.14,
+    roughness: 0.34,
+    metalness: 0.04
+  })
+  m.userData = { noAtlas: true }
+  return m
 }
 
 function suspendBoard(
@@ -243,7 +209,9 @@ function suspendBoard(
   const g = group(parent, x, y, z)
   box(g, darkFrame, 0, 0, 0, w + 0.08, h + 0.08, 0.14)
   for (const s of [-1, 1]) {
+    box(g, inox, s * (w * 0.5 + 0.04), 0, 0, 0.03, h + 0.1, 0.16)
     rod(g, inox, s * (w * 0.38), h / 2, 0, s * (w * 0.38), 4.65 - y, 0, 0.018, 6)
+    rod(g, darkFrame, s * (w * 0.38), h / 2 + 0.02, 0, s * (w * 0.38), h / 2 + 0.08, 0, 0.032, 6)
   }
   const f = box(g, frontMat, 0, 0, 0.075, w, h, 0.01)
   Object.assign(f.material, signFaceDepth)
@@ -251,51 +219,212 @@ function suspendBoard(
   Object.assign(b.material, signFaceDepth)
 }
 
-function bench(parent: T.Group, x: number, z: number, walkable = true) {
-  if (walkable) block(x, z, 0.72, 2.55)
-  const g = group(parent, x, 0, z)
-  // 5-seat perforated stainless metro bench
-  for (const lz of [-1.05, 1.05]) {
-    rod(g, darkFrame, -0.18, 0, lz, -0.18, 0.41, lz, 0.032, 8)
-    rod(g, darkFrame, 0.18, 0, lz, 0.18, 0.41, lz, 0.032, 8)
+function makePerforatedBenchMat() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#abb3bb'
+  ctx.fillRect(0, 0, 128, 128)
+  ctx.fillStyle = '#5c646c'
+  for (let y = 4; y < 128; y += 8) {
+    for (let x = 4; x < 128; x += 8) {
+      ctx.beginPath()
+      ctx.arc(x, y, 1.8, 0, Math.PI * 2)
+      ctx.fill()
+    }
   }
-  box(g, darkFrame, 0, 0.36, 0, 0.12, 0.08, 2.32)
+  const map = new T.CanvasTexture(c)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.repeat.set(3, 3)
+  map.colorSpace = T.SRGBColorSpace
+  const m = new T.MeshStandardMaterial({
+    map,
+    roughness: 0.3,
+    metalness: 0.72,
+    side: T.DoubleSide
+  })
+  m.userData = { noAtlas: true }
+  return m
+}
+
+function makeCurvedBenchShellGeo(width: number) {
+  const profile: [number, number][] = [
+    [0.24, 0.42],
+    [0.21, 0.46],
+    [0.08, 0.45],
+    [-0.08, 0.44],
+    [-0.17, 0.49],
+    [-0.2, 0.62],
+    [-0.24, 0.84],
+    [-0.27, 0.9]
+  ]
+  const verts: number[] = []
+  const uvs: number[] = []
+  const ix: number[] = []
+  const half = width * 0.5
+  for (let i = 0; i < profile.length; i++) {
+    const [x, y] = profile[i]
+    const v = i / (profile.length - 1)
+    verts.push(x, y, -half, x, y, half)
+    uvs.push(0, v, 1, v)
+    if (i > 0) {
+      const a = (i - 1) * 2
+      ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  geo.setIndex(ix)
+  geo.computeVertexNormals()
+  return geo
+}
+
+const doubleBenchMat = makePerforatedBenchMat()
+const seatShellGeo = makeCurvedBenchShellGeo(0.43)
+
+function bench(parent: T.Group, x: number, z: number, facingSide = 1, walkable = true) {
+  if (walkable) block(x, z, 0.76, 2.55)
+  const g = group(parent, x, 0, z, facingSide > 0 ? 0 : Math.PI)
+
+  for (const lz of [-0.95, 0.95]) {
+    rod(g, darkFrame, -0.06, 0, lz, -0.06, 0.04, lz, 0.14, 10)
+    rod(g, darkFrame, -0.06, 0.04, lz, -0.06, 0.4, lz, 0.045, 8)
+    rod(g, inox, 0.2, 0.44, lz, -0.18, 0.44, lz, 0.024, 6)
+    for (const bx of [-0.14, 0.02]) {
+      rod(g, inox, bx, 0.04, lz + 0.08, bx, 0.06, lz + 0.08, 0.012, 6)
+    }
+  }
+  box(g, darkFrame, -0.06, 0.36, 0, 0.09, 0.07, 2.34)
+  for (const az of [-1.2, 0, 1.2]) {
+    rod(g, inox, 0.18, 0.44, az, 0.18, 0.62, az, 0.015, 6)
+    rod(g, inox, 0.18, 0.62, az, -0.18, 0.62, az, 0.015, 6)
+  }
+
   for (let i = 0; i < 5; i++) {
     const sz = -0.96 + i * 0.48
-    slab(g, benchMat, 0.04, 0.43, sz, 0.46, 0.045, 0.43, 0.015)
-    slab(g, metroBlue, 0.04, 0.455, sz, 0.36, 0.014, 0.34, 0.006)
-    slab(g, benchMat, -0.18, 0.68, sz, 0.045, 0.42, 0.43, 0.015, 0, 0, 0.12)
+    const shell = new T.Mesh(seatShellGeo, doubleBenchMat)
+    shell.position.set(0, 0, sz)
+    shell.castShadow = true
+    shell.receiveShadow = true
+    shell.userData.benchSeat = true
+    g.add(shell)
+    // Contoured cast-aluminum spine bracket + Metro blue seat pad
+    box(g, darkFrame, -0.03, 0.415, sz, 0.24, 0.024, 0.045)
+    slab(g, metroBlue, 0.02, 0.46, sz, 0.33, 0.014, 0.34, 0.006)
   }
 }
 
 function vendingMachine(parent: T.Group, x: number, z: number, ry: number) {
   block(x, z, 1.15, 0.95)
   const g = group(parent, x, 0, z, ry)
-  slab(g, inox, 0, 0.96, 0, 1.06, 1.92, 0.8, 0.03)
-  box(g, metroBlue, 0, 1.78, 0.405, 1.0, 0.24, 0.02)
-  const faceMat = label(256, 384, ctx => {
+  slab(g, inox, 0, 0.96, 0, 1.08, 1.94, 0.82, 0.03)
+  box(g, metroBlue, 0, 1.78, 0.415, 1.02, 0.26, 0.02)
+
+  const headerMat = label(256, 64, ctx => {
+    ctx.fillStyle = '#0077c8'
+    ctx.fillRect(0, 0, 256, 64)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 24px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('NƯỚC GIẢI KHÁT 24/7', 128, 33)
+  }, 1.0)
+  box(g, headerMat, 0, 1.78, 0.428, 0.96, 0.2, 0.008)
+
+  // Recessed showcase cabinet with necked 3D bottles + cans + price labels + LED push buttons
+  box(g, paint(0x111827, 0.5, 0.2), -0.08, 1.14, 0.37, 0.68, 0.98, 0.14)
+  box(g, paint(0xf8fafc, 0.2, 0.05, 0.65), -0.08, 1.14, 0.31, 0.64, 0.94, 0.01)
+  const drinkColors = [paint(0xdc2626, 0.28, 0.4), paint(0x16a34a, 0.28, 0.4), paint(0x0284c7, 0.28, 0.4), paint(0xf59e0b, 0.28, 0.4)]
+  const capMat = paint(0xf8fafc, 0.4, 0.1)
+  const coldMat = paint(0x0284c7, 0.3, 0.1, 0.7)
+  const priceStrip = label(256, 24, ctx => {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, 256, 24)
     ctx.fillStyle = '#0f172a'
-    ctx.fillRect(0, 0, 256, 384)
-    ctx.fillStyle = '#e0f2fe'
-    ctx.fillRect(16, 18, 224, 210)
-    const colors = ['#dc2626', '#16a34a', '#0284c7', '#eab308']
-    for (let r = 0; r < 3; r++) {
-      ctx.fillStyle = '#475569'
-      ctx.fillRect(22, 68 + r * 64, 212, 6)
-      for (let c = 0; c < 6; c++) {
-        ctx.fillStyle = colors[(r + c) % colors.length]
-        ctx.fillRect(30 + c * 34, 30 + r * 64, 20, 36)
+    ctx.font = 'bold 14px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    for (let i = 0; i < 5; i++) {
+      ctx.fillText(['10K', '12K', '15K', '15K', '20K'][i], 26 + i * 51, 13)
+    }
+  }, 0.3)
+
+  for (let row = 0; row < 3; row++) {
+    const ryPos = 0.8 + row * 0.28
+    box(g, inox, -0.08, ryPos, 0.36, 0.62, 0.02, 0.1)
+    box(g, priceStrip, -0.08, ryPos - 0.018, 0.414, 0.62, 0.032, 0.008)
+    for (let col = 0; col < 5; col++) {
+      const bx = -0.32 + col * 0.12
+      const dMat = drinkColors[(row + col) % drinkColors.length]
+      // Bottle body + tapered neck + bottle cap
+      rod(g, dMat, bx, ryPos + 0.01, 0.37, bx, ryPos + 0.125, 0.37, 0.03, 8)
+      rod(g, dMat, bx, ryPos + 0.125, 0.37, bx, ryPos + 0.165, 0.37, 0.016, 8)
+      rod(g, capMat, bx, ryPos + 0.165, 0.37, bx, ryPos + 0.18, 0.37, 0.014, 6)
+      // Lit selection button under each drink column
+      box(g, coldMat, bx, ryPos - 0.044, 0.415, 0.042, 0.016, 0.012)
+    }
+  }
+  box(
+    g,
+    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.3 }),
+    -0.08,
+    1.14,
+    0.43,
+    0.68,
+    0.98,
+    0.01
+  )
+
+  // VietQR / NFC payment module + LCD display + pickup dispenser pocket
+  const payConsole = label(160, 256, ctx => {
+    ctx.fillStyle = '#0f172a'
+    ctx.fillRect(0, 0, 160, 256)
+    ctx.fillStyle = '#86efac'
+    ctx.fillRect(18, 16, 124, 42)
+    ctx.fillStyle = '#0f172a'
+    ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('15.000 đ', 80, 38)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(28, 76, 104, 104)
+    ctx.fillStyle = '#0f172a'
+    for (let y = 84; y < 172; y += 12) {
+      for (let x = 36; x < 124; x += 12) {
+        if ((x + y) % 24 === 0) ctx.fillRect(x, y, 8, 8)
       }
     }
-    ctx.fillStyle = '#f8fafc'
-    ctx.fillRect(26, 286, 204, 52)
-    ctx.fillStyle = '#0f172a'
-    ctx.font = 'bold 18px "DejaVu Sans", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('NƯỚC GIẢI KHÁT 24/7', 128, 318)
-  }, 0.9)
-  const front = box(g, faceMat, 0, 0.92, 0.41, 0.92, 1.46, 0.01)
-  Object.assign(front.material, signFaceDepth)
+    ctx.fillStyle = '#38bdf8'
+    ctx.font = 'bold 16px "DejaVu Sans", sans-serif'
+    ctx.fillText('VietQR / IC', 80, 214)
+  }, 0.6)
+  box(g, payConsole, 0.37, 1.15, 0.418, 0.19, 0.46, 0.02)
+  box(g, blackTrim, -0.08, 0.38, 0.415, 0.68, 0.28, 0.04)
+  box(g, inox, -0.08, 0.44, 0.436, 0.62, 0.14, 0.012, 0.15, 0, 0)
+}
+
+function fireCabinet(parent: T.Group, x: number, z: number, ry: number) {
+  block(x, z, 0.85, 0.45)
+  const g = group(parent, x, 0, z, ry)
+  slab(g, inox, 0, 0.88, 0, 0.78, 1.48, 0.34, 0.02)
+  box(g, blackTrim, 0, 0.12, 0, 0.76, 0.18, 0.32)
+  box(g, redFire, 0, 1.44, 0.175, 0.7, 0.2, 0.01)
+  // Recessed interior extinguisher cylinder & coiled hose reel behind glass window
+  box(g, blackTrim, 0, 0.74, 0.13, 0.62, 1.02, 0.09)
+  rod(g, redFire, -0.14, 0.32, 0.13, -0.14, 0.94, 0.13, 0.085, 10)
+  rod(g, blackTrim, -0.14, 0.94, 0.13, -0.14, 1.04, 0.13, 0.028, 6)
+  rod(g, redFire, 0.14, 0.76, 0.12, 0.14, 0.76, 0.16, 0.14, 12)
+  box(
+    g,
+    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.3 }),
+    0,
+    0.74,
+    0.174,
+    0.6,
+    0.98,
+    0.01
+  )
 }
 
 function recycleBin(parent: T.Group, x: number, z: number) {
@@ -309,14 +438,24 @@ function recycleBin(parent: T.Group, x: number, z: number) {
   }
 }
 
+function emergencyPillar(parent: T.Group, x: number, z: number) {
+  block(x, z, 0.4, 0.4)
+  const g = group(parent, x, 0, z)
+  slab(g, darkFrame, 0, 0.95, 0, 0.32, 1.9, 0.22, 0.03)
+  box(g, paint(0xdc2626, 0.35, 0.1, 0.8), 0, 1.72, 0, 0.34, 0.28, 0.24)
+  box(g, inox, 0, 1.12, 0.115, 0.2, 0.32, 0.01)
+  box(g, inox, 0, 1.12, -0.115, 0.2, 0.32, 0.01)
+}
+
 function infoTotem(parent: T.Group, x: number, z: number, mapMat: T.Material, posterMat: T.Material) {
   block(x, z, 0.48, 1.95)
   const g = group(parent, x, 0, z)
-  slab(g, darkFrame, 0, 1.24, 0, 0.22, 2.38, 1.82, 0.04)
-  box(g, metroBlue, 0, 2.38, 0, 0.24, 0.14, 1.84)
-  const mapMesh = box(g, mapMat, 0.115, 1.32, 0, 1.72, 0.92, 0.01, 0, Math.PI / 2, 0)
+  slab(g, darkFrame, 0, 1.24, 0, 0.24, 2.42, 1.84, 0.04)
+  box(g, metroBlue, 0, 2.42, 0, 0.26, 0.14, 1.86)
+  box(g, inox, 0, 0.04, 0, 0.3, 0.08, 1.9)
+  const mapMesh = box(g, mapMat, 0.125, 1.32, 0, 1.72, 0.88, 0.01, 0, Math.PI / 2, 0)
   Object.assign(mapMesh.material, signFaceDepth)
-  const postMesh = box(g, posterMat, -0.115, 1.32, 0, 1.04, 1.45, 0.01, 0, -Math.PI / 2, 0)
+  const postMesh = box(g, posterMat, -0.125, 1.32, 0, 1.18, 1.56, 0.01, 0, -Math.PI / 2, 0)
   Object.assign(postMesh.material, signFaceDepth)
 }
 
@@ -336,7 +475,6 @@ function analogClock(parent: T.Group, x: number, y: number, z: number) {
       ctx.fillRect(i % 5 === 0 ? -3 : -1.5, -108, i % 5 === 0 ? 6 : 3, i % 5 === 0 ? 18 : 8)
       ctx.rotate(Math.PI / 30)
     }
-    // 17:26 hands
     ctx.save()
     ctx.rotate(((5 + 26 / 60) * Math.PI) / 6)
     ctx.fillRect(-5, -62, 10, 70)
@@ -353,9 +491,11 @@ function analogClock(parent: T.Group, x: number, y: number, z: number) {
 
   const g = group(parent, x, y, z)
   rod(g, darkFrame, 0, 0, -0.12, 0, 0, 0.12, 0.34, 24)
+  rod(g, inox, 0, 0, -0.135, 0, 0, -0.12, 0.355, 24)
+  rod(g, inox, 0, 0, 0.12, 0, 0, 0.135, 0.355, 24)
   rod(g, inox, 0, 0.34, 0, 0, 4.7 - y, 0, 0.025, 8)
-  box(g, clockMat, 0, 0, 0.125, 0.62, 0.62, 0.01)
-  box(g, clockMat, 0, 0, -0.125, 0.62, 0.62, 0.01, 0, Math.PI, 0)
+  box(g, clockMat, 0, 0, 0.138, 0.62, 0.62, 0.01)
+  box(g, clockMat, 0, 0, -0.138, 0.62, 0.62, 0.01, 0, Math.PI, 0)
 }
 
 export function buildStation(scene: T.Group, oppositePlat: T.Group) {
@@ -368,10 +508,9 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
   const pidBenThanh = pidBoardMat(true)
   const exitBoard = exitBoardMat()
   const routeMap = line1MapMat()
-  const posterSaigon = culturalPosterMat(0)
-  const posterCoffee = culturalPosterMat(1)
+  const posterMetro = lightboxPosterMat('metro')
+  const posterCaphe = lightboxPosterMat('caphe')
 
-  // Overhead station name signs & LED PID boards along Main Island Platform A
   for (const z of [-36, -12, 14, 36]) {
     suspendBoard(g, 2.35, 3.05, z, 2.35, 0.68, signT1, signT1)
     suspendBoard(g, -2.35, 3.05, z, 2.35, 0.68, signT2, signT2)
@@ -381,11 +520,9 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
     suspendBoard(g, -2.15, 2.95, z, 2.1, 0.58, pidBenThanh, pidBenThanh)
   }
 
-  // Yellow Exit directory sign right over the central stairs (-7.2) and elevator (5.5)
   suspendBoard(g, 0, 2.85, -7.2, 2.65, 0.64, exitBoard, exitBoard)
   analogClock(g, 0, 3.05, 17.5)
 
-  // Elevator header banner
   const elevHeader = label(512, 128, ctx => {
     ctx.fillStyle = '#0f172a'
     ctx.fillRect(0, 0, 512, 128)
@@ -397,25 +534,24 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
   }, 0.8)
   box(g, elevHeader, 0, 2.92, 8.69, 2.35, 0.55, 0.02)
 
-  // Platform furniture: stainless benches, route maps, recycle bins, vending machines
   for (const z of [-38, -26, -2, 22, 34, 44]) {
-    bench(g, 1.95, z)
-    bench(g, -1.95, z + 3)
+    bench(g, 1.95, z, 1)
+    bench(g, -1.95, z + 3, -1)
   }
-  infoTotem(g, 0, -28, routeMap, posterSaigon)
-  infoTotem(g, 0, 16, routeMap, posterCoffee)
+  infoTotem(g, 0, -28, routeMap, posterMetro)
+  infoTotem(g, 0, 16, routeMap, posterCaphe)
   recycleBin(g, 2.25, -10)
   recycleBin(g, -2.25, 14)
-  vendingMachine(g, 0, 12.1, 0)
+  emergencyPillar(g, 0, 4.5)
+  fireCabinet(g, -1.9, -20.5, Math.PI / 2)
+  fireCabinet(g, 1.7, 7.2, -Math.PI / 2)
+  vendingMachine(g, 0, 12.15, 0)
   vendingMachine(g, 0, -35.5, Math.PI)
 
-  // Opposite Island Platform B signage & benches
   for (const z of [-36, -12, 14, 36]) {
     suspendBoard(oppositePlat, 0, 3.05, z, 2.35, 0.68, signT2, signT1)
   }
   for (const z of [-34, -22, 2, 26, 40]) {
-    bench(oppositePlat, 1.5, z, false)
+    bench(oppositePlat, 1.5, z, 1, false)
   }
-  // Keep yellowExit material reference cleanly utilized for any trim
-  void yellowExit
 }

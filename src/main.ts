@@ -12,7 +12,7 @@ import { optics } from './optics'
 import { perfMonitor } from './perf'
 import { buildProbes } from './probes'
 import { yieldPage } from './startup'
-import { createSkyPanorama, loadAgeMaps } from './textures'
+import { loadAgeMaps, preloadTextures, skyTexture } from './textures'
 import { passingTrain } from './train'
 import { transit } from './transit'
 import { StartupError, stationUI } from './ui'
@@ -56,10 +56,11 @@ async function boot() {
   setMaxAtlasSize(isMobile ? Math.min(2048, maxTexDim) : Math.min(2048, maxTexDim))
 
   ui.progress(6)
+  await preloadTextures()
   await yieldPage()
 
-  const sky = createSkyPanorama(false)
-  const summer = createSkyPanorama(true)
+  const sky = skyTexture(false)
+  const summer = skyTexture(true)
   const probes = buildProbes(false)
   const afterlight = buildProbes(true)
   const weather = loadAgeMaps()
@@ -107,6 +108,14 @@ async function boot() {
   if (startInFuture) {
     transit.travel()
     transit.age.value = 1
+  }
+  ;(window as unknown as { __setEra?: (future: boolean) => void }).__setEra = (future: boolean) => {
+    transit.future = future
+    transit.triggered = true
+    transit.manual = true
+    transit.age.value = future ? 1 : 0
+    ui.acknowledgeTravel()
+    ui.display(0, transit.age.value, transit.future)
   }
 
   function layout() {

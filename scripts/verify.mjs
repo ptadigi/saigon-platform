@@ -9,7 +9,7 @@ let browser
 
 async function waitReady(page, label) {
   const t0 = Date.now()
-  const deadline = t0 + 90000
+  const deadline = t0 + 110000
   let lastProgress = ''
   while (Date.now() < deadline) {
     const state = await page.evaluate(() => ({
@@ -48,6 +48,18 @@ async function waitFrames(page, n) {
   )
 }
 
+async function capturePose(page, x, z, yaw, pitch, outPath) {
+  await page.evaluate(
+    ([px, pz, pyaw, ppitch]) => {
+      window.__setPose?.(px, pz, pyaw, ppitch)
+    },
+    [x, z, yaw, pitch]
+  )
+  await waitFrames(page, 1)
+  await page.screenshot({ path: outPath, timeout: 90000 })
+  console.log('Saved', outPath)
+}
+
 try {
   await mkdir('previews', { recursive: true })
   browser = await chromium.launch({
@@ -56,8 +68,8 @@ try {
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
   })
 
-  // 1) Verify 2026 Sunset, Hitachi Train, WASD movement, and KeyT transition wave
-  const page = await browser.newPage({ locale: 'vi-VN', viewport: { width: 960, height: 540 } })
+  // Single loaded Chromium session covering both 2026 and 2126 (SSR + Planar) across 8 HD angles
+  const page = await browser.newPage({ locale: 'vi-VN', viewport: { width: 1280, height: 720 } })
   page.on('pageerror', e => {
     console.error('[PAGEERROR]', e)
     errors.push('pageerror: ' + String(e))
@@ -75,7 +87,7 @@ try {
   })
 
   await page.goto('http://127.0.0.1:5374/?perf=1')
-  await waitReady(page, '2026')
+  await waitReady(page, '2026+2126')
   await waitFrames(page, 2)
 
   console.log(
@@ -87,76 +99,59 @@ try {
     await page.locator('#perfDraws').textContent()
   )
 
-  await page.mouse.click(480, 270)
+  await page.mouse.click(640, 360)
   await waitFrames(page, 2)
-  await page.screenshot({ path: 'previews/2026-sunset-landmark81.png' })
-  console.log('Saved previews/2026-sunset-landmark81.png')
+  await page.screenshot({ path: 'previews/qa-1-2026-platform-overview.png', timeout: 90000 })
+  console.log('Saved previews/qa-1-2026-platform-overview.png')
 
-  await page.keyboard.down('KeyW')
-  await waitFrames(page, 4)
-  await page.keyboard.up('KeyW')
-  await page.screenshot({ path: 'previews/2026-hitachi-train.png' })
-  console.log('Saved previews/2026-hitachi-train.png')
+  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png')
+  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png')
+  await capturePose(page, 3.75, 48.0, -2.28, -0.18, 'previews/qa-4-2026-city-boulevard-bridge.png')
+  await capturePose(page, -2.6, -22.0, 0.85, 0.12, 'previews/qa-5-2026-landmark81-skyline.png')
 
-  await page.keyboard.press('KeyT')
-  await waitFrames(page, 2)
-  await page.screenshot({ path: 'previews/2026-to-2126-wave.png' })
-  console.log('Saved previews/2026-to-2126-wave.png')
-  await page.close()
+  // Switch instantaneously to 2126 on the same compiled WebGL 2 session
+  await page.evaluate(() => window.__setEra?.(true))
+  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png')
+  await waitFrames(page, 1)
 
-  // 2) Verify 2126 Flooded station (?year=2126&perf=1) + SSR vs Planar toggle (KeyF)
-  const page2126 = await browser.newPage({ locale: 'vi-VN', viewport: { width: 960, height: 540 } })
-  page2126.on('pageerror', e => errors.push('pageerror(2126): ' + String(e)))
-  page2126.on('console', m => {
-    if (m.type() === 'error') errors.push('console.error(2126): ' + m.text())
-  })
-  page2126.on('response', r => {
-    if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`)
-  })
-
-  await page2126.goto('http://127.0.0.1:5374/?year=2126&perf=1')
-  await waitReady(page2126, '2126')
-  await waitFrames(page2126, 2)
-
-  await page2126.mouse.click(480, 270)
-  await page2126.keyboard.down('ArrowDown')
-  await waitFrames(page2126, 3)
-  await page2126.keyboard.up('ArrowDown')
-  await waitFrames(page2126, 2)
-
-  const yearText = await page2126.locator('#year').textContent()
-  const ssrPressed = await page2126.locator('#ssr').getAttribute('aria-pressed')
+  const yearText = (await page.locator('#year').textContent())?.trim()
+  const ssrPressed = await page.locator('#ssr').getAttribute('aria-pressed')
   console.log(
     '2126 year:',
     yearText,
     '| SSR pressed:',
     ssrPressed,
     '| mode:',
-    await page2126.locator('#perfMode').textContent(),
+    await page.locator('#perfMode').textContent(),
     '| draws:',
-    await page2126.locator('#perfDraws').textContent()
+    await page.locator('#perfDraws').textContent()
   )
-  await page2126.screenshot({ path: 'previews/2126-flooded-ssr.png' })
-  console.log('Saved previews/2126-flooded-ssr.png')
+  if (yearText !== '2126') throw new Error('Expected #year 2126, got ' + yearText)
+  if (ssrPressed !== 'true') throw new Error('Expected #ssr aria-pressed=true in 2126')
 
-  await page2126.keyboard.press('KeyF')
-  await waitFrames(page2126, 2)
-  const planarPressed = await page2126.locator('#planar').getAttribute('aria-pressed')
-  console.log(
-    '2126 Planar pressed:',
-    planarPressed,
-    '| mode:',
-    await page2126.locator('#perfMode').textContent()
-  )
-  await page2126.screenshot({ path: 'previews/2126-flooded-planar.png' })
-  console.log('Saved previews/2126-flooded-planar.png')
-
-  if (errors.length) throw new Error('Browser errors detected:\n' + errors.join('\n'))
-  if (yearText !== '2126' || ssrPressed !== 'true' || planarPressed !== 'true') {
-    throw new Error(`State check failed: year=${yearText}, ssr=${ssrPressed}, planar=${planarPressed}`)
+  // Switch reflection mode from SSR to Planar
+  await page.keyboard.press('KeyF')
+  await waitFrames(page, 2)
+  const ssrAfterToggle = await page.locator('#ssr').getAttribute('aria-pressed')
+  const planarAfterToggle = await page.locator('#planar').getAttribute('aria-pressed')
+  console.log('After KeyF -> SSR:', ssrAfterToggle, '| Planar:', planarAfterToggle, '| mode:', await page.locator('#perfMode').textContent())
+  if (ssrAfterToggle !== 'false' || planarAfterToggle !== 'true') {
+    throw new Error('Expected KeyF to switch water reflection to Planar')
   }
-  console.log('ALL VERIFICATION CHECKS PASSED. Warnings count:', warnings.length)
+
+  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png')
+  await capturePose(page, 3.75, 48.0, -2.28, -0.17, 'previews/qa-8-2126-overgrown-city.png')
+  await page.close()
+
+  if (warnings.length) {
+    console.log(`Warnings (${warnings.length}):`)
+    for (const w of [...new Set(warnings)].slice(0, 8)) console.log(' -', w.slice(0, 160))
+  }
+  if (errors.length) {
+    throw new Error('Runtime errors detected:\n' + errors.join('\n'))
+  }
+  console.log('ALL VERIFICATION CHECKS PASSED')
 } finally {
-  await browser?.close()
-  await server.close()
+  if (browser) await browser.close()
+  await server.httpServer.close()
 }

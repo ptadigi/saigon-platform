@@ -38,8 +38,8 @@ export function buildProbes(future: boolean) {
 
       for (let x = 0; x < nx; x++) {
         const wx = origin.x + (x + 0.5) * pitch
-        const onMainPlat = Math.abs(wx) < 4.5
-        const onOppPlat = Math.abs(wx + 12.6) < 4.2
+        const onMainPlat = Math.abs(wx) < 4.35
+        const onOppPlat = Math.abs(wx + 16.8) < 4.05
         const underRoof = underMainCanopy && (onMainPlat || onOppPlat)
         // Torn canopy gaps in 2126 let shafts of tropical skylight straight down
         const canopyGap =

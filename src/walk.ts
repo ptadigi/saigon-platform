@@ -300,6 +300,21 @@ export function walker(canvas: HTMLCanvasElement, camera: T.PerspectiveCamera, u
 
   if (isMobile) help(false)
 
+  ;(window as unknown as { __setPose?: (x: number, z: number, y: number, p: number) => void }).__setPose = (
+    x: number,
+    z: number,
+    newYaw: number,
+    newPitch: number
+  ) => {
+    pos.set(x, z)
+    last.copy(pos)
+    velocity.set(0, 0)
+    aim = yaw = newYaw
+    tilt = pitch = newPitch
+    camera.position.set(x, 1.58, z)
+    camera.rotation.set(pitch, yaw, 0, 'YXZ')
+  }
+
   return (dt: number, t: number) => {
     const time = transit.seconds
     move(850 * dt * (down('ArrowRight') - down('ArrowLeft')), 620 * dt * (down('ArrowDown') - down('ArrowUp')))

@@ -1,174 +1,234 @@
 import * as T from 'three'
-import { ball, box, paint, random, rod, tube } from './parts'
-import { buildTrainCarriage } from './train'
+import { reclaimCityFor2126 } from './city'
+import { buildCanalLotusAndHyacinths, buildStationOvergrowth, createLeafBuilder } from './foliage'
+import { box, paint, random, rod } from './parts'
 import { yieldPage } from './startup'
+import { buildTrainCarriage } from './train'
+import { trackLevel } from './waterline'
 
-function organicMat(color: T.ColorRepresentation, roughness = 0.78, sway = true, swim = false, finish = 'foliage') {
-  const m = new T.MeshStandardMaterial({
-    color,
-    roughness,
-    metalness: 0.02,
-    side: T.DoubleSide
+function addTornRoofFlap(parent: T.Group, center: T.Vector3, rnd: () => number, mat: T.MeshStandardMaterial) {
+  const verts: number[] = []
+  const ix: number[] = []
+  const w = 1.6 + rnd() * 0.9
+  const drop = 0.65 + rnd() * 0.75
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6
+    const x = center.x + (t - 0.5) * w
+    const rag = 0.35 + rnd() * 0.65
+    verts.push(x, center.y + 0.08, center.z - 0.4 + rnd() * 0.8)
+    verts.push(x + (rnd() - 0.5) * 0.2, center.y - drop * rag, center.z + 0.35 + rnd() * 0.6)
+    if (i > 0) {
+      const a = (i - 1) * 2
+      ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+  geo.setIndex(ix)
+  geo.computeVertexNormals()
+  const mesh = new T.Mesh(geo, mat)
+  mesh.castShadow = true
+  parent.add(mesh)
+}
+
+function addDanglingFixturesAndCables(parent: T.Group, rnd: () => number) {
+  const housingIron = paint(0x4e4234, 0.82, 0.42)
+  const deadTube = paint(0x888e84, 0.74, 0.08)
+  const rustCap = paint(0x7c4328, 0.84, 0.36)
+  const cableMat = paint(0x232420, 0.84, 0.1)
+
+  const slots: [number, number][] = [
+    [-2.55, -36],
+    [2.55, -28],
+    [-2.55, 2],
+    [2.55, 30]
+  ]
+  for (const [lx, lz] of slots) {
+    const tilt = (lx > 0 ? 1 : -1) * (0.18 + rnd() * 0.22)
+    const fx = new T.Group()
+    fx.position.set(lx, 3.22, lz)
+    fx.rotation.x = tilt
+    fx.rotation.y = (rnd() - 0.5) * 0.25
+    parent.add(fx)
+    box(fx, housingIron, 0, 0, 0, 0.17, 0.075, 2.45)
+    rod(fx, deadTube, -0.04, -0.055, -1.16, -0.04, -0.055, 1.16, 0.02, 6)
+    box(fx, rustCap, 0, -0.04, -1.21, 0.18, 0.08, 0.04)
+    box(fx, rustCap, 0, -0.04, 1.21, 0.18, 0.08, 0.04)
+    rod(parent, cableMat, lx, 3.35, lz - 0.9, lx + (rnd() - 0.5) * 0.3, 4.45, lz - 0.7, 0.012, 5)
+
+    // Two sagging torn power/comms cables per torn skylight zone
+    for (let k = 0; k < 2; k++) {
+      const z0 = lz - 2.6 + k * 2.2
+      const len = 2.4 + rnd() * 2.2
+      const sag = 0.65 + rnd() * 1.1
+      const pts = Array.from({ length: 7 }, (_, i) => {
+        const t = i / 6
+        return new T.Vector3(
+          lx + (k - 0.5) * 0.65 + Math.sin(t * 3.1 + k) * 0.25,
+          4.15 - sag * 4 * t * (1 - t),
+          z0 + len * t
+        )
+      })
+      const curve = new T.CatmullRomCurve3(pts)
+      parent.add(new T.Mesh(new T.TubeGeometry(curve, 12, 0.01 + rnd() * 0.008, 5, false), cableMat))
+    }
+  }
+}
+
+function addPlatformRubble(parent: T.Group, rnd: () => number) {
+  const stones = [0x6e6a60, 0x878072, 0x5c5b50].map(c => paint(c, 0.95, 0.02))
+  const rustBar = paint(0x63412b, 0.92, 0.45)
+  const chunkGeos = Array.from({ length: 6 }, () => {
+    const g = new T.DodecahedronGeometry(1)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i)
+      const vy = p.getY(i)
+      const vz = p.getZ(i)
+      const s = 0.84 + 0.25 * Math.sin((vx + vy * 19 + vz * 37) * 9)
+      p.setXYZ(i, vx * s, vy * s, vz * s)
+    }
+    g.computeVertexNormals()
+    return g
   })
-  m.userData = { organic: true, sway, swim, finish }
-  return m
-}
 
-const banyanBark = organicMat(0x524133, 0.92, false, false, 'bark')
-const vineGreen = organicMat(0x3a6b2e, 0.74, true, false, 'vine')
-const fernBright = organicMat(0x4d8a34, 0.72, true, false, 'foliage')
-const fernDeep = organicMat(0x2e5e26, 0.76, true, false, 'foliage')
-const hyacinthPad = organicMat(0x3e7a30, 0.64, true, false, 'pond')
-const hyacinthFlower = organicMat(0x9b72cf, 0.68, true, false, 'pond')
-const riverGrassMat = organicMat(0x285a30, 0.78, false, false, 'riverGrass')
-riverGrassMat.userData.underwater = true
-
-function addFernClump(parent: T.Group, x: number, y: number, z: number, scale: number, rnd: () => number) {
-  const g = new T.Group()
-  g.position.set(x, y, z)
-  parent.add(g)
-  const fronds = 5 + Math.floor(rnd() * 4)
-  for (let i = 0; i < fronds; i++) {
-    const ang = (i / fronds) * Math.PI * 2 + rnd() * 0.4
-    const len = (0.35 + rnd() * 0.45) * scale
-    const h = (0.28 + rnd() * 0.35) * scale
-    const mat = i % 2 === 0 ? fernBright : fernDeep
-    const tipX = Math.cos(ang) * len
-    const tipZ = Math.sin(ang) * len
-    const blade = box(g, mat, tipX * 0.5, h * 0.45, tipZ * 0.5, 0.08 * scale, len * 0.95, 0.02 * scale, 0.45, -ang, 0)
-    blade.castShadow = true
-  }
-}
-
-function addBanyanColumn(parent: T.Group, cx: number, z: number, rnd: () => number) {
-  // Twisted aerial banyan roots wrapping the steel V-columns & hanging down from the arches
-  const strandCount = 3 + Math.floor(rnd() * 3)
-  for (let i = 0; i < strandCount; i++) {
-    const a0 = rnd() * Math.PI * 2
-    const pts = [
-      new T.Vector3(cx + Math.cos(a0) * 0.24, 0.0, z + Math.sin(a0) * 0.24),
-      new T.Vector3(cx + Math.cos(a0 + 1.1) * 0.28, 1.3, z + Math.sin(a0 + 1.1) * 0.28),
-      new T.Vector3(cx + Math.cos(a0 + 2.3) * 0.25, 2.8, z + Math.sin(a0 + 2.3) * 0.25),
-      new T.Vector3(cx + Math.cos(a0 + 3.2) * 0.32, 4.3, z + Math.sin(a0 + 3.2) * 0.32)
-    ]
-    const root = tube(parent, banyanBark, pts, 0.032 + rnd() * 0.025, 14, 6)
-    root.castShadow = true
-  }
-  // Hanging vine lianas swaying from the canopy arch
-  for (let i = 0; i < 4; i++) {
-    const vx = cx + (rnd() - 0.5) * 4.4
-    const vz = z + (rnd() - 0.5) * 5.2
-    const drop = 1.4 + rnd() * 2.1
-    const vPts = [
-      new T.Vector3(vx, 4.85, vz),
-      new T.Vector3(vx + (rnd() - 0.5) * 0.25, 4.85 - drop * 0.5, vz + (rnd() - 0.5) * 0.25),
-      new T.Vector3(vx + (rnd() - 0.5) * 0.35, 4.85 - drop, vz + (rnd() - 0.5) * 0.35)
-    ]
-    tube(parent, vineGreen, vPts, 0.014 + rnd() * 0.01, 10, 5)
-  }
-}
-
-function addWaterHyacinths(parent: T.Group, rnd: () => number) {
-  // Floating Saigon river water hyacinths (luc binh) in flooded Track 1 & Track 2 canals
-  for (let i = 0; i < 42; i++) {
-    const trackX = i % 2 === 0 ? -6.45 : 6.45
-    const x = trackX + (rnd() - 0.5) * 2.6
-    const z = -46 + rnd() * 92
-    if (trackX < 0 && z > -10 && z < 16) continue // avoid colliding with derelict train body
-    const g = new T.Group()
-    g.position.set(x, -0.24, z)
-    parent.add(g)
-    const leaves = 3 + Math.floor(rnd() * 3)
-    for (let k = 0; k < leaves; k++) {
-      const a = (k / leaves) * Math.PI * 2 + rnd() * 0.4
-      ball(g, hyacinthPad, Math.cos(a) * 0.14, 0.03, Math.sin(a) * 0.14, 0.13, 0.02, 0.1)
+  // Weather-broken concrete debris & fallen purlin straps near torn bays & curb edges
+  for (let i = 0; i < 64; i++) {
+    const side = i % 2 === 0 ? 1 : -1
+    const cx = side * (2.65 + rnd() * 1.08)
+    const cz = -46 + rnd() * 92
+    if (Math.abs(cx) < 1.9 && cz > -21 && cz < -7) continue
+    if (Math.abs(cx) < 1.8 && cz > 7 && cz < 13.5) continue
+    const clusterR = 0.07 + rnd() * 0.14
+    for (let k = 0; k < 5; k++) {
+      const r = clusterR * (0.35 + rnd() * 0.75) * (1 - k * 0.12)
+      const a = rnd() * Math.PI * 2
+      const dr = k * 0.06
+      const m = new T.Mesh(chunkGeos[(i + k) % chunkGeos.length], stones[(i + k) % stones.length])
+      m.position.set(cx + Math.cos(a) * dr, r * 0.25, cz + Math.sin(a) * dr)
+      m.rotation.set(rnd() * 0.7, a, rnd() * 0.7)
+      m.scale.set(r, r * (0.32 + rnd() * 0.45), r * (0.6 + rnd() * 0.8))
+      parent.add(m)
     }
-    if (rnd() > 0.45) {
-      rod(g, hyacinthFlower, 0, 0.02, 0, 0, 0.16, 0, 0.022, 6)
+    if (i % 5 === 0) {
+      box(parent, rustBar, cx, 0.04, cz, 0.055, 0.016, 0.65 + rnd() * 0.8, 0.04, rnd() * 1.6, 0.12)
     }
-  }
-
-  // Submerged aquatic river grass swaying beneath Track 2 & Track 1 water
-  for (let i = 0; i < 55; i++) {
-    const trackX = i % 2 === 0 ? -6.45 : 6.45
-    const gx = trackX + (rnd() - 0.5) * 2.4
-    const gz = -44 + rnd() * 88
-    const blade = box(parent, riverGrassMat, gx, -0.44, gz, 0.06, 0.32, 0.02, 0, rnd() * Math.PI, 0)
-    blade.userData.underwater = true
   }
 }
 
 function addDerelictTrain(parent: T.Group, rnd: () => number) {
-  // Mossy abandoned Hitachi Metro carriage resting tilted in flooded Track 2 canal
   const trainGroup = new T.Group()
-  trainGroup.position.set(-6.45, -0.05, 4.5)
-  trainGroup.rotation.z = 0.042
-  trainGroup.rotation.y = 0.015
+  trainGroup.position.set(-6.45, -0.05, 2.0)
+  trainGroup.rotation.z = 0.036
+  trainGroup.rotation.y = 0.012
   parent.add(trainGroup)
 
   buildTrainCarriage(trainGroup, 0, 1)
-  // Cloak train roof and side in tropical moss & ferns
-  for (let i = 0; i < 12; i++) {
-    addFernClump(trainGroup, (rnd() - 0.5) * 2.1, 2.82, -8 + i * 1.5, 0.9 + rnd() * 0.6, rnd)
+
+  const leafGroup = new T.Group()
+  trainGroup.add(leafGroup)
+  const { blade, finish } = createLeafBuilder(leafGroup, rnd)
+  for (let i = 0; i < 18; i++) {
+    const tx = (rnd() - 0.5) * 2.2
+    const tz = -8.5 + rnd() * 17
+    const at = new T.Vector3(tx, 2.86, tz)
+    for (let k = 0; k < 8; k++) {
+      const a = k * 2.399 + rnd() * 0.4
+      blade(at, 2, a, 0.42 + rnd() * 0.35, 0.22 + rnd() * 0.14, 0.45 + rnd() * 0.5, 0.3, rnd())
+    }
   }
+  finish()
+}
+
+function addSubmergedRiverGrass(parent: T.Group, rnd: () => number) {
+  const grassMat = new T.MeshStandardMaterial({
+    color: 0x26522e,
+    roughness: 0.78,
+    metalness: 0.02,
+    side: T.DoubleSide
+  })
+  grassMat.userData = { organic: true, sway: false, underwater: true, finish: 'riverGrass' }
+
+  const verts: number[] = []
+  const ix: number[] = []
+  for (let i = 0; i < 90; i++) {
+    const trackX = i % 2 === 0 ? -6.45 : 6.45
+    const x = trackX + (rnd() - 0.5) * 2.5
+    const z = -45 + rnd() * 90
+    if (trackX < 0 && z > -11 && z < 14) continue
+    const a = rnd() * Math.PI * 2
+    const dx = Math.cos(a) * 0.038
+    const dz = Math.sin(a) * 0.038
+    const h = 0.18 + rnd() * 0.14
+    const base = verts.length / 3
+    verts.push(
+      x - dx, trackLevel - 0.28, z - dz,
+      x + dx, trackLevel - 0.28, z + dz,
+      x + dx * 0.35 + (rnd() - 0.5) * 0.05, trackLevel - 0.28 + h, z + dz * 0.35
+    )
+    ix.push(base, base + 1, base + 2)
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+  geo.setIndex(ix)
+  geo.computeVertexNormals()
+  const mesh = new T.Mesh(geo, grassMat)
+  mesh.userData.underwater = true
+  parent.add(mesh)
 }
 
 export async function transformToFuture(raw: T.Group) {
   const rnd = random(212605)
   const toRemove: T.Object3D[] = []
+  const tornCenters: T.Vector3[] = []
   const clonedMats = new Map<T.MeshStandardMaterial, T.MeshStandardMaterial>()
 
+  const tornFabricMat = new T.MeshStandardMaterial({
+    color: 0xaab0aa,
+    roughness: 0.84,
+    metalness: 0.02,
+    side: T.DoubleSide
+  })
+  tornFabricMat.userData = { organic: false, sway: true, finish: 'tensile' }
+
   raw.traverse(o => {
-    // Tear ~38% of PVDF tensile membrane panels in select bays so tropical sunlight pours through
     if (o.userData.roofPanel) {
       const bay = o.userData.bayIndex as number
       const seg = o.userData.segIndex as number
       const tearZone =
         (bay === 1 || bay === 2 || bay === 5 || bay === 6 || bay === 9 || bay === 10) &&
-        (seg === 1 || seg === 2 || seg === 3 || seg === 4)
+        seg >= 1 &&
+        seg <= 4
       if (tearZone && rnd() < 0.72) {
+        if (o.userData.center) tornCenters.push(o.userData.center as T.Vector3)
         toRemove.push(o)
         return
       }
-      if (rnd() < 0.25) {
-        o.rotation.x += (rnd() - 0.5) * 0.08
-        o.rotation.z += (rnd() - 0.5) * 0.09
-        o.position.y -= rnd() * 0.18
+      if (rnd() < 0.26) {
+        o.rotation.x += (rnd() - 0.5) * 0.06
+        o.rotation.z += (rnd() - 0.5) * 0.08
+        o.position.y -= rnd() * 0.14
       }
     }
 
-    // Slide/open or tilt a few Platform Screen Door glass leaves
-    if (o.userData.psdLeaf && rnd() < 0.28) {
-      o.position.z += (rnd() - 0.5) * 0.5
-      o.rotation.x += (rnd() - 0.5) * 0.06
+    if (o.userData.psdLeaf && rnd() < 0.26) {
+      o.position.z += (rnd() - 0.5) * 0.48
+      o.rotation.x += (rnd() - 0.5) * 0.05
     }
 
-    // Grow tropical vertical-forest greenery onto Landmark 81 & skyline towers
-    if (o instanceof T.Mesh && o.userData.skylineTower && rnd() < 0.55) {
-      const greenOverlay = box(
-        o.parent!,
-        fernDeep,
-        o.position.x,
-        o.position.y + o.scale.y * 0.22,
-        o.position.z,
-        o.scale.x * 1.03,
-        o.scale.y * 0.45,
-        o.scale.z * 1.03
-      )
-      greenOverlay.userData.organic = true
+    if (o.userData.benchSeat && rnd() < 0.16) {
+      o.rotation.z += (rnd() - 0.5) * 0.22
+      o.position.y -= 0.025
     }
 
-    // Kill 2026 electrical lighting & dim emissive signs for abandoned 2126 era
     if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial) {
       const m = o.material
-      if (!m.userData.organic) {
+      if (!m.userData.organic && (m.emissiveIntensity > 0 || m.emissive.getHex() !== 0)) {
         let cloned = clonedMats.get(m)
         if (!cloned) {
           cloned = m.clone()
-          if (m.emissiveIntensity > 1.2 && m.emissiveMap) {
-            cloned.color.multiplyScalar(0.08)
-          } else if (m.emissiveIntensity > 1.2 && !m.map) {
-            cloned.color.setHex(0x6b7068)
+          if (m.emissiveIntensity > 1.1 && !m.map) {
+            cloned.color.setHex(0x525a58)
           }
           cloned.emissiveIntensity = 0
           cloned.emissiveMap = null
@@ -183,55 +243,74 @@ export async function transformToFuture(raw: T.Group) {
   for (const r of toRemove) {
     r.parent?.remove(r)
   }
+  for (let i = 0; i < tornCenters.length; i += 2) {
+    addTornRoofFlap(raw, tornCenters[i], rnd, tornFabricMat)
+  }
 
   await yieldPage()
 
-  // Derelict Hitachi car + flooded canal flora
+  addDanglingFixturesAndCables(raw, rnd)
+  addPlatformRubble(raw, rnd)
   addDerelictTrain(raw, rnd)
-  addWaterHyacinths(raw, rnd)
+  await buildStationOvergrowth(raw)
+  buildCanalLotusAndHyacinths(raw)
+  addSubmergedRiverGrass(raw, rnd)
+  await reclaimCityFor2126(raw)
+}
 
-  // Banyan roots wrapping canopy V-columns & hanging vines along Ga Tan Cang
-  for (let z = -40; z <= 40; z += 16) {
-    addBanyanColumn(raw, z >= -20 && z <= -8 ? -1.72 : -0.92, z, rnd)
-    addBanyanColumn(raw, z >= -20 && z <= -8 ? 1.72 : 0.92, z, rnd)
-  }
-
-  // Lush platform ferns & monstera clumps reclaiming tactile strips & seating bays
-  for (let i = 0; i < 48; i++) {
-    const side = i % 2 === 0 ? 1 : -1
-    const fx = side * (2.6 + rnd() * 1.25)
-    const fz = -46 + rnd() * 92
-    if (Math.abs(fx) < 2.1 && fz > -20 && fz < -6) continue
-    if (Math.abs(fx) < 1.8 && fz > 7 && fz < 13) continue
-    addFernClump(raw, fx, 0, fz, 0.75 + rnd() * 0.7, rnd)
-  }
-
-  // Widen Saigon River floodwaters into lower district plain
-  const floodPlain = box(raw, paint(0x16443d, 0.14, 0.32), -20, -10.2, 0, 820, 0.2, 820)
-  floodPlain.userData.underwater = true
+function makeFishGeometry() {
+  const verts = new Float32Array([
+    0, 0, 0.14,
+    0.028, 0.022, 0.04,
+    -0.028, 0.022, 0.04,
+    0.026, -0.02, 0.04,
+    -0.026, -0.02, 0.04,
+    0, 0.026, -0.05,
+    0, -0.02, -0.05,
+    0, 0.004, -0.11,
+    0, 0.036, -0.16,
+    0, -0.034, -0.16
+  ])
+  const index = [
+    0, 2, 1, 0, 1, 3, 0, 3, 4, 0, 4, 2,
+    1, 2, 5, 1, 5, 7, 2, 7, 5,
+    1, 7, 3, 3, 7, 6, 4, 6, 7, 2, 4, 7,
+    7, 8, 9
+  ]
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(verts, 3))
+  geo.setIndex(index)
+  geo.computeVertexNormals()
+  return geo
 }
 
 export function createFishShoals(scene: T.Object3D) {
-  const fishMat = organicMat(0xd4a359, 0.35, false, true, 'fish')
-  fishMat.userData.underwater = true
+  const fishMat = new T.MeshStandardMaterial({
+    color: 0xd9a154,
+    roughness: 0.34,
+    metalness: 0.08,
+    side: T.DoubleSide
+  })
+  fishMat.userData = { organic: true, sway: false, swim: true, underwater: true, finish: 'fish' }
+
+  const geo = makeFishGeometry()
   const shoal: { mesh: T.Mesh; cx: number; cz: number; r: number; speed: number; phase: number }[] = []
   const rnd = random(7741)
 
-  for (let i = 0; i < 28; i++) {
-    const cx = i % 2 === 0 ? -6.45 + (rnd() - 0.5) * 1.2 : 6.45 + (rnd() - 0.5) * 1.2
+  for (let i = 0; i < 30; i++) {
+    const cx = i % 2 === 0 ? -6.45 + (rnd() - 0.5) * 1.4 : 6.45 + (rnd() - 0.5) * 1.4
     const cz = -38 + rnd() * 76
-    const geo = new T.ConeGeometry(0.032, 0.18, 5)
-    geo.rotateX(Math.PI / 2)
     const mesh = new T.Mesh(geo, fishMat)
     mesh.userData.underwater = true
-    mesh.position.set(cx, -0.44 - rnd() * 0.12, cz)
+    mesh.position.set(cx, trackLevel - 0.14 - rnd() * 0.1, cz)
+    mesh.scale.setScalar(0.85 + rnd() * 0.45)
     scene.add(mesh)
     shoal.push({
       mesh,
       cx,
       cz,
-      r: 0.45 + rnd() * 0.85,
-      speed: 0.7 + rnd() * 0.9,
+      r: 0.45 + rnd() * 0.9,
+      speed: 0.65 + rnd() * 0.85,
       phase: rnd() * Math.PI * 2
     })
   }
@@ -247,10 +326,27 @@ export function createFishShoals(scene: T.Object3D) {
 }
 
 export function createWindfall(scene: T.Object3D) {
-  const leafMat = organicMat(0x8a9a42, 0.72, false, false, 'windfall')
+  const leafMat = new T.MeshStandardMaterial({
+    color: 0x7b983c,
+    roughness: 0.68,
+    metalness: 0.02,
+    side: T.DoubleSide
+  })
+  leafMat.userData = { organic: true, sway: false, finish: 'windfall' }
+
   const count = 48
   const dummy = new T.Object3D()
-  const geo = new T.PlaneGeometry(0.11, 0.065)
+  const geo = new T.BufferGeometry()
+  geo.setAttribute(
+    'position',
+    new T.BufferAttribute(
+      new Float32Array([0, 0, -0.06, 0.028, 0.006, 0, 0, 0, 0.06, -0.028, 0.006, 0]),
+      3
+    )
+  )
+  geo.setIndex([0, 1, 2, 0, 2, 3])
+  geo.computeVertexNormals()
+
   const inst = new T.InstancedMesh(geo, leafMat, count)
   inst.frustumCulled = false
   scene.add(inst)
@@ -267,12 +363,8 @@ export function createWindfall(scene: T.Object3D) {
   return (t: number) => {
     for (let i = 0; i < count; i++) {
       const l = leaves[i]
-      const py = ((l.y - t * l.speed) % 4.5 + 4.5) % 4.5 + 0.15
-      dummy.position.set(
-        l.x + Math.sin(t * 0.9 + l.phase) * 0.75,
-        py,
-        l.z + Math.cos(t * 0.7 + l.phase) * 0.9
-      )
+      const py = (((l.y - t * l.speed) % 4.5) + 4.5) % 4.5 + 0.15
+      dummy.position.set(l.x + Math.sin(t * 0.9 + l.phase) * 0.75, py, l.z + Math.cos(t * 0.7 + l.phase) * 0.9)
       dummy.rotation.set(t * 1.4 + l.phase, t * 0.9, Math.sin(t + l.phase) * 0.8)
       dummy.updateMatrix()
       inst.setMatrixAt(i, dummy.matrix)

@@ -52,7 +52,7 @@ import {
 import { cells, nose, origin, pitch, sunDir, summerSun, trainLength } from './daylight'
 import { scuffMap, surfaceMap, type AgeMaps } from './textures'
 import { collapse, transit } from './transit'
-import { puddleLevel, trackLevel, waterMargin } from './waterline'
+import { puddleLevel, trackLevel, waterMargin, waterMarginTSL } from './waterline'
 
 export const reflectionFloor = uniform(-1000).setGroup(renderGroup)
 export const breeze = uniform(0).setGroup(renderGroup)
@@ -205,7 +205,7 @@ class StationLightingModel extends PhysicalLightingModel {
   indirectSpecular(builder: any) {
     const { field, weather, organic } = this.opts
     const { front: ibl, back } = stationLightPairTSL(field, positionWorld, normalWorld, organic)
-    builder.context.iblIrradiance.assign(weather ? ibl.mul(1.18) : ibl)
+    builder.context.iblIrradiance.assign(weather ? ibl.mul(0.95) : ibl)
     super.indirectSpecular(builder)
     if (organic && back) {
       builder.context.reflectedLight.indirectDiffuse.addAssign(back.mul(diffuseColor.rgb).mul(0.18))
@@ -246,11 +246,9 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     this.normalMap = source.normalMap
     this.normalScale.copy(source.normalScale)
     this.roughnessMap = source.roughnessMap
+    this.metalnessMap = source.metalnessMap
     this.aoMap = source.aoMap
     this.aoMapIntensity = source.aoMapIntensity
-    this.emissive.copy(source.emissive)
-    this.emissiveMap = source.userData.atlasEmissive ? null : source.emissiveMap
-    this.emissiveIntensity = source.emissiveIntensity
     this.alphaTest = source.alphaTest
     this.alphaToCoverage = source.alphaToCoverage
     this.transparent = source.transparent
@@ -264,8 +262,18 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     this.polygonOffsetUnits = source.polygonOffsetUnits
     this.userData = { ...source.userData }
 
-    if (!opts.weather && opts.hasEmissive && !source.userData.atlasEmissive) {
-      this.emissiveNode = materialEmissive.mul(eclipseElectricalTSL(positionWorld))
+    if (opts.weather) {
+      // Abandoned 2126: never emit artificial 2026 electrical light or fallback white emissive
+      this.emissive.setHex(0x000000)
+      this.emissiveMap = null
+      this.emissiveIntensity = 0
+    } else {
+      this.emissive.copy(source.emissive)
+      this.emissiveMap = source.userData.atlasEmissive ? null : source.emissiveMap
+      this.emissiveIntensity = source.emissiveIntensity
+      if (opts.hasEmissive && !source.userData.atlasEmissive) {
+        this.emissiveNode = materialEmissive.mul(eclipseElectricalTSL(positionWorld))
+      }
     }
 
     if (opts.weather) {
@@ -291,6 +299,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         reflection: true
       }))
     }
+    if (!this.opts.organic) return this
     return (this.refl ??= new StationNodeMaterial(this.source, {
       ...this.opts,
       clipFloor: false,
@@ -329,6 +338,8 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       this.colorNode = vec4(matRef('color', 'color').mul(sampled.rgb), sampled.a)
       if (!this.opts.weather) {
         this.emissiveNode = sampled.rgb.mul(attribute('emissiveGain', 'float')).mul(eclipseElectricalTSL(positionWorld))
+      } else {
+        this.emissiveNode = null
       }
       super.setupDiffuseColor(builder)
       this.colorNode = prevColor
@@ -358,19 +369,17 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         .mul(smoothstep(vec2(0.024), vec2(0.097), width).oneMinus())
       const groove = max(grout.x, grout.y)
       const scuffs = texture(abrasions, st.mul(0.13)).r
-      const grain = texture(aggregate, st.mul(0.52)).g
       const dirt = texture(aggregate, st.mul(0.085)).g
       const edgeDirt = smoothstep(0, 0.44, abs(abs(st.x).sub(3.3))).oneMinus()
       diffuseColor.rgb.mulAssign(
         vec3(0.97, 0.99, 1.0)
-          .mul(float(0.9).add(t.mul(0.15)))
-          .mul(float(0.94).add(grain.mul(0.14)))
-          .mul(clamp(scuffs.mul(0.65).add(0.45), 0.45, 1.05))
+          .mul(float(0.93).add(t.mul(0.11)))
+          .mul(clamp(scuffs.mul(0.55).add(0.55), 0.55, 1.04))
       )
-      diffuseColor.rgb.mulAssign(mix(0.94, 1.06, smoothstep(0.18, 0.72, dirt)))
-      diffuseColor.rgb.mulAssign(float(1).sub(edgeDirt.mul(0.16)))
-      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.58)))
-      roughVar.assign(clamp(roughVar.add(t.mul(0.06)).add(groove.mul(0.28)).add(scuffs.oneMinus().mul(0.24)), 0.34, 0.94))
+      diffuseColor.rgb.mulAssign(mix(0.95, 1.05, smoothstep(0.18, 0.72, dirt)))
+      diffuseColor.rgb.mulAssign(float(1).sub(edgeDirt.mul(0.14)))
+      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.55)))
+      roughVar.assign(clamp(roughVar.add(t.mul(0.05)).add(groove.mul(0.28)).add(scuffs.oneMinus().mul(0.22)), 0.34, 0.94))
       this.pavingSlope = vec3(sign(g.x).mul(bevel.x), 0, sign(g.y).mul(bevel.y)).toVar()
     } else if (aged) {
       const absN = abs(normalWorldGeometry)
@@ -381,38 +390,58 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       const stains = texture(aggregate, uvPaint.mul(vec2(0.18, 0.09))).g
       const cracks = texture(abrasions, uvPaint.mul(0.32)).r
       const baseGrime = smoothstep(0.02, 0.48, abs(positionWorld.y)).oneMinus()
-      diffuseColor.rgb.mulAssign(clamp(float(0.9).add(fine.sub(0.5).mul(0.16)).add(stains.sub(0.5).mul(0.18)), 0.65, 1.12))
-      diffuseColor.rgb.mulAssign(float(1).sub(baseGrime.mul(0.12).mul(stains)))
-      roughVar.assign(clamp(roughVar.add(cracks.oneMinus().mul(0.12)), 0.08, 0.96))
+      diffuseColor.rgb.mulAssign(clamp(float(0.92).add(fine.sub(0.5).mul(0.14)).add(stains.sub(0.5).mul(0.14)), 0.72, 1.1))
+      diffuseColor.rgb.mulAssign(float(1).sub(baseGrime.mul(0.1).mul(stains)))
+      roughVar.assign(clamp(roughVar.add(cracks.oneMinus().mul(0.1)), 0.08, 0.96))
     }
 
-    // 2126 tropical moss, rust oxidation, and wet concrete rims around puddles
+    // 2126 tropical moss, oxidation, rainwater drips, and wet rims matching waterline SDF
     if (weather && !organic) {
       const absN = abs(normalWorldGeometry)
       const qSide = select(absN.x.greaterThan(0.7), vec2(positionWorld.z, positionWorld.y), vec2(positionWorld.x, positionWorld.y))
       const q = select(absN.y.greaterThan(0.65), positionWorld.xz, qSide).toVar()
-      const eSample = texture(weather.erosion, q.mul(0.18)).rgb
-      const eFine = texture(weather.erosion, q.mul(0.76)).r
-      const mossTexSample = texture(mossTex, q.mul(0.35)).rgb
-      const rustTexSample = texture(rustTex, q.mul(0.45)).rgb
+      const eSample = texture(weather.erosion, q.mul(0.16)).rgb
+      const eFine = texture(weather.erosion, q.mul(0.84)).r
+      const rainStreak = smoothstep(0.42, 0.86, texture(weather.erosion, q.mul(vec2(2.3, 0.14))).g)
+      const mossTexSample = texture(mossTex, q.mul(0.42)).rgb
+      const rustTexSample = texture(rustTex, q.mul(0.48)).rgb
 
-      const upFace = smoothstep(0.4, 0.9, normalWorldGeometry.y)
-      const lowZone = smoothstep(1.2, -0.25, positionWorld.y)
-      const mossMask = smoothstep(0.44, 0.72, eSample.r.mul(0.6).add(eFine.mul(0.35)).add(upFace.mul(0.28)).add(lowZone.mul(0.22)))
-      const rustMask = smoothstep(0.52, 0.82, eSample.g.mul(0.65).add(metalVar.mul(0.45)).add(eFine.mul(0.2)))
+      const upFace = smoothstep(0.42, 0.92, normalWorldGeometry.y)
+      const lowZone = smoothstep(1.3, -0.35, positionWorld.y)
+      const mossMask = smoothstep(0.48, 0.78, eSample.r.mul(0.55).add(eFine.mul(0.35)).add(upFace.mul(0.3)).add(lowZone.mul(0.2)))
+      const metalBoost = smoothstep(0.16, 0.55, metalVar)
+      const rustMask = smoothstep(0.48, 0.8, eSample.g.mul(0.58).add(metalBoost.mul(0.45)).add(eFine.mul(0.22)))
+
+      const isGraphic =
+        !!this.source.map &&
+        !isFloor &&
+        finish !== 'concrete' &&
+        finish !== 'tensile' &&
+        finish !== 'ballast' &&
+        finish !== 'granite' &&
+        finish !== 'asphalt'
 
       if (isFloor) {
-        // Wet darkened concrete rim near puddles + moss creeping from platform gaps
-        const puddleDist = texture(weather.bank, positionWorld.xz.mul(0.06).add(0.5)).r
-        const wetEdge = smoothstep(0.35, 0.75, puddleDist.add(eFine.mul(0.25)))
-        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.85), mossMask.mul(0.68)))
-        diffuseColor.rgb.mulAssign(mix(1.0, 0.56, wetEdge.mul(0.75)))
-        roughVar.assign(mix(roughVar, float(0.16), wetEdge.mul(0.8)))
+        const sdf = waterMarginTSL(weather.bank, positionWorld.xz)
+        const wetEdge = smoothstep(-0.32, 0.03, sdf)
+        const dryMoss = smoothstep(0.52, 0.82, eSample.r.mul(0.55).add(eFine.mul(0.38)).sub(wetEdge.mul(0.26)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.88), dryMoss.mul(0.65)))
+        diffuseColor.rgb.mulAssign(mix(1.0, 0.54, wetEdge.mul(0.82)))
+        roughVar.assign(mix(roughVar, float(0.15), wetEdge.mul(0.85)))
+      } else if (isGraphic) {
+        // Preserve readable Vietnamese signs, posters, and building facades with subtle sun fade & rain streaks
+        const luma = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(luma).mul(0.86), 0.2))
+        diffuseColor.rgb.mulAssign(mix(1.0, 0.76, rainStreak.mul(0.75)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.82), mossMask.mul(0.24)))
+        roughVar.assign(clamp(roughVar.add(rainStreak.mul(0.22)).add(mossMask.mul(0.28)), 0.12, 0.96))
       } else {
-        diffuseColor.rgb.assign(mix(diffuseColor.rgb, rustTexSample.mul(0.75), rustMask.mul(0.72)))
-        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.82), mossMask.mul(0.65)))
-        roughVar.assign(clamp(roughVar.add(mossMask.mul(0.35)).add(rustMask.mul(0.25)), 0.14, 0.98))
-        metalVar.mulAssign(float(1).sub(rustMask.mul(0.65)).sub(mossMask.mul(0.5)))
+        diffuseColor.rgb.mulAssign(0.88)
+        diffuseColor.rgb.mulAssign(mix(1.0, 0.78, rainStreak.mul(0.55)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, rustTexSample.mul(0.82), rustMask.mul(0.74)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.85), mossMask.mul(0.68)))
+        roughVar.assign(clamp(roughVar.add(mossMask.mul(0.32)).add(rustMask.mul(0.24)), 0.14, 0.98))
+        metalVar.mulAssign(float(1).sub(rustMask.mul(0.68)).sub(mossMask.mul(0.58)))
       }
     }
 
@@ -438,7 +467,7 @@ export function lightMaterials(
   weather?: AgeMaps
 ) {
   const abrasions = scuffMap()
-  const aggregate = surfaceMap('asphalt')
+  const aggregate = surfaceMap('noise')
   const mossTex = surfaceMap('moss')
   const rustTex = surfaceMap('rust')
   const sunVec = weather ? summerSun : sunDir
