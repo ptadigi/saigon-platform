@@ -1,0 +1,176 @@
+import * as T from 'three'
+import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
+import { setMaxAtlasSize } from './batch'
+import { trainSpeed } from './daylight'
+import { isMobile, pixelRatio } from './device'
+import { dustMotes } from './dust'
+import { createFishShoals, createWindfall } from './future'
+import { illuminate } from './illumination'
+import { breeze, lightMaterials } from './materials'
+import { buildModels } from './model'
+import { optics } from './optics'
+import { perfMonitor } from './perf'
+import { buildProbes } from './probes'
+import { yieldPage } from './startup'
+import { createSkyPanorama, loadAgeMaps } from './textures'
+import { passingTrain } from './train'
+import { transit } from './transit'
+import { StartupError, stationUI } from './ui'
+import { walker } from './walk'
+
+const params = new URLSearchParams(location.search)
+const startInFuture = params.get('year') === '2126'
+const showPerf = params.get('perf') === '1'
+const ui = stationUI(startInFuture)
+
+async function boot() {
+  const canvas = document.querySelector('canvas')!
+  const scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.08, 700)
+
+  let renderer: WebGPURenderer
+  try {
+    renderer = new WebGPURenderer({
+      canvas,
+      powerPreference: 'high-performance',
+      antialias: false,
+      reversedDepthBuffer: false,
+      trackTimestamp: true
+    })
+    await renderer.init()
+  } catch (error) {
+    throw new StartupError('webgpu', '', error)
+  }
+
+  renderer.outputColorSpace = T.LinearSRGBColorSpace
+  let lost = false
+  renderer.onDeviceLost = () => {
+    lost = true
+    ui.fail(new StartupError('lost'))
+  }
+
+  const backend = renderer.backend as unknown as {
+    device?: { limits?: { maxTextureDimension2D?: number } }
+  }
+  const maxTexDim = backend.device?.limits?.maxTextureDimension2D ?? 2048
+  setMaxAtlasSize(isMobile ? Math.min(2048, maxTexDim) : Math.min(2048, maxTexDim))
+
+  ui.progress(6)
+  await yieldPage()
+
+  const sky = createSkyPanorama(false)
+  const summer = createSkyPanorama(true)
+  const probes = buildProbes(false)
+  const afterlight = buildProbes(true)
+  const weather = loadAgeMaps()
+  ui.progress(24)
+  await yieldPage()
+
+  const { present: model, future: ruins } = await buildModels()
+  ui.progress(52)
+  await yieldPage()
+
+  const fish = createFishShoals(ruins)
+  fish(0)
+  const leaves = createWindfall(ruins)
+  leaves(0)
+
+  lightMaterials(model, probes)
+  lightMaterials(ruins, afterlight, false, weather)
+  scene.add(model)
+  const later = new T.Scene()
+  later.add(ruins)
+  ui.progress(62)
+  await yieldPage()
+
+  const filter = new PMREMGenerator(renderer)
+  const sun = await illuminate(scene, renderer, sky, filter, i => ui.progress(65 + 4 * i), false)
+  ui.progress(76)
+  await yieldPage()
+  const futureSun = await illuminate(later, renderer, summer, filter, i => ui.progress(79 + 4 * i), true)
+  filter.dispose()
+  ui.progress(88)
+  await yieldPage()
+
+  const train = await passingTrain(scene, probes)
+  const particles = dustMotes(scene, 0xffd7a3)
+  const pollen = dustMotes(later, 0xd8f5b8)
+  ui.progress(91)
+  await yieldPage()
+
+  const film = optics(renderer, camera, { scene, sun }, { scene: later, sun: futureSun }, weather)
+  const perf = perfMonitor(renderer, showPerf)
+  ui.bindPerf(() => perf.toggle())
+  ui.syncPerf(showPerf)
+  const walk = walker(canvas, camera, ui)
+
+  if (startInFuture) {
+    transit.travel()
+    transit.age.value = 1
+  }
+
+  function layout() {
+    const vw = window.visualViewport?.width ?? innerWidth
+    const vh = window.visualViewport?.height ?? innerHeight
+    renderer.setPixelRatio(pixelRatio())
+    renderer.setSize(vw, vh, false)
+    camera.aspect = vw / vh
+    camera.fov =
+      camera.aspect < 1
+        ? T.MathUtils.clamp(68 + (1 - camera.aspect) * 28, 67, 84)
+        : T.MathUtils.clamp(68 - (camera.aspect - 1) * 9, 54, 67)
+    camera.updateProjectionMatrix()
+    film.resize(vw, vh)
+  }
+
+  layout()
+  walk(0, 0)
+  await film.prepare(i => ui.progress(92 + 3 * i))
+
+  if (lost) return
+  window.addEventListener('resize', layout)
+  window.visualViewport?.addEventListener('resize', layout)
+
+  let prev = performance.now()
+  let elapsed = 0
+  let dustTime = 0
+
+  function frame(now: number) {
+    const dt = Math.max(0, Math.min((now - prev) * 0.001, 0.072))
+    prev = now
+    if (document.hidden) {
+      requestAnimationFrame(frame)
+      return
+    }
+    elapsed += dt
+    transit.advance(dt, camera.position.z)
+    breeze.value = elapsed
+    ui.display(elapsed, transit.age.value, transit.future)
+    dustTime += dt * (transit.running ? transit.velocity.value / trainSpeed : 1)
+
+    if (transit.age.value < 1) {
+      train(transit.railSeconds)
+      particles(dustTime)
+    }
+    if (transit.age.value > 0) {
+      pollen(elapsed)
+      leaves(elapsed)
+      fish(elapsed)
+    }
+    const speed = walk(dt, elapsed)
+    perf.setFuture(transit.age.value >= 0.5)
+    perf.begin(now)
+    film.draw(elapsed, speed)
+    perf.end(now)
+    requestAnimationFrame(frame)
+  }
+
+  frame(prev)
+  ui.progress(100)
+  ui.ready()
+}
+
+boot().catch(error => {
+  console.error(error)
+  ui.fail(error)
+})

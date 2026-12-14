@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Ga Tân Cảng (L1-05) 17:26 | Metro TP.HCM</title>
+  <script>
+    {
+      const params = new URLSearchParams(location.search)
+      const setLanguage = () => {
+        const q = params.get('lang')
+        document.documentElement.lang = q === 'en' ? 'en' : q === 'vi' ? 'vi' : (/^en\b/i.test(navigator.language) && !/^vi\b/i.test(navigator.language) ? 'vi' : 'vi')
+      }
+      setLanguage()
+      window.addEventListener('languagechange', setLanguage)
+    }
+  </script>
+  <link rel="icon" href="data:,">
+  <style>
+    *{box-sizing:border-box}
+    html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden;background:#0e151a;color:#f6f3ed;overscroll-behavior:none}
+    body{font-family:"DejaVu Sans","Liberation Sans",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+    canvas{outline:none;cursor:grab;touch-action:none}
+    canvas:active{cursor:grabbing}
+    #loading{inset:0;position:fixed;display:grid;place-items:center;pointer-events:none;background:radial-gradient(circle at 50% 42%,#16242f 0%,#0c1217 100%);transition:opacity .65s;z-index:20}
+    .sign{width:min(390px,calc(100vw - 32px));display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;text-align:center}
+    .badge{justify-self:start;background:#0077c8;border:2.5px solid #e6f4ff;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;width:48px;height:48px;font:800 11px/1.05 Arial,sans-serif;color:#fff;box-shadow:0 0 18px #0077c866}
+    .badge b{font-size:17px;line-height:1.05}
+    .sign strong{font-size:28px;letter-spacing:.03em;white-space:nowrap}
+    html:lang(vi) [lang=en],html:lang(en) [lang=vi]{display:none}
+    .sign small{font:600 12px ui-monospace,Consolas,monospace;letter-spacing:.1em;text-align:right;color:#ffce91}
+    .line{grid-column:1/-1;height:3px;background:#263743;border-radius:2px;overflow:hidden}
+    .line:after{content:'';display:block;height:100%;background:linear-gradient(90deg,#0077c8,#38bdf8,#ffce91);transform-origin:left;transform:scaleX(var(--progress,0));transition:transform .24s ease-out}
+    #status{grid-column:1/-1;letter-spacing:.14em;font:500 11px/1.4 Arial,sans-serif;color:#b8c7d1;text-transform:uppercase}
+    #rotateHint{grid-column:1/-1;display:none;align-items:center;justify-content:center;gap:8px;margin-top:8px;padding:7px 12px;border-radius:6px;background:#ffffff10;border:1px solid #ffce9155;color:#ffce91;font-size:12px;letter-spacing:.04em}
+    #rotateHint svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+    @media(orientation:portrait){.mobile #loading:not(.failed) #rotateHint{display:flex}}
+    @media(pointer:coarse) and (orientation:portrait){#loading:not(.failed) #rotateHint{display:flex}}
+    #loading.failed .line:after{display:none}
+    #loading.failed #status{max-width:360px;letter-spacing:.02em;font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:#fca5a5;text-transform:none}
+    #guide,#reflections,#returnHint{position:fixed;background:#0e171eb8;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 4px 22px #0004;backdrop-filter:blur(12px);font-size:12px;letter-spacing:.04em;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;white-space:nowrap;z-index:10}
+    #reflections{top:max(24px,calc(12px + env(safe-area-inset-top)));right:max(24px,calc(12px + env(safe-area-inset-right)))}
+    #guide,#returnHint{bottom:max(24px,calc(12px + env(safe-area-inset-bottom)));left:50%;transform:translateX(-50%)}
+    #guide{display:flex;align-items:center;gap:18px;padding:10px 16px}
+    #loading.failed~#guide,.ready .preview,body:not(.ready) .play{display:none}
+    kbd{font:600 11px Arial,sans-serif;letter-spacing:.06em;padding:3px 6px;border-radius:3px;margin-right:6px;box-shadow:inset 0 0 0 1px #ffffff75}
+    #guide>span:first-of-type{display:flex;align-items:center;gap:8px;font-weight:600}
+    i{width:13px;height:19px;border:1.4px solid white;border-radius:9px;display:inline-block;position:relative}
+    i:after{content:'';width:2px;height:5px;position:absolute;left:4px;top:2px;background:white;border-radius:2px}
+    .ready #loading{opacity:0}
+    .help #guide,.ready.help #reflections,.ready #reflections.peek,.ready:not(.help) #returnHint.show{visibility:visible;opacity:1;transition-delay:0s}
+    button{display:inline-flex;align-items:center;color:#ffce91;font:inherit;letter-spacing:inherit;background:none;border:none;padding:3px 0;cursor:pointer}
+    .ready.help #cross,.ready.help #reflections,.ready:not(.help) #returnHint.show{pointer-events:auto}
+    button:hover,button:focus-visible{color:white}
+    button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:3px}
+    button kbd{box-shadow:inset 0 0 0 1px currentColor}
+    #returnHint{background:#10171ee0;color:#fff9eb;padding:11px 18px;font-size:14px;font-weight:600;letter-spacing:.03em}
+    #returnHint:hover{border-color:#ffce91}
+    #returnHint kbd{display:inline-grid;place-items:center;width:27px;height:27px;margin:0 8px 0 0;padding:0;background:#ffce91;color:#1d150c;font:700 15px Arial,sans-serif;box-shadow:0 2px #b67e47;border-radius:5px;letter-spacing:0}
+    #reflections:not([hidden]){display:flex;align-items:center;gap:12px;padding:7px 10px 7px 14px;background:#0e171ed8}
+    .methods{display:flex;gap:2px;border-radius:5px;padding:2px;background:#050a0e85}
+    .methods button{justify-content:center;min-width:54px;padding:5px 9px;line-height:16px;border-radius:4px;color:#f6f3ed}
+    .methods button:hover{background:#ffffff21}
+    .methods button[aria-pressed=true]{color:#1d150c;background:#ffce91;font-weight:700}
+    @media(max-width:1040px){#guide{width:max-content;max-width:calc(100% - 32px);flex-wrap:wrap;justify-content:center;gap:10px 14px}}
+    #date{position:fixed;top:max(24px,calc(12px + env(safe-area-inset-top)));left:50%;display:flex;align-items:center;gap:14px;color:#fff9eb;filter:drop-shadow(0 2px 6px #000c);pointer-events:none;opacity:0;transform:translate(-50%,-5px);transition:opacity .62s,transform .75s;z-index:10}
+    #year{font:600 28px Consolas,ui-monospace,monospace;letter-spacing:.12em}
+    #era{border-left:1px solid #fff9ebaa;padding:3px 0 3px 14px;font-size:12px;letter-spacing:.18em;text-transform:uppercase}
+    .ready.travel #date{opacity:.95;transform:translate(-50%,0)}
+    #perf{position:fixed;top:max(24px,calc(12px + env(safe-area-inset-top)));left:max(24px,calc(12px + env(safe-area-inset-left)));min-width:204px;padding:9px 12px 10px;background:#0e171ed8;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 2px 20px #0004;backdrop-filter:blur(12px);font:500 11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#e9ebe6;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s;z-index:10}
+    .ready.perf #perf{opacity:1;visibility:visible}
+    .perf-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:4px}
+    #perfFps{font-size:15px;font-weight:700;color:#ffce91;letter-spacing:.02em}
+    #perfMode{font-size:10px;color:#8cc8f0;letter-spacing:.04em}
+    #perfGraph{display:block;width:100%;height:26px;margin:2px 0 6px;border-radius:3px;background:#050a0e85}
+    .perf-grid{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font-size:11px;margin:0}
+    .perf-grid dt{color:#9ca8a0}
+    .perf-grid dd{margin:0;text-align:right;color:#f6f3ed}
+    .perf-grid dd[hidden],.perf-grid dt[hidden]{display:none}
+    #touchUI{position:fixed;inset:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;z-index:10}
+    .ready.mobile #touchUI{opacity:1;visibility:visible}
+    .mobile #guide,.mobile #reflections,.mobile #reflections:not([hidden]),.mobile #returnHint{display:none}
+    #mobileCross[hidden]{display:none}
+    #stick{position:fixed;left:max(20px,calc(14px + env(safe-area-inset-left)));bottom:max(24px,calc(16px + env(safe-area-inset-bottom)));width:108px;height:108px;border-radius:50%;background:#0e171ea8;border:1px solid #ffffff38;backdrop-filter:blur(10px);box-shadow:0 4px 20px #0004;pointer-events:auto;touch-action:none;display:grid;place-items:center}
+    #stick:before,#stick:after{content:'';position:absolute;background:#ffffff1e;border-radius:1px;pointer-events:none}
+    #stick:before{width:54%;height:1px}
+    #stick:after{width:1px;height:54%}
+    #stickKnob{width:44px;height:44px;border-radius:50%;background:#f6f3ed30;border:1.5px solid #ffffff70;box-shadow:0 2px 10px #0005;pointer-events:none;transition:background .15s,border-color .15s}
+    #stick.active #stickKnob{background:#ffce9158;border-color:#ffce91}
+    #touchActions{position:fixed;right:max(18px,calc(12px + env(safe-area-inset-right)));bottom:max(24px,calc(16px + env(safe-area-inset-bottom)));display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+    #mobileCross{pointer-events:auto;padding:10px 16px;border-radius:22px;background:#0e171edc;border:1px solid #ffce9190;color:#ffce91;font-size:13px;font-weight:600;letter-spacing:.04em;backdrop-filter:blur(12px);box-shadow:0 4px 18px #0004;touch-action:manipulation}
+    #mobileCross:active{background:#ffce91;color:#1d150c}
+    .touch-row{display:flex;gap:8px;pointer-events:auto}
+    .touch-btn{width:42px;height:42px;border-radius:50%;justify-content:center;background:#0e171ecc;border:1px solid #ffffff34;color:#f6f3ed;font-size:11px;font-weight:600;letter-spacing:.02em;backdrop-filter:blur(10px);box-shadow:0 2px 14px #0004;touch-action:manipulation;padding:0}
+    .touch-btn[aria-pressed=true]{background:#ffce91;color:#1d150c;border-color:#ffce91}
+    .touch-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    @media(max-width:640px),(max-height:500px){
+      #reflections{top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));gap:8px;padding:6px 8px 6px 10px;font-size:11px}
+      #reflections .methods button{min-width:44px;padding:4px 7px}
+      #perf{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));min-width:148px;padding:7px 9px 8px;font-size:10px}
+      #perfFps{font-size:13px}
+      #perfMode{font-size:9px}
+      #perfGraph{height:20px}
+      #date{top:max(14px,env(safe-area-inset-top));gap:10px}
+      #year{font-size:21px}
+      #era{font-size:11px;padding-left:10px;letter-spacing:.12em}
+      #stick{width:96px;height:96px}
+      #stickKnob{width:38px;height:38px}
+    }
+  </style>
+</head>
+<body class="help">
+  <canvas tabindex="0"></canvas>
+  <div id="loading">
+    <div class="sign">
+      <span class="badge">L1<b>05</b></span><strong lang="vi">Ga Tân Cảng</strong><strong lang="en">Tan Cang</strong><small>17:26</small>
+      <div class="line" role="progressbar" aria-labelledby="status" aria-valuenow="0"></div>
+      <div id="status" role="status"><span lang="vi">TP. HỒ CHÍ MINH · ĐANG KHỞI TẠO SÂN GA…</span><span lang="en">HO CHI MINH CITY · LOADING…</span></div>
+      <div id="rotateHint">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="14" height="10" rx="2"/><path d="M19 5a5 5 0 0 1 2 4m-2-4v3h3"/></svg>
+        <span lang="vi">Xoay ngang màn hình để trải nghiệm tốt nhất</span>
+        <span lang="en">Landscape orientation recommended</span>
+      </div>
+    </div>
+  </div>
+  <div id="perf" aria-hidden="true">
+    <div class="perf-head"><span id="perfFps">-- FPS</span><span id="perfMode">WebGPU</span></div>
+    <svg id="perfGraph" viewBox="0 0 172 26" preserveAspectRatio="none" aria-hidden="true">
+      <line id="perfRef60" x1="0" y1="13" x2="172" y2="13" stroke="#ffffff2e" stroke-width="1" stroke-dasharray="2 2"/>
+      <polygon id="perfFill" fill="#85dba028" points=""/>
+      <polyline id="perfLine" fill="none" stroke="#85dba0" stroke-width="1.3" stroke-linejoin="round" points=""/>
+    </svg>
+    <dl class="perf-grid">
+      <dt>Frame</dt><dd id="perfFrame">—</dd>
+      <dt>GPU</dt><dd id="perfGpu">—</dd>
+      <dt>CPU</dt><dd id="perfCpu">—</dd>
+      <dt>Draws</dt><dd id="perfDraws">—</dd>
+      <dt id="perfHeapRow">Heap</dt><dd id="perfHeap">—</dd>
+      <dt>Res</dt><dd id="perfRes">—</dd>
+    </dl>
+  </div>
+  <div id="date"><span id="year">2026</span><span id="era">HIỆN TẠI</span></div>
+  <div id="reflections" role="group" aria-labelledby="reflectionTitle" aria-keyshortcuts="F" hidden>
+    <span><kbd>F</kbd><span id="reflectionTitle"></span></span>
+    <div class="methods"><button id="ssr">SSR</button><button id="planar"></button></div>
+  </div>
+  <div id="guide">
+    <button id="cross" aria-keyshortcuts="T" disabled>
+      <kbd>T</kbd><span class="preview" lang="vi">Chuyển niên đại</span><span class="preview" lang="en">Switch years</span>
+      <span class="play" id="destination"></span>
+    </button>
+    <span>
+      <i></i>
+      <span class="preview" lang="vi">Kéo chuột nhìn quanh</span><span class="preview" lang="en">Look around</span>
+      <span class="play" lang="vi">Nhấp để bắt đầu</span><span class="play" lang="en">Click to start</span>
+    </span>
+    <span><kbd>WASD</kbd><span lang="vi">Di chuyển</span><span lang="en">Move</span></span>
+    <span><kbd>Shift</kbd><span lang="vi">Đi nhanh</span><span lang="en">Run</span></span>
+    <span><kbd>C</kbd><span lang="vi">Ngồi thấp</span><span lang="en">Crouch</span></span>
+    <span><kbd>R</kbd><span lang="vi">Đặt lại</span><span class="en-txt" lang="en">Reset</span></span>
+    <span><kbd>M</kbd><span lang="vi">Âm thanh</span><span lang="en">Mute</span></span>
+    <span><kbd>P</kbd><span lang="vi">Thông số</span><span lang="en">Stats</span></span>
+    <span><kbd>H</kbd><span lang="vi">Ẩn/hiện phím</span><span lang="en">Controls</span></span>
+  </div>
+  <button id="returnHint" aria-keyshortcuts="T">
+    <span lang="vi">Nhấn <kbd>T</kbd> để quay về năm 2026</span>
+    <span lang="en">Press <kbd>T</kbd> to return to 2026</span>
+  </button>
+  <div id="touchUI" aria-hidden="true">
+    <div id="stick" role="presentation"><div id="stickKnob"></div></div>
+    <div id="touchActions">
+      <button id="mobileCross" type="button" hidden></button>
+      <div class="touch-row">
+        <button id="btnCrouch" class="touch-btn" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v11M7 12l5 5 5-5M6 20h12"/></svg>
+        </button>
+        <button id="btnMute" class="touch-btn" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+        </button>
+        <button id="btnRestart" class="touch-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/></svg>
+        </button>
+        <button id="btnPerf" class="touch-btn" type="button" aria-pressed="false">FPS</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

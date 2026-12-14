@@ -1,0 +1,479 @@
+import * as T from 'three'
+import { EnvironmentNode, MeshStandardNodeMaterial, PhysicalLightingModel } from 'three/webgpu'
+import {
+  Discard,
+  Fn,
+  If,
+  abs,
+  attribute,
+  cameraViewMatrix,
+  cameraWorldMatrix,
+  clamp,
+  cos,
+  diffuseColor,
+  dot,
+  exp,
+  float,
+  floor,
+  fract,
+  fwidth,
+  mat3,
+  materialEmissive,
+  materialEnvIntensity,
+  materialMetalness,
+  materialReference,
+  materialRoughness,
+  max,
+  min,
+  mix,
+  normalView,
+  normalWorld,
+  normalWorldGeometry,
+  normalize,
+  pmremTexture,
+  positionLocal,
+  positionViewDirection,
+  positionWorld,
+  pow4,
+  renderGroup,
+  roughness,
+  select,
+  sign,
+  sin,
+  smoothstep,
+  step,
+  texture,
+  texture3D,
+  uniform,
+  vec2,
+  vec3,
+  vec4
+} from 'three/tsl'
+import { cells, nose, origin, pitch, sunDir, summerSun, trainLength } from './daylight'
+import { scuffMap, surfaceMap, type AgeMaps } from './textures'
+import { collapse, transit } from './transit'
+import { puddleLevel, trackLevel, waterMargin } from './waterline'
+
+export const reflectionFloor = uniform(-1000).setGroup(renderGroup)
+export const breeze = uniform(0).setGroup(renderGroup)
+
+class RadianceOnlyEnvironmentNode extends EnvironmentNode {
+  setup(builder: any): any {
+    const envTex = builder.scene?.environment
+    if (!envTex) return null
+    const refDir: any = positionViewDirection.negate().reflect(normalView)
+    const mixed: any = mix(refDir, normalView, pow4(roughness)).normalize()
+    const worldDir = mixed.transformDirection(cameraWorldMatrix)
+    const radiance = pmremTexture(envTex, worldDir, roughness).mul(materialEnvIntensity)
+    builder.context.radiance.addAssign(radiance)
+    return null
+  }
+}
+
+const lod0 = float(0)
+const matRef = (name: string, type: string): any => materialReference(name, type)
+
+function stationLightPairTSL(field: T.Data3DTexture, p: any, n: any, needBack: boolean) {
+  const outdoors = clamp(
+    smoothstep(6.2, 8.2, abs(p.x.add(4.0)))
+      .add(smoothstep(50, 56, abs(p.z)))
+      .add(smoothstep(4.6, 6.2, p.y))
+      .add(smoothstep(0.4, 2.0, p.y.negate())),
+    0,
+    1
+  ).toVar()
+  const ny = n.y.mul(0.5).add(0.5)
+  const extFront = mix(vec3(0.14, 0.11, 0.09), vec3(0.48, 0.58, 0.74), ny)
+  const front = extFront.toVar()
+  const extBack = needBack ? mix(vec3(0.14, 0.11, 0.09), vec3(0.48, 0.58, 0.74), ny.oneMinus()) : null
+  const back = needBack ? extBack!.toVar() : null
+
+  If(outdoors.lessThan(1), () => {
+    const gridMin = vec3(origin.x, origin.y, origin.z)
+    const gridSize = vec3(cells.x, cells.y, cells.z)
+    const n2 = n.mul(n)
+    const fx = select(n.x.greaterThanEqual(0), float(0), float(1))
+    const fy = select(n.y.greaterThanEqual(0), float(2), float(3))
+    const fz = select(n.z.greaterThanEqual(0), float(4), float(5))
+    const qF = p.add(n.mul(0.22)).sub(gridMin).div(pitch)
+    const uvF = clamp(qF, vec3(0), gridSize.sub(1)).add(0.5).div(gridSize)
+    const sampleF = (face: any) =>
+      texture3D(field, vec3(face.add(uvF.x).div(6), uvF.y, uvF.z)).level(lod0).rgb
+    const radF = sampleF(fx).mul(n2.x).add(sampleF(fy).mul(n2.y)).add(sampleF(fz).mul(n2.z))
+    front.assign(mix(radF, extFront, outdoors))
+    if (needBack) {
+      const qB = p.sub(n.mul(0.22)).sub(gridMin).div(pitch)
+      const uvB = clamp(qB, vec3(0), gridSize.sub(1)).add(0.5).div(gridSize)
+      const sampleB = (face: any) =>
+        texture3D(field, vec3(face.add(uvB.x).div(6), uvB.y, uvB.z)).level(lod0).rgb
+      const radB = sampleB(float(1).sub(fx))
+        .mul(n2.x)
+        .add(sampleB(float(5).sub(fy)).mul(n2.y))
+        .add(sampleB(float(9).sub(fz)).mul(n2.z))
+      back!.assign(mix(radB, extBack!, outdoors))
+    }
+  })
+  return { front: front.mul(Math.PI), back: needBack ? back!.mul(Math.PI) : null }
+}
+
+const eclipseElectricalTSL = Fn(([atStation]: [any]) => {
+  const t = transit.field.x
+  const out = vec3(1).toVar()
+  If(t.greaterThanEqual(0), () => {
+    const delay = clamp(atStation.z.sub(transit.field.w).mul(0.021), -0.53, 0.61)
+    const power = smoothstep(0.52, 0.596, t.sub(delay)).mul(
+      smoothstep(collapse + 0.28, collapse + 0.38, t.add(delay.mul(0.78))).oneMinus()
+    )
+    out.assign(mix(vec3(1), vec3(0.12, 0.16, 0.22), power))
+  })
+  return out
+})
+
+const flutterTSL = Fn(() => {
+  const p = positionWorld
+  const sway = sin(breeze.mul(1.7).add(p.x.mul(1.9)).add(p.z.mul(1.3)).add(p.y.mul(2.1)))
+  const gust = cos(breeze.mul(0.85).add(p.z.mul(0.5))).mul(0.5).add(0.5)
+  const amp = clamp(positionLocal.y.mul(0.03), 0, 0.045)
+  return positionLocal.add(vec3(sway.mul(amp).mul(gust), 0, sway.mul(amp.mul(0.6))))
+})
+
+const undulateTSL = Fn(() => {
+  const p = positionWorld
+  const tail = smoothstep(-0.08, 0.14, positionLocal.z.negate())
+  const wiggle = sin(breeze.mul(7.5).add(p.x.mul(4.0)).add(p.z.mul(2.5))).mul(0.026).mul(tail)
+  return positionLocal.add(vec3(wiggle, 0, 0))
+})
+
+const currentTSL = Fn(() => {
+  const p = positionWorld
+  const bend = clamp(positionLocal.y.mul(0.28), 0, 0.12)
+  const drift = sin(breeze.mul(1.35).add(p.z.mul(0.9)).add(p.x.mul(1.2))).mul(bend)
+  return positionLocal.add(vec3(drift.mul(0.4), 0, drift))
+})
+
+type StationMaterialOptions = {
+  field: T.Data3DTexture
+  abrasions: T.Texture
+  aggregate: T.Texture
+  mossTex: T.Texture
+  rustTex: T.Texture
+  sunVec: T.Vector3
+  moving: boolean
+  weather?: AgeMaps
+  finish: string
+  organic: boolean
+  aged: boolean
+  floor: boolean
+  hasEmissive: boolean
+  clipFloor?: boolean
+  reflection?: boolean
+}
+
+class StationLightingModel extends PhysicalLightingModel {
+  private opts: StationMaterialOptions
+
+  constructor(opts: StationMaterialOptions) {
+    super()
+    this.opts = opts
+  }
+
+  direct(lightData: any, builder: any) {
+    super.direct(lightData, builder)
+    const { reflectedLight, lightDirection, lightColor } = lightData
+    if (this.opts.organic) {
+      // Soft tropical subsurface scatter through foliage & tensile canopy leaves
+      const backScatter = max(0, dot(positionViewDirection, lightDirection.negate())).pow(2)
+      reflectedLight.directDiffuse.addAssign(
+        lightColor.mul(diffuseColor.rgb).mul(backScatter.mul(0.32))
+      )
+    }
+    if (!this.opts.moving && !this.opts.weather) {
+      // Dynamic shadow span for moving Hitachi Metro train on Track 2 (x = -6.3)
+      const sun = vec3(this.opts.sunVec.x, this.opts.sunVec.y, this.opts.sunVec.z)
+      const a = vec3(-7.75, -0.35, nose.sub(trainLength)).sub(positionWorld).div(sun)
+      const b = vec3(-4.85, 3.05, nose).sub(positionWorld).div(sun)
+      const lo = min(a, b)
+      const hi = max(a, b)
+      const enter = max(0, max(lo.x, max(lo.y, lo.z)))
+      const leave = min(hi.x, min(hi.y, hi.z))
+      const shadeTrain = smoothstep(0, 0.14, leave.sub(enter)).oneMinus()
+      reflectedLight.directDiffuse.mulAssign(shadeTrain)
+      reflectedLight.directSpecular.mulAssign(shadeTrain)
+    }
+  }
+
+  indirectSpecular(builder: any) {
+    const { field, weather, organic } = this.opts
+    const { front: ibl, back } = stationLightPairTSL(field, positionWorld, normalWorld, organic)
+    builder.context.iblIrradiance.assign(weather ? ibl.mul(1.18) : ibl)
+    super.indirectSpecular(builder)
+    if (organic && back) {
+      builder.context.reflectedLight.indirectDiffuse.addAssign(back.mul(diffuseColor.rgb).mul(0.18))
+    }
+  }
+}
+
+export class StationNodeMaterial extends MeshStandardNodeMaterial {
+  private source: T.MeshStandardMaterial
+  private opts: StationMaterialOptions
+  private cacheKey: string
+  private refl: StationNodeMaterial | null = null
+  private reflClipped: StationNodeMaterial | null = null
+  private pavingSlope: any = null
+
+  constructor(source: T.MeshStandardMaterial, opts: StationMaterialOptions) {
+    super()
+    this.source = source
+    this.opts = opts
+    this.cacheKey = [
+      opts.moving,
+      !!opts.weather,
+      opts.organic,
+      !!source.userData.sway,
+      !!source.userData.swim,
+      opts.aged,
+      opts.finish,
+      opts.hasEmissive,
+      !!source.userData.atlasEmissive,
+      !!opts.clipFloor,
+      !!opts.reflection
+    ].join('-')
+
+    this.color.copy(source.color)
+    this.roughness = source.roughness
+    this.metalness = source.metalness
+    this.map = source.map
+    this.normalMap = source.normalMap
+    this.normalScale.copy(source.normalScale)
+    this.roughnessMap = source.roughnessMap
+    this.aoMap = source.aoMap
+    this.aoMapIntensity = source.aoMapIntensity
+    this.emissive.copy(source.emissive)
+    this.emissiveMap = source.userData.atlasEmissive ? null : source.emissiveMap
+    this.emissiveIntensity = source.emissiveIntensity
+    this.alphaTest = source.alphaTest
+    this.alphaToCoverage = source.alphaToCoverage
+    this.transparent = source.transparent
+    this.opacity = source.opacity
+    this.depthWrite = source.depthWrite
+    this.depthTest = source.depthTest
+    this.side = source.side
+    this.vertexColors = source.vertexColors
+    this.polygonOffset = source.polygonOffset
+    this.polygonOffsetFactor = source.polygonOffsetFactor
+    this.polygonOffsetUnits = source.polygonOffsetUnits
+    this.userData = { ...source.userData }
+
+    if (!opts.weather && opts.hasEmissive && !source.userData.atlasEmissive) {
+      this.emissiveNode = materialEmissive.mul(eclipseElectricalTSL(positionWorld))
+    }
+
+    if (opts.weather) {
+      const motion = source.userData.swim
+        ? undulateTSL()
+        : opts.finish === 'riverGrass'
+          ? currentTSL()
+          : source.userData.sway
+            ? flutterTSL()
+            : null
+      if (motion) {
+        this.positionNode = motion
+        this.castShadowPositionNode = motion
+      }
+    }
+  }
+
+  getReflection(clipFloor: boolean) {
+    if (clipFloor) {
+      return (this.reflClipped ??= new StationNodeMaterial(this.source, {
+        ...this.opts,
+        clipFloor: true,
+        reflection: true
+      }))
+    }
+    return (this.refl ??= new StationNodeMaterial(this.source, {
+      ...this.opts,
+      clipFloor: false,
+      reflection: true
+    }))
+  }
+
+  customProgramCacheKey() {
+    return super.customProgramCacheKey() + '|' + this.cacheKey
+  }
+
+  setupObserver(builder: any) {
+    const observer = super.setupObserver(builder)
+    observer.hasNode = false
+    return observer
+  }
+
+  setupEnvironment(builder: any) {
+    if (this.opts.reflection && this.opts.organic) return null
+    return builder.scene?.environment ? new RadianceOnlyEnvironmentNode() : null
+  }
+
+  setupLightingModel() {
+    return new StationLightingModel(this.opts)
+  }
+
+  setupDiffuseColor(builder: any) {
+    if (this.opts.clipFloor) {
+      If(positionWorld.y.lessThan(reflectionFloor), () => {
+        Discard()
+      })
+    }
+    if (this.userData.atlasEmissive && this.source.map) {
+      const sampled = matRef('map', 'texture').toVar()
+      const prevColor = this.colorNode
+      this.colorNode = vec4(matRef('color', 'color').mul(sampled.rgb), sampled.a)
+      if (!this.opts.weather) {
+        this.emissiveNode = sampled.rgb.mul(attribute('emissiveGain', 'float')).mul(eclipseElectricalTSL(positionWorld))
+      }
+      super.setupDiffuseColor(builder)
+      this.colorNode = prevColor
+      return
+    }
+    super.setupDiffuseColor(builder)
+  }
+
+  setupVariants(builder: any) {
+    const { finish, floor: isFloor, aged, moving, weather, organic, abrasions, aggregate, mossTex, rustTex } =
+      this.opts
+    const roughVar = materialRoughness.toVar()
+    const metalVar = materialMetalness.toVar()
+    this.pavingSlope = null
+
+    if (isFloor) {
+      const st = positionWorld.xz
+      const tiles = st.div(finish === 'edge' ? vec2(0.32, 0.45) : vec2(0.6, 0.6))
+      const square = floor(tiles)
+      const g = fract(tiles).sub(0.5)
+      const dist = float(0.5).sub(abs(g))
+      const width = min(fwidth(tiles), vec2(0.28))
+      const t = fract(fract(dot(square, vec2(0.06711, 0.5306))).mul(52.982))
+      const grout = smoothstep(vec2(0.004).sub(width.mul(0.5)), vec2(0.011).add(width.mul(0.5)), dist).oneMinus()
+      const bevel = smoothstep(vec2(0.002), vec2(0.018).add(width.mul(0.45)), dist)
+        .oneMinus()
+        .mul(smoothstep(vec2(0.024), vec2(0.097), width).oneMinus())
+      const groove = max(grout.x, grout.y)
+      const scuffs = texture(abrasions, st.mul(0.13)).r
+      const grain = texture(aggregate, st.mul(0.52)).g
+      const dirt = texture(aggregate, st.mul(0.085)).g
+      const edgeDirt = smoothstep(0, 0.44, abs(abs(st.x).sub(3.3))).oneMinus()
+      diffuseColor.rgb.mulAssign(
+        vec3(0.97, 0.99, 1.0)
+          .mul(float(0.9).add(t.mul(0.15)))
+          .mul(float(0.94).add(grain.mul(0.14)))
+          .mul(clamp(scuffs.mul(0.65).add(0.45), 0.45, 1.05))
+      )
+      diffuseColor.rgb.mulAssign(mix(0.94, 1.06, smoothstep(0.18, 0.72, dirt)))
+      diffuseColor.rgb.mulAssign(float(1).sub(edgeDirt.mul(0.16)))
+      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.58)))
+      roughVar.assign(clamp(roughVar.add(t.mul(0.06)).add(groove.mul(0.28)).add(scuffs.oneMinus().mul(0.24)), 0.34, 0.94))
+      this.pavingSlope = vec3(sign(g.x).mul(bevel.x), 0, sign(g.y).mul(bevel.y)).toVar()
+    } else if (aged) {
+      const absN = abs(normalWorldGeometry)
+      const az = moving ? positionWorld.z.sub(nose) : positionWorld.z
+      const sideUV = select(absN.x.greaterThan(0.7), vec2(az, positionWorld.y), vec2(positionWorld.x, positionWorld.y))
+      const uvPaint = select(absN.y.greaterThan(0.62), vec2(positionWorld.x, az), sideUV).toVar()
+      const fine = texture(aggregate, uvPaint.mul(0.62)).g
+      const stains = texture(aggregate, uvPaint.mul(vec2(0.18, 0.09))).g
+      const cracks = texture(abrasions, uvPaint.mul(0.32)).r
+      const baseGrime = smoothstep(0.02, 0.48, abs(positionWorld.y)).oneMinus()
+      diffuseColor.rgb.mulAssign(clamp(float(0.9).add(fine.sub(0.5).mul(0.16)).add(stains.sub(0.5).mul(0.18)), 0.65, 1.12))
+      diffuseColor.rgb.mulAssign(float(1).sub(baseGrime.mul(0.12).mul(stains)))
+      roughVar.assign(clamp(roughVar.add(cracks.oneMinus().mul(0.12)), 0.08, 0.96))
+    }
+
+    // 2126 tropical moss, rust oxidation, and wet concrete rims around puddles
+    if (weather && !organic) {
+      const absN = abs(normalWorldGeometry)
+      const qSide = select(absN.x.greaterThan(0.7), vec2(positionWorld.z, positionWorld.y), vec2(positionWorld.x, positionWorld.y))
+      const q = select(absN.y.greaterThan(0.65), positionWorld.xz, qSide).toVar()
+      const eSample = texture(weather.erosion, q.mul(0.18)).rgb
+      const eFine = texture(weather.erosion, q.mul(0.76)).r
+      const mossTexSample = texture(mossTex, q.mul(0.35)).rgb
+      const rustTexSample = texture(rustTex, q.mul(0.45)).rgb
+
+      const upFace = smoothstep(0.4, 0.9, normalWorldGeometry.y)
+      const lowZone = smoothstep(1.2, -0.25, positionWorld.y)
+      const mossMask = smoothstep(0.44, 0.72, eSample.r.mul(0.6).add(eFine.mul(0.35)).add(upFace.mul(0.28)).add(lowZone.mul(0.22)))
+      const rustMask = smoothstep(0.52, 0.82, eSample.g.mul(0.65).add(metalVar.mul(0.45)).add(eFine.mul(0.2)))
+
+      if (isFloor) {
+        // Wet darkened concrete rim near puddles + moss creeping from platform gaps
+        const puddleDist = texture(weather.bank, positionWorld.xz.mul(0.06).add(0.5)).r
+        const wetEdge = smoothstep(0.35, 0.75, puddleDist.add(eFine.mul(0.25)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.85), mossMask.mul(0.68)))
+        diffuseColor.rgb.mulAssign(mix(1.0, 0.56, wetEdge.mul(0.75)))
+        roughVar.assign(mix(roughVar, float(0.16), wetEdge.mul(0.8)))
+      } else {
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, rustTexSample.mul(0.75), rustMask.mul(0.72)))
+        diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.82), mossMask.mul(0.65)))
+        roughVar.assign(clamp(roughVar.add(mossMask.mul(0.35)).add(rustMask.mul(0.25)), 0.14, 0.98))
+        metalVar.mulAssign(float(1).sub(rustMask.mul(0.65)).sub(mossMask.mul(0.5)))
+      }
+    }
+
+    this.roughnessNode = roughVar
+    this.metalnessNode = metalVar
+    super.setupVariants(builder)
+  }
+
+  setupNormal() {
+    let n: any = super.setupNormal()
+    if (this.pavingSlope) {
+      const viewRot: any = mat3(cameraViewMatrix)
+      n = normalize(n.add(viewRot.mul(this.pavingSlope).mul(0.16)))
+    }
+    return n
+  }
+}
+
+export function lightMaterials(
+  model: T.Group,
+  field: T.Data3DTexture,
+  moving = false,
+  weather?: AgeMaps
+) {
+  const abrasions = scuffMap()
+  const aggregate = surfaceMap('asphalt')
+  const mossTex = surfaceMap('moss')
+  const rustTex = surfaceMap('rust')
+  const sunVec = weather ? summerSun : sunDir
+  const converted = new Map<T.MeshStandardMaterial, StationNodeMaterial>()
+
+  model.traverse(o => {
+    if (!(o instanceof T.Mesh) || !(o.material instanceof T.MeshStandardMaterial)) return
+    const m = o.material
+    let nodeMat = converted.get(m)
+    if (!nodeMat) {
+      const finish = (m.userData.finish as string) || ''
+      const floor = finish === 'floor' || finish === 'edge'
+      const organic = !!m.userData.organic || (!!m.alphaTest && m.side === T.DoubleSide)
+      const hasEmissive = !!(m.emissiveIntensity && m.emissive.getHex())
+      const aged = !weather && !m.map && !m.transparent && !hasEmissive
+      nodeMat = new StationNodeMaterial(m, {
+        field,
+        abrasions,
+        aggregate,
+        mossTex,
+        rustTex,
+        sunVec,
+        moving,
+        weather,
+        finish,
+        organic,
+        aged,
+        floor,
+        hasEmissive
+      })
+      converted.set(m, nodeMat)
+    }
+    o.material = nodeMat
+  })
+}
+
+// Keep unused imports referenced cleanly if needed by TSL helpers
+export { exp, puddleLevel, step, trackLevel, waterMargin }
