@@ -40,7 +40,18 @@ import {
   viewportSize
 } from 'three/tsl'
 import { createTimeFrontTSL } from './chronology'
-import { nose, summerSun, sunDir, trainLength } from './daylight'
+import {
+  TIME_PRESET_LIGHT,
+  currentTimeOfDay,
+  exposurePresetU,
+  lensHaloGainU,
+  nose,
+  summerSun,
+  sunDir,
+  trainLength,
+  volBeamColU,
+  volBeamGainU
+} from './daylight'
 import { gpuReady, uploadCanvases } from './startup'
 import { type AgeMaps } from './textures'
 import { transit } from './transit'
@@ -294,7 +305,8 @@ export function optics(
       const cosTheta = clamp(dot(worldDir, sunDirU), -1, 1)
       const phase = float(1).div(float(0.075).add(max(0, float(1).sub(cosTheta))))
       const fogAmount = lit.div(14).mul(d).mul(float(0.00038).add(phase.mul(0.00034)))
-      const beamCol = mix(vec3(1.0, 0.55, 0.19), vec3(0.92, 0.98, 0.89), abandoned).mul(fogAmount)
+      const presentBeam = volBeamColU.mul(volBeamGainU)
+      const beamCol = mix(presentBeam, vec3(0.92, 0.98, 0.89), abandoned).mul(fogAmount)
       return vec4(beamCol, p.z.negate())
     })()
   )
@@ -473,7 +485,7 @@ export function optics(
         for (let i = 0; i < 5; i++) {
           const tap = vec2(Math.cos(i * 1.257) * 0.004, Math.sin(i * 1.257) * 0.004)
           const d = readLinearZ(sunUV.xy.add(tap))
-          amount.addAssign(step(500, d).mul(0.2))
+          amount.addAssign(step(1150, d).mul(0.2))
         }
         const r = u.sub(sunUV.xy).mul(vec2(px.y.div(px.x), 1))
         const l = length(r)
@@ -482,7 +494,7 @@ export function optics(
         const halo = vec3(1, 0.48, 0.12)
           .mul(exp(l.mul(-4.8)).mul(0.11).add(exp(l.mul(-22)).mul(0.44)))
           .add(vec3(1, 0.78, 0.48).mul(star).mul(2.8))
-        out.assign(halo.mul(amount))
+        out.assign(halo.mul(amount).mul(mix(lensHaloGainU, float(1.0), abandoned)))
       }
     )
     return out
@@ -563,11 +575,11 @@ export function optics(
       camera.position.distanceTo(lastCamPos) > 1.2 || Math.abs(camera.quaternion.dot(lastCamQuat)) < 0.992
     const resetTAA = !singleEra || taaLastEra !== eraId || camMoved
 
-    sunDirU.value.copy(after ? summerSun : sunDir)
+    sunDirU.value.copy(after ? summerSun : TIME_PRESET_LIGHT[currentTimeOfDay.value].sunVec)
     shadowTex.value = world.sun.shadow.map!.depthTexture!
     worldToSun.value.copy(world.sun.shadow.matrix)
     abandoned.value = after ? 1 : 0
-    exposureU.value = after ? 0.98 : 1.06
+    exposureU.value = after ? 0.98 : exposurePresetU.value
     toSRGB.value = output === null ? 1 : 0
     ssrFlag.value = waterSSR.value ? 1 : 0
     nearU.value = camera.near

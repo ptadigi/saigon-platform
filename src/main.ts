@@ -2,13 +2,15 @@ import * as T from 'three'
 import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 import { setMaxAtlasSize } from './batch'
 import { createDistantClouds } from './clouds'
-import { trainSpeed } from './daylight'
+import { type TimeOfDay, trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
-import { illuminate } from './illumination'
+import { applySceneTime, illuminate } from './illumination'
+import { createLivingSaigon } from './life'
 import { breeze, lightMaterials } from './materials'
 import { buildModels } from './model'
+import { type TeleportSpotId } from './nav'
 import { optics } from './optics'
 import { perfMonitor } from './perf'
 import { buildProbes } from './probes'
@@ -27,7 +29,7 @@ const ui = stationUI(startInFuture)
 async function boot() {
   const canvas = document.querySelector('canvas')!
   const scene = new T.Scene()
-  const camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.08, 820)
+  const camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.08, 1400)
 
   let renderer: WebGPURenderer
   try {
@@ -97,6 +99,9 @@ async function boot() {
   const drift2026 = createDistantClouds(scene, false)
   const drift2126 = createDistantClouds(later, true)
   const train = await passingTrain(scene, probes)
+  const living = createLivingSaigon(scene, probes)
+  const initialDoors = train(0)
+  living(0, initialDoors)
   const particles = dustMotes(scene, 0xffd7a3)
   const pollen = dustMotes(later, 0xd8f5b8)
   ui.progress(91)
@@ -106,13 +111,26 @@ async function boot() {
   const perf = perfMonitor(renderer, showPerf)
   ui.bindPerf(() => perf.toggle())
   ui.syncPerf(showPerf)
-  const walk = walker(canvas, camera, ui)
+
+  function setTimeMode(mode: TimeOfDay) {
+    applySceneTime(scene, sun, mode)
+    ui.syncTime(mode)
+  }
+
+  const walk = walker(canvas, camera, ui, setTimeMode)
+  ui.bindEnv(setTimeMode, spot => walk.teleport(spot))
+  setTimeMode('sunset')
 
   if (startInFuture) {
     transit.travel()
     transit.age.value = 1
   }
-  ;(window as unknown as { __setEra?: (future: boolean) => void }).__setEra = (future: boolean) => {
+  const win = window as unknown as {
+    __setEra?: (future: boolean) => void
+    __setTime?: (mode: TimeOfDay) => void
+    __setZone?: (spot: TeleportSpotId) => void
+  }
+  win.__setEra = (future: boolean) => {
     transit.future = future
     transit.triggered = true
     transit.manual = true
@@ -120,6 +138,8 @@ async function boot() {
     ui.acknowledgeTravel()
     ui.display(0, transit.age.value, transit.future)
   }
+  win.__setTime = setTimeMode
+  win.__setZone = (spot: TeleportSpotId) => walk.teleport(spot)
 
   function layout() {
     const vw = window.visualViewport?.width ?? innerWidth
@@ -136,7 +156,7 @@ async function boot() {
   }
 
   layout()
-  walk(0, 0)
+  walk.step(0, 0)
   await film.prepare(i => ui.progress(92 + 3 * i))
 
   if (lost) return
@@ -161,7 +181,8 @@ async function boot() {
     dustTime += dt * (transit.running ? transit.velocity.value / trainSpeed : 1)
 
     if (transit.age.value < 1) {
-      train(transit.railSeconds)
+      const doors = train(transit.railSeconds)
+      living(elapsed, doors)
       particles(dustTime)
       drift2026(elapsed)
     }
@@ -171,7 +192,7 @@ async function boot() {
       fish(elapsed)
       drift2126(elapsed)
     }
-    const speed = walk(dt, elapsed)
+    const speed = walk.step(dt, elapsed)
     perf.setFuture(transit.age.value >= 0.5)
     perf.begin(now)
     film.draw(elapsed, speed)

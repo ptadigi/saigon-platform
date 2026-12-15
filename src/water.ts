@@ -313,26 +313,35 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     // Unified CPU/GPU puddle SDF matching waterline.ts identically
     const puddleMargin = waterMarginTSL(bank, xz)
 
-    const stairWell = abs(xz.x).lessThan(1.62).and(xz.y.greaterThan(-20.2)).and(xz.y.lessThan(-7.2))
-    const elevWell = abs(xz.x).lessThan(1.75).and(xz.y.greaterThan(7.4)).and(xz.y.lessThan(13.0))
-    const onMainDeck = abs(xz.x).lessThan(4.06).and(abs(xz.y).lessThan(55.8))
-    const onOppDeck = abs(xz.x.add(16.8)).lessThan(3.82).and(abs(xz.y).lessThan(55.8))
+    const wellAS = abs(xz.x).lessThan(1.95).and(xz.y.greaterThan(-20.6)).and(xz.y.lessThan(-8.4))
+    const wellAN = abs(xz.x).lessThan(1.95).and(xz.y.greaterThan(8.4)).and(xz.y.lessThan(20.6))
+    const elevA = abs(xz.x).lessThan(1.5).and(abs(xz.y).lessThan(1.5))
+    const wellBS = abs(xz.x.add(16.8)).lessThan(1.95).and(xz.y.greaterThan(-20.6)).and(xz.y.lessThan(-8.4))
+    const wellBN = abs(xz.x.add(16.8)).lessThan(1.05).and(xz.y.greaterThan(8.4)).and(xz.y.lessThan(20.6))
+    const elevB = abs(xz.x.add(16.8)).lessThan(1.5).and(abs(xz.y).lessThan(1.5))
+    const anyWell = wellAS.or(wellAN).or(elevA).or(wellBS).or(wellBN).or(elevB)
+
+    const onMainDeck = abs(xz.x).lessThan(4.35).and(abs(xz.y).lessThan(68.0))
+    const onOppDeck = abs(xz.x.add(16.8)).lessThan(4.35).and(abs(xz.y).lessThan(68.0))
     const inChannel =
-      xz.x.greaterThan(-25.95)
-        .and(xz.x.lessThan(9.05))
-        .and(abs(xz.y).lessThan(118))
+      eye.y.greaterThan(trackLevel)
+        .and(bottom.y.greaterThan(-1.42))
+        .and(abs(xz.x.add(8.4)).lessThan(21.0))
+        .and(xz.x.greaterThan(-26.85))
+        .and(xz.x.lessThan(10.05))
+        .and(abs(xz.y).lessThan(138.0))
         .and(onMainDeck.not())
         .and(onOppDeck.not())
-        .and(stairWell.not())
-        .and(elevWell.not())
+        .and(anyWell.not())
 
+    const onPlatAPuddle = abs(xz.x).lessThan(4.12).and(abs(xz.y).lessThan(67.1))
+    const onPlatBPuddle = abs(xz.x.add(16.8)).lessThan(4.12).and(abs(xz.y).lessThan(67.1))
     const inPuddle =
-      bottom.y.lessThan(level)
+      eye.y.greaterThan(-0.2)
+        .and(bottom.y.lessThan(level))
         .and(bottom.y.greaterThan(-0.014))
-        .and(abs(xz.x).lessThan(3.92))
-        .and(abs(xz.y).lessThan(51.0))
-        .and(stairWell.not())
-        .and(elevWell.not())
+        .and(onPlatAPuddle.or(onPlatBPuddle))
+        .and(anyWell.not())
 
     const wet = select(
       flooded,

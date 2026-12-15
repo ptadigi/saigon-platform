@@ -48,16 +48,26 @@ async function waitFrames(page, n) {
   )
 }
 
-async function capturePose(page, x, z, yaw, pitch, outPath, frames = 2) {
+async function capturePose(page, x, z, yaw, pitch, floorY, outPath, frames = 1) {
   await page.evaluate(
-    ([px, pz, pyaw, ppitch]) => {
-      window.__setPose?.(px, pz, pyaw, ppitch)
+    ([px, pz, pyaw, ppitch, fy]) => {
+      window.__setPose?.(px, pz, pyaw, ppitch, fy)
     },
-    [x, z, yaw, pitch]
+    [x, z, yaw, pitch, floorY]
   )
   await waitFrames(page, frames)
   await page.screenshot({ path: outPath, timeout: 90000 })
   console.log('Saved', outPath)
+}
+
+function parseDrawsTris(raw) {
+  const m = String(raw || '').match(/(\d+)\s*\/\s*([\d.]+)\s*([KM]?)/i)
+  if (!m) return { draws: NaN, tris: NaN }
+  const draws = Number(m[1])
+  const val = Number(m[2])
+  const unit = (m[3] || '').toUpperCase()
+  const tris = unit === 'M' ? val * 1_000_000 : unit === 'K' ? val * 1_000 : val
+  return { draws, tris }
 }
 
 try {
@@ -68,7 +78,7 @@ try {
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
   })
 
-  // Single loaded Chromium session covering both 2026 and 2126 (SSR + Planar) across 8 HD angles
+  // Single loaded Chromium session covering 2026 (Morning/Sunset/Night + 2F/1F/Skybridge/G) & 2126 (SSR + Planar)
   const page = await browser.newPage({ locale: 'vi-VN', viewport: { width: 1280, height: 720 } })
   page.on('pageerror', e => {
     console.error('[PAGEERROR]', e)
@@ -88,30 +98,60 @@ try {
 
   await page.goto('http://127.0.0.1:5374/?perf=1')
   await waitReady(page, '2026+2126')
-  await waitFrames(page, 1)
+  await page.waitForTimeout(260)
 
+  // Click to engage 2026 simulation (~1-2s so Train A rests at Platform A with synced doors open)
+  await page.mouse.click(640, 360)
+  await waitFrames(page, 2)
+
+  const perfText2026 = await page.locator('#perfDraws').textContent()
+  const { draws, tris } = parseDrawsTris(perfText2026)
   console.log(
     '2026 title:',
     await page.title(),
     '| mode:',
     await page.locator('#perfMode').textContent(),
-    '| draws:',
-    await page.locator('#perfDraws').textContent()
+    '| draws/tris:',
+    perfText2026,
+    `(${draws} / ${tris})`
   )
+  if (!Number.isFinite(draws) || draws > 460) {
+    throw new Error(`Expected 2026 draws <= 460, got ${perfText2026}`)
+  }
+  if (!Number.isFinite(tris) || tris > 800_000) {
+    throw new Error(`Expected 2026 tris <= 800K, got ${perfText2026}`)
+  }
 
-  await page.mouse.click(640, 360)
-  await waitFrames(page, 2)
-  await page.screenshot({ path: 'previews/qa-1-2026-platform-overview.png', timeout: 90000 })
-  console.log('Saved previews/qa-1-2026-platform-overview.png')
+  // QA 1: 2026 Sunset (17:26) 2F Platform A — ATAD canopy, concrete slab track, Train A w/ open PSDs, Landmark 81
+  await capturePose(page, -2.2, 24.0, -0.22, 0.04, 0, 'previews/qa-1.png', 1)
 
-  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png', 2)
-  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png', 2)
-  await capturePose(page, 3.28, 45.5, -1.92, -0.19, 'previews/qa-4-2026-city-boulevard-bridge.png', 2)
-  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png', 2)
+  // QA 2: 2026 Morning (07:30) North River Panorama — Parallel Cau Metro V-piers & flat box-girder Cau Sai Gon 1/2 + 110kV pylons
+  await page.evaluate(() => window.__setTime?.('morning'))
+  await capturePose(page, 32.0, 74.0, 2.64, 0.11, -11.2, 'previews/qa-2.png', 1)
+
+  // QA 3: 2026 Night (20:30) Skybridge & Skyline — ~106m illuminated planted Skybridge, shophouses, Vinhomes & Landmark 81
+  await page.evaluate(() => window.__setTime?.('night'))
+  await capturePose(page, 18.5, -14.2, -2.18, 0.07, -5.4, 'previews/qa-3.png', 1)
+
+  // QA 4: 2026 Sunset (17:26) 1F Concourse Ticket Hall — Ticket Office, 6 TVMs, 10 AFC flap-gates, Route maps, stairs
+  await page.evaluate(() => window.__setTime?.('sunset'))
+  await capturePose(page, -6.2, -32.0, 3.05, 0.01, -5.4, 'previews/qa-4.png', 1)
+
+  // QA 5: 2026 Night (20:30) Ground G Street Life — Bánh mì/Nước mía/Cà phê stalls + string bulbs, crosswalk traffic, Skybridge
+  await page.evaluate(() => window.__setTime?.('night'))
+  await capturePose(page, 39.2, -31.0, 2.41, 0.03, -11.2, 'previews/qa-5.png', 1)
+
+  // QA 6: 2026 Morning (07:30) Exterior Architectural Elevation & 461.2m Landmark 81
+  await page.evaluate(() => window.__setTime?.('morning'))
+  await capturePose(page, 32.5, 42.0, -0.18, 0.17, -11.2, 'previews/qa-6.png', 1)
 
   // Switch instantaneously to 2126 on the same compiled WebGL 2 session
-  await page.evaluate(() => window.__setEra?.(true))
-  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png', 2)
+  await page.evaluate(() => {
+    window.__setTime?.('sunset')
+    window.__setEra?.(true)
+  })
+  // QA 7: 2126 Flooded Ruin (SSR water)
+  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 0, 'previews/qa-7.png', 1)
 
   const yearText = (await page.locator('#year').textContent())?.trim()
   const ssrPressed = await page.locator('#ssr').getAttribute('aria-pressed')
@@ -138,8 +178,8 @@ try {
     throw new Error('Expected KeyF to switch water reflection to Planar')
   }
 
-  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png', 1)
-  await capturePose(page, 3.28, 45.5, -1.92, -0.18, 'previews/qa-8-2126-overgrown-city.png', 1)
+  // QA 8: 2126 Flooded Saigon Panorama (Planar water) — Reclaimed Landmark 81, flooded G (-8.4m) & parallel bridges
+  await capturePose(page, 3.2, 56.0, 2.66, -0.14, 0, 'previews/qa-8.png', 1)
   await page.close()
 
   if (warnings.length) {

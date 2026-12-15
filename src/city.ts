@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { createHighRiseMaterials, createSaigonBillboards, createSaigonFacadeAtlas } from './cityAtlas'
-import { addVehicle, buildCityStreets, groundY, paving, tileBox, type VehiclePalette } from './cityStreet'
+import { buildCityStreets, groundY, paving, sampleDienBienPhuY, tileBox } from './cityStreet'
 import { createTropicalWoodland, foliageMaterial } from './foliage'
 import { box, label, paint, random, rod } from './parts'
 import { yieldPage } from './startup'
@@ -123,7 +123,6 @@ export async function buildCity(root: T.Group) {
     roughness: 0.16,
     metalness: 0.32
   })
-  const earthMat = paint(0x303b31, 0.95, 0.02)
   const metal = paint(0x6c7379, 0.45, 0.62)
   const silver = paint(0xc4c9ce, 0.28, 0.78)
   const darkSteel = paint(0x2d333a, 0.54, 0.58)
@@ -132,22 +131,43 @@ export async function buildCity(root: T.Group) {
   const railSteel = paint(0x6e7378, 0.34, 0.8)
   const curbMat = paint(0xbcb9b2, 0.82, 0.04)
   const laneWhite = paint(0xe8eaec, 0.68, 0.04)
-  const yellowDash = paint(0xfacc15, 0.68, 0.04)
   const tintRoofA = paint(0x1f4e78, 0.48, 0.45)
   const tintRoofB = paint(0x88382c, 0.54, 0.38)
   const slateRoof = paint(0x475055, 0.56, 0.42)
-  const lampGlow = paint(0xffe7b8, 0.24, 0.1, 2.2)
-  const carHead = paint(0xfff5db, 0.18, 0.1, 2.6)
-  const carTail = paint(0xef4444, 0.2, 0.1, 2.1)
+
+  // Dedicated exterior emissive materials (never pooled via paint() so userData stays isolated)
+  const lampGlow = new T.MeshStandardMaterial({
+    color: 0xffe7b8,
+    roughness: 0.24,
+    metalness: 0.1,
+    emissive: 0xffe7b8,
+    emissiveIntensity: 2.2
+  })
+  lampGlow.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const carHead = new T.MeshStandardMaterial({
+    color: 0xfff5db,
+    roughness: 0.18,
+    metalness: 0.1,
+    emissive: 0xfff5db,
+    emissiveIntensity: 2.6
+  })
+  carHead.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const carTail = new T.MeshStandardMaterial({
+    color: 0xef4444,
+    roughness: 0.2,
+    metalness: 0.1,
+    emissive: 0xef4444,
+    emissiveIntensity: 2.1
+  })
+  carTail.userData = { cityLamp: true, exteriorEmissive: true }
+
   const glassRail = new T.MeshStandardMaterial({
     color: 0x567a8a,
     roughness: 0.2,
     metalness: 0.55
   })
-
-  lampGlow.userData.cityLamp = true
-  carHead.userData.cityLamp = true
-  carTail.userData.cityLamp = true
 
   const { bay: facadeBay, wallPaints } = createSaigonFacadeAtlas(random(322))
   const { towerMats, landmarkMat } = createHighRiseMaterials(random(6142))
@@ -177,7 +197,7 @@ export async function buildCity(root: T.Group) {
     ctx.fillRect(184, 42, 38, 18)
   })
 
-  // 1-3. Streets, Intersections, Crosswalks, Traffic Signals, EVN Network, Viaduct Extension, Concourse & Skybridge
+  // 1-3. Streets, Parallel Cau Sai Gon 1 & 2, Metro Viaduct V-Piers, Skybridge, Parking Lot & Sidewalk Commerce
   buildCityStreets(g, {
     concreteMat,
     asphaltMat,
@@ -204,7 +224,7 @@ export async function buildCity(root: T.Group) {
 
   await yieldPage()
 
-  // 4. High-Craft Near-Field Binh Thanh Shophouses, Tube Houses & Apartments (x_front = +26.6m East, -43.6m West)
+  // 4. Binh Thanh Shophouses along West Dien Bien Phu (x < -68m) & East Blocks (x > +46m) + Thao Dien Frontage
   const storyH = 3.22
   const bayW = 3.1
   let boardIdx = 0
@@ -242,7 +262,6 @@ export async function buildCity(root: T.Group) {
     const across = Math.max(2, Math.round(depth / bayW))
     const sideBayW = depth / across
 
-    // 1:1 Tiled rear blind wall + per-bay front & side masonry/window envelopes (zero stretched facade boxes)
     facadeBay(bg, style, 7, 0, h * 0.5, -depth, w, h, Math.PI)
     box(bg, wallPaints[style], 0, 0.04, -depth * 0.5, w, 0.08, depth)
     const roofSlab = tileBox(bg, concreteMat, 0, h + 0.16, -depth * 0.5, w + 0.24, 0.32, depth + 0.24, 5)
@@ -259,7 +278,6 @@ export async function buildCity(root: T.Group) {
       box(bg, darkSteel, 0, h + 0.7, 0.02, w + 0.18, 0.07, 0.2)
     }
 
-    // Full-height 3D structural pilasters on modern/commercial styles
     if (isOffice && near) {
       for (let col = 0; col <= bays; col++) {
         const cx = (col - bays * 0.5) * bayW
@@ -295,7 +313,6 @@ export async function buildCity(root: T.Group) {
         facadeBay(bg, style, variant, px, yMid, 0.02, bayW, storyH, 0)
       }
 
-      // Tile Left/Right side walls 1:1 per floor and per depth bay on near buildings only
       if (near) {
         for (const sEdge of [-1, 1] as const) {
           const sx = sEdge * w * 0.5
@@ -327,7 +344,6 @@ export async function buildCity(root: T.Group) {
               rod(bg, darkSteel, rx, yB + 0.16, 1.08, rx, yB + 1.06, 1.08, 0.014, 4)
             }
           }
-          // Balcony planter troughs with green foliage & vibrant magenta Saigon bougainvillea (Hoa giay)
           if (rnd() < 0.72) {
             const pOff = (rnd() - 0.5) * w * 0.45
             box(bg, terracottaPotMat, pOff, yB + 0.28, 0.82, 0.84, 0.22, 0.28)
@@ -337,21 +353,18 @@ export async function buildCity(root: T.Group) {
             }
           }
           if (near && rnd() < 0.24) {
-            // Balcony laundry bar & drying shirts
             rod(bg, silver, -w * 0.28, yB + 1.85, 0.72, w * 0.28, yB + 1.85, 0.72, 0.016, 4)
             for (let li = 0; li < 2; li++) {
               box(bg, laundryMats[Math.floor(rnd() * laundryMats.length)], (li - 0.5) * 0.62, yB + 1.54, 0.72, 0.42, 0.58, 0.04)
             }
           }
         } else if (!isOffice) {
-          // Projecting concrete floor spandrel ledge & sun-hood canopy (O vang) above windows
           box(bg, concreteMat, 0, yB + 0.14, 0.12, w + 0.12, 0.16, 0.26)
           box(bg, concreteMat, 0, yB + storyH - 0.46, 0.24, w - 0.12, 0.11, 0.46)
         }
       }
     }
 
-    // Corner rainwater PVC downpipe + wall anchor clamps
     const pipeX = w * 0.5 - 0.14
     rod(bg, silver, pipeX, 0.1, 0.08, pipeX, h + 0.05, 0.08, 0.045, 6)
     if (near) {
@@ -359,7 +372,6 @@ export async function buildCity(root: T.Group) {
         box(bg, darkSteel, pipeX, py, 0.08, 0.12, 0.05, 0.12)
       }
 
-      // Ground-floor Vietnamese horizontal shopfront fascia (storeSign), striped awnings & vertical blade signs
       const awningMat = paint(rnd() < 0.35 ? 0x0284c7 : rnd() < 0.7 ? 0xb91c1c : 0x15803d, 0.72, 0.08)
       const si = shopIdx++
       if (rnd() < 0.88) {
@@ -385,7 +397,6 @@ export async function buildCity(root: T.Group) {
       }
     }
 
-    // Outdoor AC condenser units + fan grille + curved 3D refrigerant conduit pipe
     if (near) {
       for (let k = 0; k < Math.min(2, bays); k++) {
         if (rnd() < 0.68) {
@@ -398,7 +409,6 @@ export async function buildCity(root: T.Group) {
       }
     }
 
-    // Rooftop stairwell core, Son Ha / Dai Thanh stainless water tank, solar water heater, tin/gable roof & billboard
     const px = (rnd() - 0.5) * w * 0.35
     const pz = -depth * 0.55
     tileBox(bg, concreteMat, px, h + 1.15, pz, Math.min(4.0, w * 0.44), 2.0, 3.4, 4)
@@ -421,7 +431,6 @@ export async function buildCity(root: T.Group) {
     }
 
     if (bays <= 2 && rnd() < 0.45) {
-      // Pitched terracotta/slate tube-house eave roof with overhanging canopy soffit
       for (const rs of [-1, 1]) {
         const eave = box(bg, rs < 0 ? tintRoofB : slateRoof, 0, h + 0.92, rs * depth * 0.24 - depth * 0.5, w + 0.5, 0.14, depth * 0.54, rs * 0.36, 0, 0)
         eave.userData.tinRoof = true
@@ -439,7 +448,6 @@ export async function buildCity(root: T.Group) {
       box(bg, silver, -w * 0.35, h + 2.65, -depth * 0.68, 0.85, 0.03, 0.03)
     }
 
-    // Large rooftop steel-truss billboard + gooseneck floodlights on wider blocks
     if (bays >= 3 && rnd() < 0.6) {
       const bw = Math.min(8.6, w * 0.86)
       const bh = bw * 0.27
@@ -470,180 +478,199 @@ export async function buildCity(root: T.Group) {
     }
   }
 
-  // Frontline East & West frontage rows (cleanly broken around z = -24, z = +44 cross-streets & East skybridge plaza z = -19..-8)
-  for (const side of [1, -1] as const) {
-    const frontX = side > 0 ? 26.6 : -43.6
-    const ry = side > 0 ? -Math.PI / 2 : Math.PI / 2
-    let z = -138
-    while (z < 96) {
-      if (Math.abs(z + 24) < 8.5 || Math.abs(z - 44) < 8.5) {
-        z += 4
-        continue
-      }
-      if (side > 0 && z > -20 && z < -7.5) {
+  // East Blocks (x > +46m, facing -X toward Nguyen Huu Canh & East Sidewalk Commerce Plaza)
+  {
+    const frontX = 46.4
+    const ry = -Math.PI / 2
+    let z = -142
+    while (z < 52) {
+      // Break for side access alley around z = -82
+      if (Math.abs(z + 82) < 6.5) {
         z += 4
         continue
       }
       const isTube = rnd() < 0.28
       const bays = isTube ? 1 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3)
       const w = bays * bayW
-      if ((z < -31.5 && z + w > -31.5) || (z < 36.5 && z + w > 36.5) || (side > 0 && z < -18.5 && z + w > -18.5)) {
-        z += 3
+      if (z < -76 && z + w > -87) {
+        z += 4
         continue
       }
-      const depth = isTube ? 10.5 + rnd() * 3.5 : 12 + rnd() * 5
+      const depth = isTube ? 10.5 + rnd() * 3.5 : 12 + rnd() * 4.5
       const floors = isTube ? 3 + Math.floor(rnd() * 3) : 4 + Math.floor(rnd() * 5)
       const style = [0, 1, 2, 4, 5, 6][Math.floor(rnd() * 6)]
-      const stagger = (rnd() - 0.5) * 0.65
-      buildStreetBuilding(frontX + side * stagger, z + w * 0.5, ry, bays, depth, floors, style, Math.abs(z) < 92)
-      z += w + 0.65 + rnd() * 1.85
+      const stagger = (rnd() - 0.5) * 0.55
+      buildStreetBuilding(frontX + Math.max(0, stagger), z + w * 0.5, ry, bays, depth, floors, style, z > -75 && z < 48)
+      z += w + 0.75 + rnd() * 1.65
     }
+    // 2nd row East behind storefront block (z = -38..+54, clear of Vinhomes Central Park towers at x >= 82, z <= -45)
+    let rz = -38
+    while (rz < 54) {
+      const bays = 3 + Math.floor(rnd() * 3)
+      const w = bays * bayW
+      const depth = 12 + rnd() * 4
+      const floors = 6 + Math.floor(rnd() * 6)
+      const style = Math.floor(rnd() * 8)
+      buildStreetBuilding(66.5 + rnd() * 2.5, rz + w * 0.5, ry, bays, depth, floors, style, false)
+      rz += w + 2.4 + rnd() * 3.5
+    }
+  }
 
-    // Second & Third Mid-Rise Binh Thanh Rows behind frontage avenue
+  // West Dien Bien Phu Shophouses (x < -68m, front wall at x = -71.6m facing +X)
+  {
+    const frontX = -71.6
+    const ry = Math.PI / 2
+    let z = -146
+    while (z < 52) {
+      if (Math.abs(z + 82) < 6.5) {
+        z += 4
+        continue
+      }
+      const isTube = rnd() < 0.28
+      const bays = isTube ? 1 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3)
+      const w = bays * bayW
+      if (z < -76 && z + w > -87) {
+        z += 4
+        continue
+      }
+      const depth = isTube ? 10.5 + rnd() * 3.5 : 12 + rnd() * 4.5
+      const floors = isTube ? 3 + Math.floor(rnd() * 3) : 4 + Math.floor(rnd() * 5)
+      const style = [0, 1, 2, 4, 5, 6][Math.floor(rnd() * 6)]
+      const stagger = (rnd() - 0.5) * 0.55
+      buildStreetBuilding(frontX - Math.max(0, stagger), z + w * 0.5, ry, bays, depth, floors, style, z > -75 && z < 48)
+      z += w + 0.75 + rnd() * 1.65
+    }
+    // 2nd & 3rd Mid-Rise Binh Thanh Rows behind West Dien Bien Phu (avoiding Pearl Plaza at -125, -165)
     for (const [rowIdx, rowX, minFl, spanFl] of [
-      [1, side > 0 ? 48.0 : -65.0, 5, 6],
-      [2, side > 0 ? 70.0 : -87.0, 8, 7]
+      [1, -94.0, 5, 6],
+      [2, -116.0, 8, 7]
     ] as [number, number, number, number][]) {
-      let rz = -148
-      while (rz < 104) {
-        if (Math.abs(rz + 24) < 8.5 || Math.abs(rz - 44) < 8.5) {
-          rz += 5
-          continue
-        }
+      let rz = -132
+      while (rz < 58) {
         const bays = 3 + Math.floor(rnd() * 4)
         const w = bays * bayW
-        if ((rz < -31 && rz + w > -31) || (rz < 37 && rz + w > 37)) {
-          rz += 4
-          continue
-        }
-        const depth = 13 + rnd() * 5
+        const depth = 12 + rnd() * 4.5
         const floors = minFl + Math.floor(rnd() * spanFl)
         const style = (rowIdx * 3 + Math.floor(rnd() * 8)) % 8
-        buildStreetBuilding(rowX + side * (rnd() * 3.5), rz + w * 0.5, ry, bays, depth, floors, style, false)
-        rz += w + 2.6 + rnd() * 4.0
+        buildStreetBuilding(rowX - rnd() * 3.0, rz + w * 0.5, ry, bays, depth, floors, style, false)
+        rz += w + 2.6 + rnd() * 3.8
       }
     }
   }
 
-  // Flanking Cross-Street Canyon Shophouses facing z = -24 & z = +44 roads
-  for (const cz of [-24, 44]) {
-    for (const ewSide of [-1, 1] as const) {
-      for (const faceZ of [-1, 1] as const) {
-        const edgeZ = cz + faceZ * 9.0
-        const ry = faceZ > 0 ? Math.PI : 0
-        for (const cx of ewSide > 0 ? [45, 61, 77] : [-58, -74, -90]) {
-          const bays = 3 + Math.floor(rnd() * 2)
-          const floors = 4 + Math.floor(rnd() * 5)
-          const style = Math.floor(rnd() * 8)
-          buildStreetBuilding(cx, edgeZ, ry, bays, 12, floors, style, Math.abs(cx) < 65)
-        }
-      }
+  // Thao Dien north-bank frontage shophouses (z = +274..+355, clear of Dien Bien Phu & Metro viaduct)
+  for (const [tx, tyRot] of [
+    [-71.5, Math.PI / 2],
+    [12.0, -Math.PI / 2],
+    [34.0, -Math.PI / 2]
+  ] as [number, number][]) {
+    let tz = 276
+    while (tz < 348) {
+      const bays = 3 + Math.floor(rnd() * 3)
+      const w = bays * bayW
+      buildStreetBuilding(tx, tz + w * 0.5, tyRot, bays, 12, 4 + Math.floor(rnd() * 5), Math.floor(rnd() * 8), false)
+      tz += w + 2.8 + rnd() * 3.5
     }
   }
   root.userData.buildingRoofs = buildingRoofs
 
   await yieldPage()
 
-  // 5. Saigon River (z = +116 .. +310) & Upgraded Twin-Deck Cau Sai Gon Bridge (z = +134)
-  paving(g, earthMat, -20, groundY - 0.7, 215, 760, 185, 20)
-  const river = box(g, riverMat, -20, groundY - 0.48, 212, 740, 0.28, 178)
+  // 5. Song Sai Gon (z = +115..+255m, y = -12.6m) & Eastern Vinhomes River Waterfront
+  const river = box(g, riverMat, 0, -12.74, 185, 1520, 0.28, 142)
   river.userData.saigonRiver = true
-  for (const bankZ of [120, 298]) {
-    tileBox(g, concreteMat, -20, groundY + 1.2, bankZ, 720, 3.6, 3.2, 8)
-  }
-  for (const [bx, bz] of [[-58, 182], [66, 205]]) {
-    box(g, paint(0x4b5563, 0.7, 0.35), bx, groundY + 0.35, bz, 28, 1.4, 7.2)
-    box(g, paint(0x9a3412, 0.65, 0.3), bx, groundY + 1.35, bz, 18, 0.8, 5.4)
-    box(g, paint(0xf1f5f9, 0.5, 0.1), bx - 10.5, groundY + 1.85, bz, 4.5, 2.0, 5.6)
-  }
+  const riverEast = box(g, riverMat, 550, -12.74, -220, 410, 0.28, 700)
+  riverEast.userData.saigonRiver = true
 
-  // Cau Sai Gon Bridge anchored to groundY = -7.8 with central Jersey median, lane stripes, arches & live bridge vehicles
-  const bridgeZ = 134
-  const deckMidY = -2.8
-  tileBox(g, bridgeConcrete, -20, deckMidY, bridgeZ, 440, 1.35, 24, 12)
-  paving(g, asphaltMat, -20, deckMidY + 0.72, bridgeZ, 440, 21, 8)
-  box(g, curbMat, -20, deckMidY + 1.15, bridgeZ, 440, 0.88, 0.65)
-  for (let x = -210; x <= 185; x += 12) {
-    for (const s of [-5.2, 5.2]) {
-      box(g, laneWhite, x, deckMidY + 0.74, bridgeZ + s, 4.2, 0.02, 0.14)
-    }
+  // Concrete embankment seawalls at y = -11.0m.. -13.2m (respecting river water surface at -12.6m)
+  for (const [sx, sw, sz] of [
+    [-260, 400, 114.6],
+    [-21.8, 12.2, 114.6],
+    [170, 344, 114.6],
+    [-260, 400, 255.4],
+    [-21.8, 12.2, 255.4],
+    [360, 720, 255.4]
+  ]) {
+    tileBox(g, concreteMat, sx, -12.0, sz, sw, 2.4, 2.2, 8)
   }
-  box(g, yellowDash, -20, deckMidY + 0.74, bridgeZ + 0.6, 440, 0.02, 0.12)
-  box(g, yellowDash, -20, deckMidY + 0.74, bridgeZ - 0.6, 440, 0.02, 0.12)
-  for (const s of [-1, 1]) {
-    box(g, bridgeConcrete, -20, deckMidY + 1.25, bridgeZ + s * 11.4, 440, 1.1, 0.55)
-  }
-  for (let px = -210; px <= 190; px += 34) {
-    tileBox(g, concreteMat, px, (deckMidY - 0.7 + groundY) * 0.5, bridgeZ, 2.8, deckMidY - groundY - 0.5, 20.5, 6)
-    tileBox(g, concreteMat, px, deckMidY - 1.25, bridgeZ, 4.4, 1.2, 22.5, 6)
-  }
-  for (const s of [-1, 1]) {
-    for (let x = -92; x < 70; x += 6) {
-      const u0 = ((x + 11) / 81) * Math.PI
-      const u1 = ((x + 17) / 81) * Math.PI
-      const h0 = Math.max(0, Math.sin(u0)) * 7.8 + deckMidY + 1.0
-      const h1 = Math.max(0, Math.sin(u1)) * 7.8 + deckMidY + 1.0
-      rod(g, silver, x, h0, bridgeZ + s * 10.6, x + 6, h1, bridgeZ + s * 10.6, 0.14, 6)
-      rod(g, silver, x, deckMidY + 1.0, bridgeZ + s * 10.6, x, h0, bridgeZ + s * 10.6, 0.08, 5)
-    }
-  }
-  for (let lx = -190; lx <= 170; lx += 18) {
-    rod(g, silver, lx, deckMidY + 1.1, bridgeZ, lx, deckMidY + 5.2, bridgeZ, 0.1, 6)
-    box(g, lampGlow, lx, deckMidY + 5.28, bridgeZ, 0.45, 0.2, 1.6)
-  }
-  // Vehicles crossing Cau Sai Gon Bridge deck
-  {
-    const darkGlass = paint(0x142029, 0.12, 0.65)
-    const tireMat = paint(0x181b1f, 0.82, 0.08)
-    const rimMat = paint(0xbec6ce, 0.28, 0.82)
-    const bMat = (c: number): VehiclePalette => ({
-      bodyMat: paint(c, 0.28, 0.48),
-      darkGlass,
-      tireMat,
-      rimMat,
-      chromeMat: silver,
-      headLamp: carHead,
-      tailLamp: carTail
-    })
-    addVehicle(g, -42, deckMidY + 0.74, bridgeZ - 3.6, Math.PI / 2, 'bus', bMat(0x15803d))
-    addVehicle(g, 8, deckMidY + 0.74, bridgeZ - 7.4, Math.PI / 2, 'sedan', bMat(0xd8dde2))
-    addVehicle(g, -18, deckMidY + 0.74, bridgeZ + 3.6, -Math.PI / 2, 'truck', bMat(0x0284c7))
-    addVehicle(g, 28, deckMidY + 0.74, bridgeZ + 7.4, -Math.PI / 2, 'sedan', bMat(0x1e293b))
+  // Vinhomes Central Park East riverside seawall & lush waterfront lawn (x = 315..344, z = -420..+115)
+  tileBox(g, concreteMat, 343.6, -12.0, -155, 2.6, 2.4, 540, 8)
+  paving(g, paint(0x3a6e32, 0.92, 0.02), 328, groundY + 0.06, -155, 28, 535, 10)
+
+  // River cargo barges cruising Song Sai Gon at y = -12.6m (clear of bridge piers)
+  for (const [bx, bz, ry] of [
+    [-116, 182, 0],
+    [78, 198, Math.PI],
+    [412, -135, Math.PI / 2]
+  ]) {
+    box(g, paint(0x4b5563, 0.7, 0.35), bx, -12.25, bz, 28, 1.4, 7.2, 0, ry, 0)
+    box(g, paint(0x9a3412, 0.65, 0.3), bx, -11.25, bz, 18, 0.8, 5.4, 0, ry, 0)
+    box(g, paint(0xf1f5f9, 0.5, 0.1), bx - Math.cos(ry) * 10.5, -10.75, bz + Math.sin(ry) * 10.5, 4.5, 2.0, 5.6, 0, ry, 0)
   }
 
   await yieldPage()
 
-  // 6. Hero Skyline: Landmark 81 (Atkins 6x6), Bitexco, Vinhomes Towers with 3D Exoskeleton Fins & Horizon Ring
-  const crownLedMat = paint(0xbae6fd, 0.2, 0.1, 1.85)
-  crownLedMat.userData.cityLamp = true
-  const vertLedMat = paint(0x93c5fd, 0.2, 0.15, 1.4)
-  vertLedMat.userData.cityLamp = true
-  const atriumGlow = paint(0xffdfa8, 0.3, 0.1, 1.4)
-  atriumGlow.userData.cityLamp = true
-  const beaconMat = paint(0xef4444, 0.2, 0.1, 2.2)
-  beaconMat.userData.cityLamp = true
+  // 6. Hero Skyline: Landmark 81 (461.2m), 16 Vinhomes Towers (150-205m), Bitexco (262m), Pearl Plaza (130m), Saigon Pearl, Thao Dien
+  const crownLedMat = new T.MeshStandardMaterial({
+    color: 0xbae6fd,
+    roughness: 0.2,
+    metalness: 0.1,
+    emissive: 0x93c5fd,
+    emissiveIntensity: 2.5
+  })
+  crownLedMat.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const vertLedMat = new T.MeshStandardMaterial({
+    color: 0x93c5fd,
+    roughness: 0.2,
+    metalness: 0.15,
+    emissive: 0x60a5fa,
+    emissiveIntensity: 1.95
+  })
+  vertLedMat.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const atriumGlow = new T.MeshStandardMaterial({
+    color: 0xffdfa8,
+    roughness: 0.3,
+    metalness: 0.1,
+    emissive: 0xffd080,
+    emissiveIntensity: 1.35
+  })
+  atriumGlow.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const beaconMat = new T.MeshStandardMaterial({
+    color: 0xef4444,
+    roughness: 0.2,
+    metalness: 0.1,
+    emissive: 0xef4444,
+    emissiveIntensity: 2.4
+  })
+  beaconMat.userData = { cityLamp: true, exteriorEmissive: true, alwaysLit: true }
+
   const skyGardenMat = paint(0x2d5a32, 0.9, 0.02)
 
-  // Landmark 81 (6x6 bundled bamboo tubes anchored to groundY = -7.8)
+  // Landmark 81 (461.2m architectural height above groundY = -11.2m -> spire tip at y = +450.0m)
+  // Positioned at (x = +185, y = -11.2, z = -195) in SSE/SSW Vinhomes Central Park waterfront
   {
     const lm = new T.Group()
-    lm.position.set(-168, groundY, -155)
-    lm.rotation.y = 0.36
+    lm.position.set(185, groundY, -195)
+    lm.rotation.y = 0.28
     lm.userData.landmarkTower = true
     g.add(lm)
 
-    const podiumL = landmarkTubeMesh(lm, landmarkMat, 0, 0, 0, 43.0, 7.0, 43.0, 2.8, 0)
+    // Multi-tier Vincom Center retail podium
+    const podiumL = landmarkTubeMesh(lm, landmarkMat, 0, 0, 0, 68.0, 12.5, 68.0, 3.6, 0)
     podiumL.userData.skylineTower = true
-    box(lm, darkSteel, 0, 7.15, 0, 43.4, 0.35, 43.4)
-    box(lm, silver, 0, 3.6, 0, 43.3, 0.18, 43.3)
-    box(lm, atriumGlow, 0, 6.8, 0, 43.25, 0.28, 43.25)
+    box(lm, darkSteel, 0, 12.7, 0, 68.6, 0.45, 68.6)
+    box(lm, atriumGlow, 0, 12.1, 0, 68.4, 0.4, 68.4)
 
-    const podiumU = landmarkTubeMesh(lm, landmarkMat, 0, 7.0, 0, 36.5, 5.5, 36.5, 2.75, 2)
+    const podiumU = landmarkTubeMesh(lm, landmarkMat, 0, 12.5, 0, 58.0, 10.5, 58.0, 3.5, 2)
     podiumU.userData.skylineTower = true
-    box(lm, darkSteel, 0, 12.65, 0, 36.9, 0.35, 36.9)
-    box(lm, crownLedMat, 0, 12.9, 0, 37.0, 0.18, 37.0)
-    box(lm, skyGardenMat, 0, 12.8, 0, 35.4, 0.2, 35.4)
+    box(lm, darkSteel, 0, 23.2, 0, 58.6, 0.45, 58.6)
+    box(lm, crownLedMat, 0, 23.5, 0, 58.8, 0.24, 58.8)
+    box(lm, skyGardenMat, 0, 23.4, 0, 56.0, 0.22, 56.0)
 
+    // Authentic 6x6 bundled square glass tubes stepping asymmetrically up to ~400m (y ~ 389m)
     const tubeFloors: number[][] = [
       [18, 29, 43, 34, 24, 15],
       [27, 48, 63, 56, 41, 22],
@@ -652,8 +679,8 @@ export async function buildCity(root: T.Group) {
       [23, 39, 54, 47, 36, 20],
       [14, 25, 33, 26, 19, 12]
     ]
-    const colW = 5.2
-    const floorH = 2.73
+    const colW = 8.4
+    const floorH = 4.94 // 81 * 4.94 = 400.14m -> y = +388.94m
     const tubeW = colW * 0.992
 
     for (let ix = 0; ix < 6; ix++) {
@@ -664,169 +691,285 @@ export async function buildCity(root: T.Group) {
         const oz = (iz - 2.5) * colW
         const shaft = landmarkTubeMesh(lm, landmarkMat, ox, 0, oz, tubeW, h, tubeW, floorH, ix * 6 + iz)
         shaft.userData.skylineTower = true
-        box(lm, darkSteel, ox, h + 0.42, oz, colW * 0.99, 0.85, colW * 0.99)
-        box(lm, crownLedMat, ox, h + 0.86, oz, colW * 0.995, 0.22, colW * 0.995)
+        box(lm, darkSteel, ox, h + 0.55, oz, colW * 0.99, 1.1, colW * 0.99)
+        box(lm, crownLedMat, ox, h + 1.15, oz, colW * 1.0, 0.32, colW * 1.0)
         if (fl < 75) {
-          box(lm, skyGardenMat, ox, h + 0.88, oz, colW * 0.76, 0.16, colW * 0.76)
+          box(lm, skyGardenMat, ox, h + 1.18, oz, colW * 0.78, 0.2, colW * 0.78)
         }
-        if (fl >= 38 && (ix === 1 || ix === 4 || iz === 1 || iz === 4)) {
-          box(lm, vertLedMat, ox + colW * 0.49, h * 0.78, oz + colW * 0.49, 0.18, h * 0.36, 0.18)
+        // Crisp vertical LED crown accent strips along upper bundled-tube edges
+        if (fl >= 36 && (ix === 1 || ix === 4 || iz === 1 || iz === 4)) {
+          box(lm, vertLedMat, ox + colW * 0.49, h * 0.74, oz + colW * 0.49, 0.28, h * 0.46, 0.28)
         }
       }
     }
 
+    // 61m tapered crown & spire peaking at 461.2m above groundY (-11.2 + 461.2 = +450.0m)
     const sx = (2 - 2.5) * colW
     const sz = (3 - 2.5) * colW
-    const hApex = 81 * floorH
-    const spireLo = landmarkTubeMesh(lm, landmarkMat, sx, hApex, sz, colW * 0.76, 27.37, colW * 0.76, floorH, 2)
+    const hApex = 81 * floorH // 400.14m
+    const lanternH = 28.0
+    const spireLo = landmarkTubeMesh(lm, landmarkMat, sx, hApex, sz, colW * 0.72, lanternH, colW * 0.72, floorH, 2)
     spireLo.userData.skylineTower = true
-    for (let ry = hApex + 4.5; ry <= 248.5; ry += 4.5) {
-      box(lm, silver, sx, ry, sz, colW * 0.78, 0.28, colW * 0.78)
+    for (let ry = hApex + 5.5; ry <= hApex + lanternH; ry += 5.5) {
+      box(lm, silver, sx, ry, sz, colW * 0.74, 0.35, colW * 0.74)
     }
     for (const cx of [-1, 1]) {
       for (const cz of [-1, 1]) {
-        box(lm, vertLedMat, sx + cx * colW * 0.38, hApex + 13.7, sz + cz * colW * 0.38, 0.18, 27.4, 0.18)
+        box(lm, vertLedMat, sx + cx * colW * 0.36, hApex + lanternH * 0.5, sz + cz * colW * 0.36, 0.26, lanternH, 0.26)
       }
     }
-    const spireHi = landmarkTubeMesh(lm, landmarkMat, sx, 248.5, sz, colW * 0.48, 18.0, colW * 0.48, floorH, 0)
+    const upperBase = hApex + lanternH // 428.14m
+    const spireMidH = 16.0
+    const spireHi = landmarkTubeMesh(lm, landmarkMat, sx, upperBase, sz, colW * 0.44, spireMidH, colW * 0.44, floorH, 0)
     spireHi.userData.skylineTower = true
-    for (let ry = 252.5; ry <= 266.5; ry += 4.5) {
-      box(lm, silver, sx, ry, sz, colW * 0.5, 0.24, colW * 0.5)
+    for (let ry = upperBase + 4.0; ry <= upperBase + spireMidH; ry += 4.0) {
+      box(lm, crownLedMat, sx, ry, sz, colW * 0.46, 0.28, colW * 0.46)
     }
-    box(lm, darkSteel, sx, 266.6, sz, colW * 0.5, 0.32, colW * 0.5)
-    rod(lm, silver, sx, 266.5, sz, sx, 272.5, sz, 0.34, 8)
-    box(lm, beaconMat, sx, 272.7, sz, 0.75, 0.85, 0.75)
+    const needleStart = upperBase + spireMidH // 444.14m
+    const needleH = 461.2 - needleStart - 0.5 // ~16.56m tapered mast
+    const needle = new T.Mesh(new T.CylinderGeometry(0.16, 1.35, needleH, 10), silver)
+    needle.position.set(sx, needleStart + needleH * 0.5, sz)
+    lm.add(needle)
+    box(lm, vertLedMat, sx, needleStart + needleH * 0.45, sz, 0.48, needleH * 0.8, 0.48)
+    // Peak aviation beacon at exact 461.2m (y = +450.0m)
+    box(lm, beaconMat, sx, 461.2, sz, 0.85, 0.95, 0.85)
   }
 
-  // Bitexco Financial Tower
-  {
-    const bx = new T.Group()
-    bx.position.set(-82, groundY, -285)
-    bx.rotation.y = 0.52
-    g.add(bx)
-
-    const cylinderGeo = new T.CylinderGeometry(6.8, 9.6, 162, 24, 1, false)
-    const bUV = cylinderGeo.attributes.uv
-    for (let i = 0; i < bUV.count; i++) {
-      bUV.setXY(i, bUV.getX(i) * 0.5, bUV.getY(i) * 1.85)
-    }
-    const shaft = new T.Mesh(cylinderGeo, landmarkMat)
-    shaft.scale.set(1, 1, 1.36)
-    shaft.position.y = 81
-    shaft.userData.skylineTower = true
-    bx.add(shaft)
-
-    const crownGeo = new T.CylinderGeometry(6.8, 6.8, 12, 24, 1, false)
-    const crownPos = crownGeo.attributes.position
-    for (let i = 0; i < crownPos.count; i++) {
-      if (crownPos.getY(i) > 0) {
-        crownPos.setY(i, 6 + (crownPos.getX(i) / 6.8) * 5.2)
-      }
-    }
-    crownGeo.computeVertexNormals()
-    const crown = new T.Mesh(crownGeo, landmarkMat)
-    crown.scale.set(1, 1, 1.36)
-    crown.position.y = 162
-    crown.userData.skylineTower = true
-    bx.add(crown)
-
-    const pad = new T.Mesh(new T.CylinderGeometry(7.4, 6.8, 1.0, 20), silver)
-    pad.position.set(12.2, 118, 0)
-    bx.add(pad)
-    box(bx, darkSteel, 6.2, 118, 0, 12.2, 0.9, 6.2)
-    rod(bx, silver, 6.8, 102, -2.1, 14.5, 117.5, -1.6, 0.34, 6)
-    rod(bx, silver, 6.8, 102, 2.1, 14.5, 117.5, 1.6, 0.34, 6)
-  }
-
-  // Mid-Range Vinhomes Central Park, Binh Thanh & Thao Dien High-Rises with 3D Exoskeleton Fins & Open Crown Pergolas
-  const midTowers: [number, number, number, number, number, number][] = [
-    [-116, -68, 18, 16, 86, 0],
-    [-128, -212, 18, 18, 98, 1],
-    [-216, -116, 20, 18, 94, 4],
-    [-224, -192, 20, 18, 108, 3],
-    [-152, -42, 18, 16, 82, 5],
-    [-102, -176, 19, 18, 90, 1],
-    [-92, 64, 18, 18, 72, 0],
-    [-142, 84, 22, 18, 84, 3],
-    [-168, 225, 24, 20, 82, 1],
-    [-96, 255, 22, 20, 74, 2],
-    [82, -118, 18, 18, 66, 3],
-    [94, -56, 20, 18, 56, 0],
-    [86, 48, 20, 18, 62, 5],
-    [78, 98, 20, 18, 68, 2],
-    [118, 232, 24, 22, 86, 0],
-    [68, 265, 22, 20, 76, 3],
-    [146, -182, 24, 20, 78, 1],
-    [-46, -220, 22, 20, 92, 4],
-    [38, -225, 22, 20, 76, 2],
-    [-18, -275, 26, 22, 104, 1],
-    [62, -268, 24, 22, 82, 3],
-    [-128, -248, 24, 20, 96, 2],
-    [76, -148, 18, 16, 48, 2],
-    [118, -112, 20, 18, 64, 0],
-    [152, -74, 22, 20, 58, 1],
-    [126, -18, 18, 18, 44, 3],
-    [164, 24, 22, 18, 62, 4],
-    [112, 64, 20, 18, 52, 2],
-    [148, -135, 20, 20, 56, 5],
-    [98, 14, 16, 16, 36, 1],
-    [138, 72, 20, 18, 46, 0],
-    [88, -86, 16, 16, 38, 2]
+  // 16 Vinhomes Central Park Towers (150m-205m) surrounding Landmark 81 (x = +82..+310, z = -340..-45)
+  const vinhomesTowers: [number, number, number, number, number, number][] = [
+    [96, -72, 22, 18, 156, 0],
+    [142, -64, 24, 18, 168, 1],
+    [192, -62, 22, 20, 174, 4],
+    [248, -74, 24, 20, 162, 3],
+    [294, -95, 22, 20, 154, 0],
+    [92, -134, 22, 20, 178, 1],
+    [128, -148, 22, 18, 188, 4],
+    [254, -146, 24, 20, 194, 0],
+    [298, -172, 24, 22, 184, 3],
+    [94, -212, 24, 20, 182, 2],
+    [118, -264, 24, 20, 198, 1],
+    [176, -288, 26, 22, 205, 0],
+    [242, -268, 24, 22, 192, 4],
+    [296, -242, 22, 20, 172, 3],
+    [132, -326, 24, 20, 166, 5],
+    [236, -328, 24, 20, 158, 1]
   ]
+
+  // Pearl Plaza (130m), Saigon Pearl (x = +70..+125, z = -430..-360), & Thao Dien Towers (z = +320..+460)
+  const metroTowers: [number, number, number, number, number, number][] = [
+    ...vinhomesTowers,
+    // Pearl Plaza at (-125, -165, 130m)
+    [-125, -165, 32, 26, 130, 3],
+    // Saigon Pearl cluster (x = +70..+125, z = -430..-360)
+    [76, -372, 22, 18, 142, 0],
+    [116, -370, 22, 18, 148, 1],
+    [78, -418, 22, 18, 154, 4],
+    [118, -416, 22, 18, 158, 0],
+    [98, -394, 18, 16, 136, 3],
+    // Thao Dien towers north of Song Sai Gon (z = +320..+460, clear of bridges & viaduct)
+    [-145, 348, 24, 20, 142, 1],
+    [-98, 376, 24, 20, 164, 0],
+    [-162, 428, 26, 20, 128, 3],
+    [-108, 448, 24, 20, 152, 4],
+    [48, 342, 24, 20, 148, 0],
+    [98, 358, 26, 20, 168, 1],
+    [152, 375, 24, 20, 136, 3],
+    [66, 422, 24, 22, 156, 4],
+    [126, 438, 26, 22, 144, 2],
+    [186, 442, 24, 20, 122, 5],
+    // Supporting Binh Thanh mid/high-rises flanking west corridor
+    [-156, -68, 20, 18, 96, 1],
+    [-168, -226, 22, 20, 118, 4],
+    [-102, -258, 22, 18, 112, 0],
+    [-142, 28, 20, 18, 92, 5],
+    [-98, -42, 18, 18, 86, 2]
+  ]
+
   const finMats = [concreteMat, silver, darkSteel]
-  for (let i = 0; i < midTowers.length; i++) {
-    const [tx, tz, tw, td, th, matIdx] = midTowers[i]
+  for (let i = 0; i < metroTowers.length; i++) {
+    const [tx, tz, tw, td, th, matIdx] = metroTowers[i]
     const tMat = towerMats[matIdx % towerMats.length]
     const fMat = finMats[matIdx % finMats.length]
-    const podium = towerMesh(g, tMat, tx, groundY, tz, tw * 1.28, 11, td * 1.28, 3.6, 4.5)
+    const podium = towerMesh(g, tMat, tx, groundY, tz, tw * 1.28, 14, td * 1.28, 3.6, 4.5)
     podium.userData.skylineTower = true
-    box(g, glassRail, tx, groundY + 11.2, tz, tw * 1.32, 0.36, td * 1.32)
+    box(g, glassRail, tx, groundY + 14.2, tz, tw * 1.32, 0.42, td * 1.32)
 
     const tower = towerMesh(g, tMat, tx, groundY, tz, tw, th, td)
     tower.userData.skylineTower = true
 
-    // 3D Vertical Exoskeleton Corner Piers & Mid-Facade Fins + Periodic Horizontal Sky-Loggia Collars
     for (const sx of [-0.5, 0.5]) {
       for (const sz of [-0.5, 0.5]) {
-        box(g, fMat, tx + sx * tw, groundY + th * 0.5 + 0.6, tz + sz * td, 1.05, th + 1.2, 1.05)
+        box(g, fMat, tx + sx * tw, groundY + th * 0.5 + 0.8, tz + sz * td, 1.15, th + 1.6, 1.15)
       }
-      box(g, fMat, tx + sx * tw, groundY + th * 0.5, tz, 0.72, th, 0.9)
+      box(g, fMat, tx + sx * tw, groundY + th * 0.5, tz, 0.78, th, 0.96)
     }
     for (const sz of [-0.5, 0.5]) {
-      box(g, fMat, tx, groundY + th * 0.5, tz + sz * td, 0.9, th, 0.72)
+      box(g, fMat, tx, groundY + th * 0.5, tz + sz * td, 0.96, th, 0.78)
     }
-    for (let ly = 16; ly < th - 4; ly += 16) {
-      box(g, fMat, tx, groundY + ly, tz, tw + 0.65, 0.55, td + 0.65)
+    for (let ly = 24; ly < th - 6; ly += 24) {
+      box(g, fMat, tx, groundY + ly, tz, tw + 0.75, 0.65, td + 0.75)
     }
 
-    // Stepped crown + open sculptural crown frame + penthouse + aviation beacon
-    const crown = towerMesh(g, tMat, tx, groundY + th, tz, tw * 0.72, 6.5, td * 0.72, 3.6, 4.5)
+    const crown = towerMesh(g, tMat, tx, groundY + th, tz, tw * 0.72, 7.5, td * 0.72, 3.6, 4.5)
     crown.userData.skylineTower = true
-    box(g, darkSteel, tx, groundY + th + 6.7, tz, tw * 0.76, 0.45, td * 0.76)
+    box(g, darkSteel, tx, groundY + th + 7.7, tz, tw * 0.76, 0.5, td * 0.76)
     for (const cx of [-0.34, 0.34]) {
-      box(g, fMat, tx + cx * tw, groundY + th + 9.2, tz, 0.75, 4.8, td * 0.7)
+      box(g, fMat, tx + cx * tw, groundY + th + 10.6, tz, 0.85, 5.4, td * 0.7)
     }
-    tileBox(g, concreteMat, tx, groundY + th + 8.6, tz, tw * 0.44, 4.2, td * 0.44, 5)
-    if (i % 5 < 2) {
-      rod(g, silver, tx, groundY + th + 10.7, tz, tx, groundY + th + 19.5, tz, 0.28, 6)
-      box(g, beaconMat, tx, groundY + th + 19.7, tz, 0.55, 0.65, 0.55)
+    tileBox(g, concreteMat, tx, groundY + th + 9.8, tz, tw * 0.44, 4.6, td * 0.44, 5)
+    if (i < 17 || i % 3 === 0) {
+      rod(g, silver, tx, groundY + th + 12.1, tz, tx, groundY + th + 21.5, tz, 0.3, 6)
+      box(g, beaconMat, tx, groundY + th + 21.8, tz, 0.65, 0.75, 0.65)
     }
   }
 
-  // 360-degree outer metropolitan skyline ring (r = 285..470m)
-  for (let i = 0; i < 44; i++) {
-    const a = (i / 44) * Math.PI * 2
-    const rad = 295 + rnd() * 165
-    const fx = -20 + Math.cos(a) * rad
+  // Distant Bitexco Financial Tower (262m + cantilevered helipad at 191m) in WSW District 1 at (-95, -11.2, -620)
+  {
+    const bx = new T.Group()
+    bx.position.set(-95, groundY, -620)
+    bx.rotation.y = 0.44
+    g.add(bx)
+
+    const shaftH = 244
+    const cylinderGeo = new T.CylinderGeometry(10.8, 15.2, shaftH, 24, 1, false)
+    const bUV = cylinderGeo.attributes.uv
+    for (let i = 0; i < bUV.count; i++) {
+      bUV.setXY(i, bUV.getX(i) * 0.5, bUV.getY(i) * 2.2)
+    }
+    const shaft = new T.Mesh(cylinderGeo, landmarkMat)
+    shaft.scale.set(1, 1, 1.38)
+    shaft.position.y = shaftH * 0.5
+    shaft.userData.skylineTower = true
+    bx.add(shaft)
+
+    const crownH = 18
+    const crownGeo = new T.CylinderGeometry(10.8, 10.8, crownH, 24, 1, false)
+    const crownPos = crownGeo.attributes.position
+    for (let i = 0; i < crownPos.count; i++) {
+      if (crownPos.getY(i) > 0) {
+        crownPos.setY(i, 9 + (crownPos.getX(i) / 10.8) * 9.0)
+      }
+    }
+    crownGeo.computeVertexNormals()
+    const crown = new T.Mesh(crownGeo, landmarkMat)
+    crown.scale.set(1, 1, 1.38)
+    crown.position.y = shaftH
+    crown.userData.skylineTower = true
+    bx.add(crown)
+
+    // Iconic cantilevered circular helipad at 191m above groundY
+    const heliY = 191
+    const pad = new T.Mesh(new T.CylinderGeometry(12.2, 11.4, 1.4, 24), silver)
+    pad.position.set(19.5, heliY, 0)
+    bx.add(pad)
+    box(bx, darkSteel, 10.5, heliY, 0, 19.5, 1.2, 9.6)
+    rod(bx, silver, 10.8, heliY - 24, -3.4, 22.8, heliY - 0.6, -2.5, 0.48, 6)
+    rod(bx, silver, 10.8, heliY - 24, 3.4, 22.8, heliY - 0.6, 2.5, 0.48, 6)
+    box(bx, beaconMat, 9.8, 263.2, 0, 0.9, 1.0, 0.9)
+  }
+
+  // Outer District 1 / Binh Thanh / Thu Duc Horizon Skyline Ring (r = 390..570m, keeping river & road corridors clear)
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2
+    const rad = 400 + rnd() * 170
+    const fx = Math.cos(a) * rad
     const fz = Math.sin(a) * rad
-    const fw = 22 + rnd() * 26
-    const fd = 20 + rnd() * 24
-    const fh = 34 + rnd() * 78
+    if (fz > 105 && fz < 275) continue
+    if (fx > 335 && fz < 265) continue
+    if (fx > -70 && fx < 20 && Math.abs(fz) > 80) continue
+    const fw = 24 + rnd() * 28
+    const fd = 22 + rnd() * 26
+    const fh = 55 + rnd() * 98
     const tm = towerMesh(g, towerMats[i % towerMats.length], fx, groundY, fz, fw, fh, fd)
     tm.userData.skylineTower = true
   }
 
   woodland.finish()
+}
+
+function buildFloodedWaterHyacinths(root: T.Group, floodY: number, rnd: () => number) {
+  const p: number[] = []
+  const rgb: number[] = []
+  const ix: number[] = []
+  const uv: number[] = []
+  const col = new T.Color()
+
+  const addLeafPad = (x: number, z: number, r: number, hueHex: number) => {
+    const y = floodY + 0.015 + rnd() * 0.02
+    const n = 7
+    const cIdx = p.length / 3
+    col.setHex(hueHex).multiplyScalar(0.85 + rnd() * 0.3)
+    p.push(x, y + 0.04, z)
+    rgb.push(col.r * 1.1, col.g * 1.1, col.b * 1.1)
+    uv.push(1.2, 0.02)
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2
+      const rad = r * (0.82 + rnd() * 0.35)
+      p.push(x + Math.cos(a) * rad, y, z + Math.sin(a) * rad)
+      rgb.push(col.r, col.g, col.b)
+      uv.push(0.6, 0.04)
+      if (i > 0) ix.push(cIdx, cIdx + i, cIdx + i + 1)
+    }
+  }
+
+  const addBloom = (x: number, z: number, h: number) => {
+    const y = floodY + 0.03
+    const violet = rnd() < 0.7 ? 0x9d7ae6 : 0xb799f4
+    col.setHex(violet)
+    for (let k = 0; k < 4; k++) {
+      const a = k * 1.57 + rnd() * 0.4
+      const dx = Math.cos(a) * h * 0.35
+      const dz = Math.sin(a) * h * 0.35
+      const base = p.length / 3
+      p.push(x, y, z, x + dx - dz * 0.35, y + h, z + dz + dx * 0.35, x + dx + dz * 0.35, y + h, z + dz - dx * 0.35)
+      for (let v = 0; v < 3; v++) {
+        rgb.push(col.r, col.g, col.b)
+        uv.push(0.5, 0.06)
+      }
+      ix.push(base, base + 1, base + 2)
+    }
+  }
+
+  const zones: [number, number, number, number, number][] = [
+    [-23, 8, -42, 42, 75], // Flooded Ground G Parking Lot
+    [14.5, 28.5, -90, 88, 52], // Flooded Nguyen Huu Canh
+    [30, 44, -64, 40, 42], // Flooded East Sidewalk Commerce Plaza
+    [-57, -30, -90, 46, 56], // Flooded Dien Bien Phu south of Cau Sai Gon ramp
+    [-70, -58.5, -62, 50, 26] // Flooded West Sidewalk
+  ]
+  const greens = [0x4c822c, 0x5c9632, 0x3b722a, 0x6ba23a, 0x7aa442]
+
+  for (const [x0, x1, z0, z1, clusters] of zones) {
+    for (let c = 0; c < clusters; c++) {
+      const cx = x0 + rnd() * (x1 - x0)
+      const cz = z0 + rnd() * (z1 - z0)
+      const pads = 5 + Math.floor(rnd() * 8)
+      for (let k = 0; k < pads; k++) {
+        const px = cx + (rnd() - 0.5) * 2.2
+        const pz = cz + (rnd() - 0.5) * 2.2
+        const r = 0.14 + rnd() * 0.22
+        addLeafPad(px, pz, r, greens[Math.floor(rnd() * greens.length)])
+        if (rnd() < 0.28) addBloom(px, pz, 0.18 + rnd() * 0.14)
+      }
+    }
+  }
+
+  const geo = new T.BufferGeometry()
+  geo.setIndex(ix)
+  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.computeVertexNormals()
+  const mat = new T.MeshStandardMaterial({
+    roughness: 0.58,
+    metalness: 0.02,
+    vertexColors: true,
+    side: T.DoubleSide
+  })
+  mat.userData = { organic: true, sway: true, noAtlas: true, finish: 'pond' }
+  const mesh = new T.Mesh(geo, mat)
+  mesh.receiveShadow = true
+  root.add(mesh)
 }
 
 export async function reclaimCityFor2126(root: T.Group) {
@@ -835,28 +978,55 @@ export async function reclaimCityFor2126(root: T.Group) {
   floodedStreet.name = 'Saigon Flooded Streets'
   root.add(floodedStreet)
 
+  const floodY = groundY + 2.8 // -8.4m, keeping 1F (-5.4m), Skybridges (-5.4m), & 2F (0.0m) safely above flood!
   const canalMat = new T.MeshStandardMaterial({
     color: 0x16443d,
     roughness: 0.16,
     metalness: 0.28
   })
   canalMat.userData.saigonRiver = true
-  // Submerge lower boulevard roads & intersections (y = -5.6m), well below concourse (-4.65m) and elevated track (-1.55m)
-  paving(floodedStreet, canalMat, -20, groundY + 2.2, 15, 760, 760, 16)
+  const floodSheet = paving(floodedStreet, canalMat, -20, floodY, 0, 1500, 1500, 16)
+  floodSheet.userData.saigonRiver = true
+
+  buildFloodedWaterHyacinths(floodedStreet, floodY, rnd)
 
   const woodland = createTropicalWoodland(floodedStreet, 212688)
   const rooftops: { x: number; y: number; z: number }[] = []
   const shophouseRoofs: { x: number; y: number; z: number; size: number }[] = [
     ...((root.userData.buildingRoofs as { x: number; y: number; z: number; size: number }[] | undefined) ?? [])
   ]
-  const deadTrim = paint(0x3a4046, 0.78, 0.32)
+  const clonedDeadMats = new Map<T.MeshStandardMaterial, T.MeshStandardMaterial>()
   const tmpBox = new T.Box3()
 
+  // Turn off exteriorEmissive, cityFacade, billboardFace & cityLamp emissive intensities in 2126
   root.traverse(o => {
     if (o instanceof T.Mesh) {
-      if (o.userData.cityLamp || (o.material as T.Material | undefined)?.userData?.cityLamp) {
-        o.material = deadTrim
+      const m = o.material
+      if (m instanceof T.MeshStandardMaterial) {
+        const ud = m.userData ?? {}
+        const isCityEmissive =
+          !!ud.exteriorEmissive ||
+          !!ud.cityFacade ||
+          !!ud.billboardFace ||
+          !!ud.cityLamp ||
+          (!ud.organic && (m.emissiveIntensity > 0 || m.emissive.getHex() !== 0))
+        if (isCityEmissive && !ud.organic) {
+          let dead = clonedDeadMats.get(m)
+          if (!dead) {
+            dead = m.clone()
+            dead.emissiveIntensity = 0
+            dead.emissiveMap = null
+            dead.emissive.setHex(0x000000)
+            if (!dead.map && (ud.cityLamp || ud.exteriorEmissive)) {
+              dead.color.setHex(0x464e54)
+            }
+            dead.userData = { ...ud, exteriorEmissive: false }
+            clonedDeadMats.set(m, dead)
+          }
+          o.material = dead
+        }
       }
+
       if (o.userData.billboardFace && rnd() < 0.45) {
         o.visible = false
         return
@@ -874,7 +1044,7 @@ export async function reclaimCityFor2126(root: T.Group) {
           size: Number(o.userData.roofSize ?? 4)
         })
       }
-      if (o.userData.skylineTower && o.scale.y > 40 && o.scale.y < 160 && rnd() < 0.48) {
+      if (o.userData.skylineTower && o.scale.y > 40 && o.scale.y < 210 && rnd() < 0.48) {
         const wp = o.getWorldPosition(new T.Vector3())
         rooftops.push({ x: wp.x, y: wp.y + o.scale.y * 0.5, z: wp.z })
       }
@@ -882,21 +1052,40 @@ export async function reclaimCityFor2126(root: T.Group) {
   })
 
   for (const rt of shophouseRoofs) {
-    if (rnd() < 0.62) {
+    if (rnd() < 0.34) {
       const jx = (rnd() - 0.5) * Math.max(1.2, rt.size * 0.32)
       const jz = (rnd() - 0.5) * Math.max(1.2, rt.size * 0.32)
       woodland.tree(rt.x + jx, rt.y, rt.z + jz, 3.6 + rnd() * 4.4, rnd() < 0.5)
     }
   }
-  for (const rt of rooftops.slice(0, 18)) {
+  for (const rt of rooftops.slice(0, 14)) {
     woodland.tree(rt.x, rt.y, rt.z, 5.5 + rnd() * 6.5, true)
   }
-  for (let z = -165; z <= 165; z += 18) {
-    if (Math.abs(z) < 55) continue
-    for (const sx of [8.2, -24.5]) {
-      woodland.tree(sx, -0.95, z + range(-3, 3), 5.0 + rnd() * 4.5, true)
+
+  // Overgrown trees on Metro viaduct shoulders (4-track north apron z=72..106 vs 2-track river/south viaduct)
+  for (let z = -200; z <= 250; z += 30) {
+    if (z > -104 && z < 72) continue
+    if (z > 106 && z < 122) continue
+    const isFourTrackNorth = z >= 72 && z <= 106
+    const shoulders = isFourTrackNorth ? [8.2, -24.8] : [-2.8, -14.0]
+    const treeY = isFourTrackNorth ? -0.54 : -1.22
+    for (const sx of shoulders) {
+      woodland.tree(sx, treeY, z + range(-3, 3), 4.8 + rnd() * 4.2, true)
     }
   }
+
+  // Trees & shrubs reclaiming the elevated Cau Sai Gon 1 & 2 bridge deck (above -8.4m flood)
+  for (let z = 105; z <= 265; z += 32) {
+    const by = sampleDienBienPhuY(z) + 0.04
+    woodland.tree(-52 + range(-3, 3), by, z + range(-4, 4), 4.4 + rnd() * 3.8, true)
+    woodland.tree(-35 + range(-3, 3), by, z + range(-4, 4), 4.4 + rnd() * 3.8, true)
+  }
+
+  // Overgrown shrubs sprouting from East & West Skybridge planters (-5.4m)
+  for (const sx of [-62, -50, -34, 14, 26]) {
+    woodland.tree(sx, -5.0, -14.2 + (rnd() < 0.5 ? -2.05 : 2.05), 2.4 + rnd() * 1.4, true)
+  }
+
   woodland.finish()
   await yieldPage()
 

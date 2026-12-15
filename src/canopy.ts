@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { block, box, label, paint, rod, signFaceDepth, slab, tube } from './parts'
+import { blockAt } from './nav'
+import { block, box, label, paint, rod, slab, tube } from './parts'
 import { surfaceMap } from './textures'
 
 const archWhite = paint(0xf2f4f6, 0.38, 0.28)
@@ -7,7 +8,25 @@ const trimSteel = paint(0xd4dae0, 0.34, 0.58)
 const darkIron = paint(0x303740, 0.52, 0.56)
 const metroBlue = paint(0x0077c8, 0.38, 0.22)
 const warmLamp = paint(0xfff5e0, 0.32, 0.08, 2.2)
+const uplightGlow = paint(0xffeed6, 0.25, 0.06, 1.85)
 const cableMat = paint(0x282f36, 0.65, 0.3)
+
+const CANOPY_MIN_X = -31.4
+const CANOPY_MAX_X = 14.6
+const CANOPY_MID_X = -8.4
+const CANOPY_HALF_W = 23.0 // 46.0m total width
+const CANOPY_MIN_Z = -68.75
+const CANOPY_MAX_Z = 68.75 // 137.5m total length
+
+function upperArchY(x: number) {
+  const u = (x - CANOPY_MID_X) / CANOPY_HALF_W
+  return 9.3 - 2.4 * u * u // 9.30m apex -> 6.90m eaves
+}
+
+function lowerArchY(x: number) {
+  const u = (x - CANOPY_MID_X) / CANOPY_HALF_W
+  return 8.4 - 2.2 * u * u // 8.40m apex -> 6.20m eaves
+}
 
 function makeTensileMat() {
   const map = surfaceMap('tensile')
@@ -59,265 +78,245 @@ function makeColumnPlaqueMat() {
   }, 0.25)
 }
 
-function buildCurvedArchBay(
+function buildColumnWithTreeStruts(
   root: T.Group,
-  cx: number,
-  spanHalf: number,
+  colX: number,
   z: number,
-  isMainPlatform: boolean,
-  tensileMat: T.Material,
-  plaqueMat: T.Material,
-  bayIndex: number
+  bayIndex: number,
+  isPlatA: boolean,
+  plaqueMat: T.Material
 ) {
-  const isStairZone = isMainPlatform && z >= -20 && z <= -8
-  const colPositions = isStairZone ? [-1.72, 1.72] : [-0.92, 0.92]
-  const colX = (ox: number, y: number) => cx + ox + Math.sign(ox) * (1.45 - Math.abs(ox)) * ((y - 0.22) / 4.13)
+  if (isPlatA) {
+    block(colX, z, 0.56, 0.56)
+  } else {
+    blockAt(colX, z, 0.56, 0.56, -0.5, 2.6)
+  }
 
-  for (const ox of colPositions) {
-    const s = Math.sign(ox)
-    const xBase = cx + ox
-    if (isMainPlatform && Math.abs(z - 10) > 2) {
-      block(xBase, z, 0.56, 0.56)
-    }
+  // Bolted baseplate, 6 anchor bolts, radial gusset fins & cylindrical white tubular steel column
+  box(root, darkIron, colX, 0.02, z, 0.56, 0.04, 0.56)
+  for (let bi = 0; bi < 6; bi++) {
+    const a = (bi / 6) * Math.PI * 2
+    rod(root, trimSteel, colX + Math.cos(a) * 0.22, 0.04, z + Math.sin(a) * 0.22, colX + Math.cos(a) * 0.22, 0.075, z + Math.sin(a) * 0.22, 0.018, 6)
+  }
+  box(root, darkIron, colX, 0.14, z, 0.52, 0.22, 0.03)
+  box(root, darkIron, colX, 0.14, z, 0.03, 0.22, 0.52)
+  rod(root, darkIron, colX, 0.04, z, colX, 0.36, z, 0.22, 12)
+  rod(root, archWhite, colX, 0.36, z, colX, 4.05, z, 0.19, 14)
 
-    // Bolted steel baseplate flange, 6 perimeter anchor bolts, & radial gusset fins
-    box(root, darkIron, xBase, 0.02, z, 0.54, 0.04, 0.54)
-    for (let bi = 0; bi < 6; bi++) {
-      const a = (bi / 6) * Math.PI * 2
-      rod(root, trimSteel, xBase + Math.cos(a) * 0.22, 0.04, z + Math.sin(a) * 0.22, xBase + Math.cos(a) * 0.22, 0.075, z + Math.sin(a) * 0.22, 0.018, 6)
-    }
-    for (const fAngle of [0, Math.PI / 2]) {
-      box(root, darkIron, xBase, 0.14, z, fAngle === 0 ? 0.5 : 0.03, 0.24, fAngle === 0 ? 0.03 : 0.5)
-    }
-    rod(root, darkIron, xBase, 0.04, z, xBase, 0.28, z, 0.22, 10)
-    rod(root, trimSteel, xBase, 0.28, z, xBase, 0.36, z, 0.19, 10)
+  // Spherical/cast-steel branched tree node collar at y = 4.05m
+  rod(root, darkIron, colX, 3.92, z, colX, 4.18, z, 0.23, 12)
 
-    // Primary 12-sided white tubular steel V-column + pin-clevis hinge knuckle at y=4.35m
-    rod(root, archWhite, xBase, 0.22, z, cx + s * 1.45, 4.35, z, 0.145, 12)
-    rod(root, archWhite, colX(ox, 1.55), 1.55, z, cx + s * 0.28, 5.45, z, 0.095, 10)
-    rod(root, darkIron, colX(ox, 1.46), 1.46, z, colX(ox, 1.66), 1.66, z, 0.168, 10)
-    rod(root, darkIron, cx + s * 1.45, 4.24, z - 0.16, cx + s * 1.45, 4.24, z + 0.16, 0.11, 8)
+  // 4-way branched pipe tree struts up to lower arched space-truss chords
+  const yLow = lowerArchY(colX)
+  const yOut = lowerArchY(colX + 2.6)
+  const yIn = lowerArchY(colX - 2.6)
+  rod(root, archWhite, colX, 4.05, z, colX + 2.6, yOut, z, 0.095, 10)
+  rod(root, archWhite, colX, 4.05, z, colX - 2.6, yIn, z, 0.095, 10)
+  rod(root, archWhite, colX, 4.05, z, colX, yLow, z + 3.4, 0.095, 10)
+  rod(root, archWhite, colX, 4.05, z, colX, yLow, z - 3.4, 0.095, 10)
 
-    // Rainwater downpipe with hopper box & mounting pipe clamps
-    if (bayIndex % 2 === 0) {
-      const pipeX = xBase - s * 0.16
-      rod(root, trimSteel, pipeX, 0.05, z, pipeX, 4.2, z, 0.036, 8)
-      box(root, darkIron, pipeX, 4.22, z, 0.14, 0.14, 0.14)
-      for (const cy of [1.1, 2.6]) {
-        rod(root, darkIron, pipeX, cy, z, pipeX, cy + 0.04, z, 0.052, 8)
-      }
-    }
-
-    // Column-mounted weatherproof electrical junction box (Tủ điện kỹ thuật) on main bays
-    if (isMainPlatform && bayIndex % 2 === 0 && !isStairZone && Math.abs(z - 10) > 3 && ox < 0) {
-      const bx = colX(ox, 1.02)
-      const bz = z - 0.22
-      slab(root, trimSteel, bx, 1.02, bz, 0.3, 0.44, 0.16, 0.02)
-      box(root, darkIron, bx, 1.02, bz - 0.082, 0.26, 0.39, 0.008)
-      box(root, archWhite, bx, 1.02, bz - 0.088, 0.24, 0.36, 0.01)
-      box(root, darkIron, bx + 0.09, 1.02, bz - 0.096, 0.02, 0.1, 0.015)
-      box(root, paint(0xeab308, 0.4, 0.1), bx, 1.1, bz - 0.095, 0.075, 0.075, 0.006)
-      rod(root, darkIron, bx - 0.05, 0.55, bz, bx - 0.05, 0.82, bz, 0.015, 6)
-      rod(root, darkIron, bx + 0.05, 0.55, bz, bx + 0.05, 0.82, bz, 0.015, 6)
+  // Rainwater downpipe with hopper box on alternating bays
+  if (bayIndex % 2 === 0) {
+    const inward = colX === 2.4 || colX === -14.4 ? -1 : 1
+    const pipeX = colX + inward * 0.22
+    rod(root, trimSteel, pipeX, 0.05, z, pipeX, yLow - 0.15, z, 0.036, 8)
+    box(root, darkIron, pipeX, yLow - 0.15, z, 0.14, 0.14, 0.14)
+    for (const cy of [1.2, 2.8, 4.4]) {
+      rod(root, darkIron, pipeX, cy, z, pipeX, cy + 0.04, z, 0.052, 8)
     }
   }
 
-  // Centered L1-05 station column plaque mounted cleanly with exact V-leg pipe-clamp collars
-  if (isMainPlatform && !isStairZone && Math.abs(z - 10) > 3 && bayIndex % 2 === 1) {
-    const xTopL = colX(-0.92, 2.28)
-    const xTopR = colX(0.92, 2.28)
-    const xBotL = colX(-0.92, 1.24)
-    const xBotR = colX(0.92, 1.24)
-    rod(root, darkIron, xTopL, 2.28, z, xTopR, 2.28, z, 0.038, 8)
-    rod(root, darkIron, xBotL, 1.24, z, xBotR, 1.24, z, 0.032, 8)
-    for (const pox of [-0.92, 0.92]) {
-      for (const ly of [2.28, 1.24]) {
-        rod(root, darkIron, colX(pox, ly - 0.055), ly - 0.055, z, colX(pox, ly + 0.055), ly + 0.055, z, 0.168, 10)
-      }
-    }
-
-    slab(root, darkIron, cx, 1.76, z, 0.44, 1.12, 0.12, 0.025)
-    box(root, metroBlue, cx, 2.34, z, 0.46, 0.06, 0.14)
-    for (const f of [-1, 1]) {
-      const face = box(root, plaqueMat, cx, 1.76, z + f * 0.066, 0.4, 1.04, 0.01, 0, f > 0 ? 0 : Math.PI, 0)
-      Object.assign(face.material, signFaceDepth)
-    }
-  }
-
-  const archPts = [
-    new T.Vector3(cx - spanHalf, 4.35, z),
-    new T.Vector3(cx - spanHalf * 0.62, 5.62, z),
-    new T.Vector3(cx - spanHalf * 0.2, 6.24, z),
-    new T.Vector3(cx, 6.42, z),
-    new T.Vector3(cx + spanHalf * 0.2, 6.24, z),
-    new T.Vector3(cx + spanHalf * 0.62, 5.62, z),
-    new T.Vector3(cx + spanHalf, 4.35, z)
-  ]
-  const mainRib = tube(root, archWhite, archPts, 0.115, 24, 10)
-  mainRib.castShadow = true
-
-  // Bolted circular steel arch splice flange collars & membrane clamp shoes
-  for (const s of [-1, 1]) {
-    const fx = cx + s * spanHalf * 0.4
-    const fy = 5.95
-    rod(root, darkIron, fx - s * 0.06, fy + 0.02, z, fx + s * 0.06, fy - 0.02, z, 0.148, 10)
-    rod(root, trimSteel, fx - s * 0.075, fy + 0.025, z, fx - s * 0.04, fy + 0.013, z, 0.132, 10)
-  }
-
-  const lowerPts = [
-    new T.Vector3(cx - spanHalf * 0.92, 4.08, z),
-    new T.Vector3(cx - spanHalf * 0.45, 5.15, z),
-    new T.Vector3(cx, 5.68, z),
-    new T.Vector3(cx + spanHalf * 0.45, 5.15, z),
-    new T.Vector3(cx + spanHalf * 0.92, 4.08, z)
-  ]
-  tube(root, trimSteel, lowerPts, 0.062, 18, 8)
-
-  for (let k = -4; k < 4; k++) {
-    const f0 = k / 4
-    const f1 = (k + 1) / 4
-    const x0 = cx + f0 * spanHalf * 0.85
-    const x1 = cx + f1 * spanHalf * 0.85
-    const yT0 = 6.42 - f0 * f0 * 1.85
-    const yB0 = 5.68 - f0 * f0 * 1.48
-    const yT1 = 6.42 - f1 * f1 * 1.85
-    rod(root, trimSteel, x0, yB0, z, x0, yT0, z, 0.028, 6)
-    rod(root, trimSteel, x0, yB0, z, x1, yT1, z, 0.022, 5)
-  }
-  rod(root, trimSteel, cx + spanHalf * 0.85, 5.68 - 1.48, z, cx + spanHalf * 0.85, 6.42 - 1.85, z, 0.028, 6)
-
-  if (bayIndex < 12) {
-    const z0 = z
-    const z1 = z + 8
-    const zMid = (z0 + z1) / 2
-    const profileX = [-spanHalf, -spanHalf * 0.68, -spanHalf * 0.34, 0, spanHalf * 0.34, spanHalf * 0.68, spanHalf]
-    const profileY = [4.42, 5.56, 6.18, 6.48, 6.18, 5.56, 4.42]
-
-    for (let p = 0; p < profileX.length - 1; p++) {
-      const xA = cx + profileX[p]
-      const xB = cx + profileX[p + 1]
-      const yA = profileY[p]
-      const yB = profileY[p + 1]
-      const panelGeo = new T.BufferGeometry()
-      const segs = 3
-      const verts: number[] = []
-      const uvs: number[] = []
-      const indices: number[] = []
-
-      for (let iz = 0; iz <= segs; iz++) {
-        const tz = iz / segs
-        const pz = z0 + tz * 8
-        const sag = Math.sin(tz * Math.PI) * 0.14
-        for (let ix = 0; ix <= 2; ix++) {
-          const tx = ix / 2
-          const px = T.MathUtils.lerp(xA, xB, tx)
-          const py = T.MathUtils.lerp(yA, yB, tx) + Math.sin(tx * Math.PI) * 0.08 - sag
-          verts.push(px, py, pz)
-          uvs.push(tx, tz)
-        }
-      }
-      for (let iz = 0; iz < segs; iz++) {
-        for (let ix = 0; ix < 2; ix++) {
-          const a = iz * 3 + ix
-          const b = a + 1
-          const c = a + 3
-          const d = c + 1
-          indices.push(a, c, b, b, c, d)
-        }
-      }
-      panelGeo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
-      panelGeo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
-      panelGeo.setIndex(indices)
-      panelGeo.computeVertexNormals()
-
-      const panel = new T.Mesh(panelGeo, tensileMat)
-      panel.castShadow = true
-      panel.receiveShadow = true
-      panel.userData.roofPanel = true
-      panel.userData.bayIndex = bayIndex
-      panel.userData.segIndex = p
-      panel.userData.mainPlatform = isMainPlatform
-      panel.userData.center = new T.Vector3((xA + xB) / 2, (yA + yB) / 2, zMid)
-      root.add(panel)
-    }
-
-    // Stainless wind-bracing X-cables & central turnbuckle sleeves between arches
-    for (const s of [-1, 1]) {
-      const xa = cx + s * 1.4
-      const xb = cx + s * 4.4
-      rod(root, trimSteel, xa, 5.42, z0, xb, 4.95, z1, 0.016, 6)
-      rod(root, trimSteel, xb, 4.95, z0, xa, 5.42, z1, 0.016, 6)
-      rod(root, darkIron, (xa + xb) * 0.5 - s * 0.12, 5.2, zMid - 0.35, (xa + xb) * 0.5 + s * 0.12, 5.16, zMid + 0.35, 0.032, 6)
-    }
+  // Station column plaque on odd bays facing inboard platform walkway
+  if (bayIndex % 2 === 1 && bayIndex >= 1 && bayIndex <= 15) {
+    const faceSign = colX === 2.4 || colX === -14.4 ? -1 : 1
+    const px = colX + faceSign * 0.23
+    rod(root, darkIron, colX, 1.24, z, colX, 1.29, z, 0.21, 12)
+    rod(root, darkIron, colX, 2.26, z, colX, 2.31, z, 0.21, 12)
+    slab(root, darkIron, px, 1.78, z, 0.08, 1.06, 0.42, 0.02)
+    box(root, metroBlue, px + faceSign * 0.01, 2.32, z, 0.09, 0.06, 0.44)
+    const face = box(root, plaqueMat, px + faceSign * 0.046, 1.78, z, 0.38, 0.98, 0.01, 0, faceSign > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
+    Object.assign(face.material, { polygonOffset: true, polygonOffsetUnits: -4 })
   }
 }
 
-function lightingAndServices(root: T.Group, cx: number) {
+function buildSpaceTrussArch(root: T.Group, z: number) {
+  const steps = 16
+  const upperPts: T.Vector3[] = []
+  const lowerPts: T.Vector3[] = []
+  for (let i = 0; i <= steps; i++) {
+    const x = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / steps)
+    upperPts.push(new T.Vector3(x, upperArchY(x), z))
+    if (i > 0 && i < steps) {
+      lowerPts.push(new T.Vector3(x, lowerArchY(x), z))
+    } else {
+      lowerPts.push(new T.Vector3(x, upperArchY(x) - 0.16, z))
+    }
+  }
+
+  const upperChord = tube(root, archWhite, upperPts, 0.115, 28, 10)
+  upperChord.castShadow = true
+  const lowerChord = tube(root, trimSteel, lowerPts, 0.075, 24, 8)
+  lowerChord.castShadow = true
+
+  // Diagonal & vertical tubular web struts connecting upper and lower arched chords
+  for (let i = 0; i < steps; i++) {
+    const u0 = upperPts[i]
+    const u1 = upperPts[i + 1]
+    const l0 = lowerPts[i]
+    const l1 = lowerPts[i + 1]
+    rod(root, trimSteel, l0.x, l0.y, z, u0.x, u0.y, z, 0.032, 6)
+    rod(root, trimSteel, l0.x, l0.y, z, u1.x, u1.y, z, 0.028, 6)
+    rod(root, trimSteel, u0.x, u0.y, z, l1.x, l1.y, z, 0.028, 6)
+  }
+  rod(root, trimSteel, lowerPts[steps].x, lowerPts[steps].y, z, upperPts[steps].x, upperPts[steps].y, z, 0.032, 6)
+}
+
+function buildMembraneBay(
+  root: T.Group,
+  z0: number,
+  z1: number,
+  bayIndex: number,
+  tensileMat: T.Material
+) {
+  const segCount = 8
+  const zLen = z1 - z0
+  const zMid = (z0 + z1) * 0.5
+  const segsZ = 4
+
+  for (let p = 0; p < segCount; p++) {
+    const xA = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, p / segCount)
+    const xB = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, (p + 1) / segCount)
+    const panelGeo = new T.BufferGeometry()
+    const verts: number[] = []
+    const uvs: number[] = []
+    const indices: number[] = []
+
+    for (let iz = 0; iz <= segsZ; iz++) {
+      const tz = iz / segsZ
+      const pz = z0 + tz * zLen
+      const sag = Math.sin(tz * Math.PI) * 0.15
+      for (let ix = 0; ix <= 3; ix++) {
+        const tx = ix / 3
+        const px = T.MathUtils.lerp(xA, xB, tx)
+        const py = upperArchY(px) + 0.09 + Math.sin(tx * Math.PI) * 0.06 - sag
+        verts.push(px, py, pz)
+        uvs.push(tx, tz)
+      }
+    }
+    for (let iz = 0; iz < segsZ; iz++) {
+      for (let ix = 0; ix < 3; ix++) {
+        const a = iz * 4 + ix
+        const b = a + 1
+        const c = a + 4
+        const d = c + 1
+        indices.push(a, c, b, b, c, d)
+      }
+    }
+    panelGeo.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
+    panelGeo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+    panelGeo.setIndex(indices)
+    panelGeo.computeVertexNormals()
+
+    const panel = new T.Mesh(panelGeo, tensileMat)
+    panel.castShadow = true
+    panel.receiveShadow = true
+    const center = new T.Vector3((xA + xB) * 0.5, upperArchY((xA + xB) * 0.5) + 0.04, zMid)
+    panel.userData.roofPanel = { bayIndex, segIndex: p, center }
+    panel.userData.bayIndex = bayIndex
+    panel.userData.segIndex = p
+    panel.userData.center = center
+    root.add(panel)
+  }
+
+  // Stainless wind-bracing X-cables across inner truss bays
+  for (const cx of [-16.8, -8.4, 0.0]) {
+    const xa = cx - 2.6
+    const xb = cx + 2.6
+    const ya = lowerArchY(xa)
+    const yb = lowerArchY(xb)
+    rod(root, trimSteel, xa, ya, z0, xb, yb, z1, 0.016, 6)
+    rod(root, trimSteel, xb, yb, z0, xa, ya, z1, 0.016, 6)
+  }
+}
+
+function buildPurlinsAndServices(root: T.Group) {
   const firePipe = paint(0xb91c1c, 0.52, 0.34)
-  const dimTube = paint(0xd4dae0, 0.5, 0.1)
 
-  for (const ox of [-5.8, -3.9, -2.0, 0, 2.0, 3.9, 5.8]) {
-    const f = ox / 5.8
-    const py = 6.38 - f * f * 1.98
-    rod(root, trimSteel, cx + ox, py, -48, cx + ox, py, 48, ox === 0 ? 0.095 : 0.052, 8)
+  // Longitudinal tubular purlins across full 137.5m canopy & 46m width
+  const purlinCount = 14
+  for (let i = 0; i <= purlinCount; i++) {
+    const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / purlinCount)
+    const py = upperArchY(px) + 0.06
+    const isEdge = i === 0 || i === purlinCount
+    const isSpine = Math.abs(px - CANOPY_MID_X) < 1.8
+    rod(root, isEdge ? archWhite : trimSteel, px, py, CANOPY_MIN_Z, px, py, CANOPY_MAX_Z, isEdge ? 0.095 : isSpine ? 0.085 : 0.052, 8)
   }
-  for (const s of [-1, 1]) {
-    box(root, trimSteel, cx + s * 6.08, 4.3, 0, 0.16, 0.12, 97)
+
+  // Lower longitudinal chord tie-beams along the 4 column lines
+  for (const cx of [-19.2, -14.4, -2.4, 2.4]) {
+    const ly = lowerArchY(cx)
+    rod(root, trimSteel, cx, ly, CANOPY_MIN_Z + 1.0, cx, ly, CANOPY_MAX_Z - 1.0, 0.072, 8)
   }
 
-  for (const s of [-1, 1]) {
-    // Perforated galvanized overhead cable trays, cross-rungs & 4 color-coded conduits
-    const tx = cx + s * 1.66
-    const ty = 4.14
-    for (const rOff of [-0.18, 0.18]) {
-      box(root, darkIron, tx + rOff, ty, 0, 0.02, 0.09, 96)
+  // End eave edge beams at z = -68.75 and +68.75
+  for (const ez of [CANOPY_MIN_Z, CANOPY_MAX_Z]) {
+    const pts: T.Vector3[] = []
+    for (let i = 0; i <= 12; i++) {
+      const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / 12)
+      pts.push(new T.Vector3(px, upperArchY(px) + 0.05, ez))
     }
-    rod(root, darkIron, tx - 0.1, ty, -48, tx - 0.1, ty, 48, 0.022, 6)
-    rod(root, trimSteel, tx - 0.03, ty, -48, tx - 0.03, ty, 48, 0.018, 6)
-    rod(root, cableMat, tx + 0.04, ty, -48, tx + 0.04, ty, 48, 0.016, 6)
-    rod(root, firePipe, tx + 0.11, ty, -48, tx + 0.11, ty, 48, 0.024, 6)
-    for (let z = -47.2; z <= 47.2; z += 0.8) {
-      box(root, trimSteel, tx, ty - 0.032, z, 0.38, 0.016, 0.032)
-    }
-    for (let z = -46; z <= 46; z += 4) {
-      box(root, trimSteel, tx, ty - 0.045, z, 0.44, 0.02, 0.04)
-      rod(root, darkIron, tx - 0.18, ty - 0.04, z, tx - 0.18, 5.5, z, 0.012, 5)
-      rod(root, darkIron, tx + 0.18, ty - 0.04, z, tx + 0.18, 5.5, z, 0.012, 5)
-    }
+    tube(root, archWhite, pts, 0.085, 22, 8)
+  }
 
-    const lx = cx + s * 2.55
-    rod(root, cableMat, lx, 3.88, -46, lx, 3.88, 46, 0.022, 6)
-    for (let idx = 0, z = -44; z <= 44; z += 8, idx++) {
-      // Twin-tube reflector LED battens with angled side wings, end-caps & armored flex conduits
-      rod(root, darkIron, lx, 3.88, z - 2.6, lx, 5.35, z - 2.6, 0.014, 6)
-      rod(root, darkIron, lx, 3.88, z + 2.6, lx, 5.35, z + 2.6, 0.014, 6)
-      box(root, darkIron, lx, 3.88, z, 0.18, 0.065, 5.6)
-      box(root, archWhite, lx, 3.845, z, 0.22, 0.024, 5.56)
-      for (const ws of [-1, 1]) {
-        box(root, archWhite, lx + ws * 0.11, 3.82, z, 0.014, 0.058, 5.56, 0, 0, ws * 0.34)
-        const tubeMat = ws < 0 && (idx === 2 || idx === 9) ? dimTube : warmLamp
-        rod(root, tubeMat, lx + ws * 0.042, 3.81, z - 2.7, lx + ws * 0.042, 3.81, z + 2.7, 0.018, 8)
+  // Perforated overhead cable trays & linear LED uplights washing white PTFE canopy along Platform A & B
+  for (const platCX of [0.0, -16.8]) {
+    for (const s of [-1, 1]) {
+      const tx = platCX + s * 1.95
+      const ty = 5.45
+      for (const rOff of [-0.18, 0.18]) {
+        box(root, darkIron, tx + rOff, ty, 0, 0.02, 0.09, 130)
       }
-      box(root, trimSteel, lx, 3.83, z - 2.76, 0.21, 0.08, 0.05)
-      box(root, trimSteel, lx, 3.83, z + 2.76, 0.21, 0.08, 0.05)
+      rod(root, darkIron, tx - 0.1, ty, -65, tx - 0.1, ty, 65, 0.022, 6)
+      rod(root, trimSteel, tx - 0.03, ty, -65, tx - 0.03, ty, 65, 0.018, 6)
+      rod(root, cableMat, tx + 0.04, ty, -65, tx + 0.04, ty, 65, 0.016, 6)
+      rod(root, firePipe, tx + 0.11, ty, -65, tx + 0.11, ty, 65, 0.024, 6)
 
-      if (idx % 2 === 0) {
-        const dropCurve = new T.CatmullRomCurve3([
-          new T.Vector3(tx, ty - 0.02, z - 1.2),
-          new T.Vector3(tx + s * 0.35, ty - 0.08, z - 0.9),
-          new T.Vector3(lx - s * 0.2, 3.84, z - 0.6),
-          new T.Vector3(lx, 3.9, z - 0.4)
-        ])
-        tube(root, cableMat, dropCurve.getPoints(8), 0.012, 10, 5)
+      // Linear LED uplight bars at truss heights pointing onto PTFE membrane
+      const lx = platCX + s * 2.5
+      const ly = lowerArchY(lx) - 0.25
+      for (let z = -60; z <= 60; z += 8) {
+        box(root, darkIron, lx, ly, z, 0.2, 0.07, 5.4)
+        box(root, uplightGlow, lx, ly + 0.045, z, 0.14, 0.02, 5.2)
+        box(root, warmLamp, lx, ly - 0.045, z, 0.12, 0.02, 5.2)
       }
     }
-    // CCTV domes with J-bracket & PA loudspeaker horn pairs
-    for (let z = -36; z <= 36; z += 24) {
-      rod(root, darkIron, lx, 3.68, z, lx, 3.86, z, 0.03, 6)
-      rod(root, archWhite, lx, 3.64, z, lx, 3.7, z, 0.068, 10)
-      rod(root, paint(0x111827, 0.16, 0.4), lx, 3.58, z, lx, 3.64, z, 0.065, 10)
-      for (const sd of [-1, 1]) {
-        rod(root, trimSteel, lx, 3.92, z + sd * 0.25, lx - s * 0.24, 3.86, z + sd * 0.38, 0.055, 8)
+  }
+
+  // 24 Platform Cluster Lamp Posts (6 pairs on Platform A + 6 pairs on Platform B)
+  const lampZs = [-60, -44, -36, 36, 44, 60]
+  for (const [platCX, isPlatA] of [
+    [0.0, true],
+    [-16.8, false]
+  ] as [number, boolean][]) {
+    for (const lz of lampZs) {
+      for (const s of [-1, 1]) {
+        const px = platCX + s * 2.4
+        if (isPlatA) block(px, lz, 0.34, 0.34)
+        else blockAt(px, lz, 0.34, 0.34, -0.5, 2.6)
+
+        rod(root, darkIron, px, 0, lz, px, 0.22, lz, 0.12, 10)
+        rod(root, trimSteel, px, 0.22, lz, px, 3.65, lz, 0.065, 10)
+        box(root, darkIron, px, 3.68, lz, 0.22, 0.1, 0.22)
+        // 3-head directional LED lamp cluster
+        for (const [ox, oz] of [
+          [s * 0.26, 0],
+          [0, 0.26],
+          [0, -0.26]
+        ]) {
+          rod(root, trimSteel, px, 3.68, lz, px + ox, 3.82, lz + oz, 0.022, 6)
+          box(root, darkIron, px + ox, 3.85, lz + oz, 0.2, 0.07, 0.2)
+          box(root, warmLamp, px + ox, 3.81, lz + oz, 0.16, 0.02, 0.16)
+        }
       }
     }
   }
@@ -326,24 +325,30 @@ function lightingAndServices(root: T.Group, cx: number) {
 export function buildCanopy(root: T.Group) {
   const tensileMat = makeTensileMat()
   const plaqueMat = makeColumnPlaqueMat()
-  const bays = 13
 
-  for (let i = 0; i < bays; i++) {
-    const z = -48 + i * 8
-    buildCurvedArchBay(root, 0, 6.1, z, true, tensileMat, plaqueMat, i)
-    buildCurvedArchBay(root, -16.8, 5.6, z, false, tensileMat, plaqueMat, i)
+  const colXs: [number, boolean][] = [
+    [-19.2, false],
+    [-14.4, false],
+    [-2.4, true],
+    [2.4, true]
+  ]
 
-    const bridgePts = [
-      new T.Vector3(-11.2, 4.35, z),
-      new T.Vector3(-9.8, 6.3, z),
-      new T.Vector3(-8.4, 6.85, z),
-      new T.Vector3(-7.0, 6.3, z),
-      new T.Vector3(-6.1, 4.35, z)
-    ]
-    const bridge = tube(root, archWhite, bridgePts, 0.09, 16, 8)
-    bridge.castShadow = true
+  // 17 structural space-truss arch bays at z = -64, -56, ..., +64
+  for (let i = 0; i < 17; i++) {
+    const z = -64 + i * 8
+    for (const [cx, isPlatA] of colXs) {
+      buildColumnWithTreeStruts(root, cx, z, i, isPlatA, plaqueMat)
+    }
+    buildSpaceTrussArch(root, z)
   }
 
-  lightingAndServices(root, 0)
-  lightingAndServices(root, -16.8)
+  // Continuous PTFE tensile membrane covering all 137.5m x 46.0m (17 bay zones)
+  buildMembraneBay(root, CANOPY_MIN_Z, -64, 0, tensileMat)
+  for (let b = 0; b < 16; b++) {
+    const z0 = -64 + b * 8
+    buildMembraneBay(root, z0, z0 + 8, b, tensileMat)
+  }
+  buildMembraneBay(root, 64, CANOPY_MAX_Z, 16, tensileMat)
+
+  buildPurlinsAndServices(root)
 }

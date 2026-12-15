@@ -12,6 +12,11 @@ export const rippleUniforms = rippleSeeds.map(v => uniform(v))
 
 let nextRipple = 0
 
+const BANK_MIN_X = -24.0
+const BANK_SPAN_X = 32.0 // x in [-24, +8] covering Platform B (-16.8) and Platform A (0)
+const BANK_MIN_Z = -70.0
+const BANK_SPAN_Z = 140.0 // z in [-70, +70] covering 136m platforms
+
 function fract(x: number) {
   return x - Math.floor(x)
 }
@@ -43,24 +48,36 @@ function fbm2(x: number, z: number) {
 }
 
 function rawPuddleSDF(x: number, z: number) {
-  if (Math.abs(x) < 1.95 && z > -20.5 && z < -7.0) return -0.85
-  if (Math.abs(x) < 1.75 && z > 7.4 && z < 13.0) return -0.85
-  if (Math.abs(x) > 3.92 || Math.abs(z) > 51.0) return -0.85
+  if (Math.abs(z) > 67.1) return -0.85
+
+  const onPlatA = Math.abs(x) <= 4.12
+  const onPlatB = Math.abs(x + 16.8) <= 4.12
+  if (!onPlatA && !onPlatB) return -0.85
+
+  const lx = onPlatA ? x : x + 16.8
+
+  // Exclude 2F <-> 1F stairwells, escalators & elevator shafts on both platforms
+  if (Math.abs(lx) < 1.95 && z > -20.6 && z < -8.4) return -0.85
+  if (onPlatA && Math.abs(lx) < 1.95 && z > 8.4 && z < 20.6) return -0.85
+  if (onPlatB && Math.abs(lx) < 1.05 && z > 8.4 && z < 20.6) return -0.85
+  if (Math.abs(lx) < 1.5 && Math.abs(z) < 1.5) return -0.85
 
   const n = fbm2(x * 0.42 + 2.3, z * 0.18 - 1.4)
   const detail = noise2(x * 1.15 - 6.1, z * 0.65 + 3.4) * 0.18
 
-  // Concentrated organic pools under torn roof bays (~28% deck coverage)
-  const poolA = Math.exp(-Math.pow((z + 32) / 9.0, 2) - Math.pow((x - 0.6) / 2.4, 2)) * 0.42
-  const poolB = Math.exp(-Math.pow((z - 1.0) / 7.5, 2) - Math.pow((x + 0.9) / 2.2, 2)) * 0.40
-  const poolC = Math.exp(-Math.pow((z - 25.5) / 10.5, 2) - Math.pow((x + 0.4) / 2.3, 2)) * 0.44
-  const poolD = Math.exp(-Math.pow((z - 39.0) / 7.0, 2) - Math.pow((x - 0.8) / 1.9, 2)) * 0.34
-  const edgeDrain = 0.11 * Math.exp(-Math.pow(Math.abs(x) - 2.35, 2) / 0.85)
+  // Concentrated organic pools under torn 2126 canopy bays across 136m platforms
+  const shift = onPlatA ? 0 : 0.7
+  const poolS = Math.exp(-Math.pow((z + 52) / 7.5, 2) - Math.pow((lx - 0.7 + shift) / 2.2, 2)) * 0.36
+  const poolA = Math.exp(-Math.pow((z + 32) / 9.5, 2) - Math.pow((lx - 0.6) / 2.4, 2)) * 0.43
+  const poolB = Math.exp(-Math.pow((z - 1.5) / 7.5, 2) - Math.pow((lx + 0.9 - shift * 0.5) / 2.2, 2)) * 0.41
+  const poolC = Math.exp(-Math.pow((z - 36.5) / 10.0, 2) - Math.pow((lx + 0.4) / 2.3, 2)) * 0.44
+  const poolD = Math.exp(-Math.pow((z - 55.0) / 7.0, 2) - Math.pow((lx - 0.8) / 2.0, 2)) * 0.35
+  const edgeDrain = 0.11 * Math.exp(-Math.pow(Math.abs(lx) - 2.45, 2) / 0.85)
 
-  return Math.max(-1, Math.min(1, n * 0.55 + detail + poolA + poolB + poolC + poolD + edgeDrain - 0.72))
+  return Math.max(-1, Math.min(1, n * 0.55 + detail + poolS + poolA + poolB + poolC + poolD + edgeDrain - 0.72))
 }
 
-const BANK_SIZE = 256
+const BANK_SIZE = 512
 const bankBytes = new Uint8Array(BANK_SIZE * BANK_SIZE * 4)
 let bankBuilt = false
 let bankTex: T.DataTexture | null = null
@@ -69,12 +86,11 @@ function ensureBank() {
   if (bankBuilt) return
   bankBuilt = true
   for (let iy = 0; iy < BANK_SIZE; iy++) {
-    const z = (iy / (BANK_SIZE - 1) - 0.5) * 112
+    const z = BANK_MIN_Z + (iy / (BANK_SIZE - 1)) * BANK_SPAN_Z
     for (let ix = 0; ix < BANK_SIZE; ix++) {
-      const x = (ix / (BANK_SIZE - 1) - 0.5) * 16
+      const x = BANK_MIN_X + (ix / (BANK_SIZE - 1)) * BANK_SPAN_X
       const sdf = rawPuddleSDF(x, z)
       const val = Math.max(0, Math.min(255, Math.round((sdf * 0.5 + 0.5) * 255)))
-      // Also store distance to dry/wet transition magnitude in .g
       const dryProximity = Math.max(0, Math.min(255, Math.round((1 - Math.min(1, Math.abs(sdf) * 2.5)) * 255)))
       const micro = Math.round(noise2(x * 0.9, z * 0.9) * 255)
       const p = (iy * BANK_SIZE + ix) * 4
@@ -102,8 +118,8 @@ export function createBankTexture() {
 
 export function waterMargin(x: number, z: number) {
   ensureBank()
-  const fx = Math.max(0, Math.min(1, x / 16 + 0.5)) * (BANK_SIZE - 1)
-  const fz = Math.max(0, Math.min(1, z / 112 + 0.5)) * (BANK_SIZE - 1)
+  const fx = Math.max(0, Math.min(1, (x - BANK_MIN_X) / BANK_SPAN_X)) * (BANK_SIZE - 1)
+  const fz = Math.max(0, Math.min(1, (z - BANK_MIN_Z) / BANK_SPAN_Z)) * (BANK_SIZE - 1)
   const x0 = Math.floor(fx)
   const z0 = Math.floor(fz)
   const x1 = Math.min(BANK_SIZE - 1, x0 + 1)
@@ -117,7 +133,11 @@ export function waterMargin(x: number, z: number) {
 }
 
 export function waterMarginTSL(bank: T.Texture, xz: any) {
-  const buv = clamp(vec2(xz.x.div(16).add(0.5), xz.y.div(112).add(0.5)), vec2(0.002), vec2(0.998))
+  const buv = clamp(
+    vec2(xz.x.sub(BANK_MIN_X).div(BANK_SPAN_X), xz.y.sub(BANK_MIN_Z).div(BANK_SPAN_Z)),
+    vec2(0.001),
+    vec2(0.999)
+  )
   return texture(bank, buv).level(float(0)).r.mul(2).sub(1)
 }
 

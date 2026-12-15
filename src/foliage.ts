@@ -3,7 +3,7 @@ import { random, rod } from './parts'
 import { yieldPage } from './startup'
 import { trackLevel, waterMargin } from './waterline'
 
-const { sin, cos, abs, PI } = Math
+const { sin, cos, PI } = Math
 const tau = PI * 2
 
 let sharedFoliageMat: T.MeshStandardMaterial | null = null
@@ -348,35 +348,46 @@ export async function buildStationOvergrowth(root: T.Group) {
     }
   }
 
-  // 1. Aerial hanging liana curtains along canopy eaves & torn roof bays (leaving walkway center open)
-  for (const side of [-1, 1]) {
-    for (let j = 0; j < 26; j++) {
-      const z = range(-46, 46)
-      const count = Math.floor(range(2, 5))
+  // 1. Aerial hanging liana curtains along 137.5m canopy eaves & torn skylight bays
+  for (const eaveX of [-31.0, 14.2]) {
+    for (let j = 0; j < 34; j++) {
+      const z = range(-66, 66)
+      const count = Math.floor(range(2, 4))
       for (let c = 0; c < count; c++) {
-        vineStrand(side * range(3.85, 4.18), 4.45, z + range(-0.5, 0.5), range(0.7, 2.35), range(0.09, 0.16))
+        vineStrand(eaveX + range(-0.35, 0.35), 6.85, z + range(-0.5, 0.5), range(1.1, 3.2), range(0.1, 0.17))
       }
     }
-    // Torn skylight shafts pouring roots around outer beam bays
-    for (const bayZ of [-36, -28, -4, 4, 28, 36]) {
-      for (let c = 0; c < 4; c++) {
-        vineStrand(side * range(1.85, 3.2), 5.35, bayZ + range(-2.5, 2.5), range(1.1, 2.55), range(0.1, 0.17))
+  }
+  for (const platCX of [0.0, -16.8]) {
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 26; j++) {
+        const z = range(-64, 64)
+        vineStrand(platCX + side * range(3.6, 4.1), 7.1, z, range(1.2, 3.1), range(0.09, 0.16))
+      }
+      // Torn skylight shafts pouring roots around torn roof bays (matching probes.ts & future.ts)
+      for (const bayZ of [-36, -28, -4, 4, 36, 44]) {
+        for (let c = 0; c < 4; c++) {
+          vineStrand(platCX + side * range(1.4, 3.1), 7.6, bayZ + range(-2.5, 2.5), range(1.6, 3.4), range(0.11, 0.18))
+        }
+      }
+      // Platform edge cracks & PSD coping moss + wild grass skirts (136m)
+      for (let i = 0; i < 820; i++) {
+        const z = range(-66.5, 66.5)
+        const x = platCX + side * range(3.58, 4.1)
+        const m = waterMargin(x, z)
+        if (m > 0.12) continue
+        const h = Math.max(0.08, 0.24 + 0.16 * sin(z * 1.4) + 0.12 * sin(z * 3.5)) * (m > -0.1 ? 0.55 : 0.85)
+        grassTuft(x, 0, z, h * range(0.55, 1.35))
+        if (i % 6 === 0) rosette(x, 0, z, h * range(0.65, 1.35), i % 12 === 0)
       }
     }
-    // Platform edge cracks & PSD coping moss + wild grass skirts
-    for (let i = 0; i < 950; i++) {
-      const z = range(-50, 50)
-      const x = side * range(3.52, 3.98)
-      const m = waterMargin(x, z)
-      if (m > 0.12) continue
-      const h = Math.max(0.08, 0.24 + 0.16 * sin(z * 1.4) + 0.12 * sin(z * 3.5)) * (m > -0.1 ? 0.55 : 0.85)
-      grassTuft(x, 0, z, h * range(0.55, 1.35))
-      if (i % 6 === 0) rosette(x, 0, z, h * range(0.65, 1.35), i % 12 === 0)
-    }
-    // Outer track viaduct parapet sedges
-    for (let i = 0; i < 650; i++) {
-      const z = range(-72, 72)
-      const x = side > 0 ? range(8.2, 8.95) : range(-25.8, -24.9)
+  }
+
+  // Outer track viaduct parapet sedges (x = +9.6, -26.4)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 720; i++) {
+      const z = range(-78, 78)
+      const x = side > 0 ? range(9.1, 9.75) : range(-26.55, -25.85)
       const h = range(0.14, 0.72) + Math.max(0, sin(z * 0.85)) * 0.38
       grassTuft(x, trackLevel - 0.1, z, h)
       if (i % 7 === 0) rosette(x, trackLevel - 0.08, z, Math.min(0.8, h * 0.9), true)
@@ -385,70 +396,81 @@ export async function buildStationOvergrowth(root: T.Group) {
 
   await yieldPage()
 
-  // 2. Puddle-rim fringes & tile expansion joint weeds along Main Platform A
-  for (let i = 0; i < 2400; i++) {
-    const x = range(-3.88, 3.88)
-    const z = range(-50.5, 50.5)
-    const m = waterMargin(x, z)
-    if (m > 0.015 || m < -0.34) continue
-    if (Math.abs(x) < 1.9 && z > -20.5 && z < -7.2) continue
-    if (Math.abs(x) < 1.75 && z > 7.4 && z < 13.0) continue
-    const h = range(0.075, 0.2) * (0.85 + 0.3 * sin(z * 4.2))
-    grassTuft(x, 0, z, h)
-    if (i % 7 === 0) rosette(x, 0, z, h * 1.15, i % 14 === 0)
+  // 2. Puddle-rim fringes & tile expansion joint weeds across 136m Platforms A & B
+  for (const [platCX, isPlatA] of [
+    [0.0, true],
+    [-16.8, false]
+  ] as [number, boolean][]) {
+    const count = isPlatA ? 2400 : 1600
+    for (let i = 0; i < count; i++) {
+      const lx = range(-4.05, 4.05)
+      const x = platCX + lx
+      const z = range(-66.5, 66.5)
+      const m = waterMargin(x, z)
+      if (m > 0.015 || m < -0.34) continue
+      if (Math.abs(lx) < 1.95 && z > -20.6 && z < -8.4) continue
+      if (isPlatA && Math.abs(lx) < 1.95 && z > 8.4 && z < 20.6) continue
+      if (!isPlatA && Math.abs(lx) < 1.05 && z > 8.4 && z < 20.6) continue
+      if (Math.abs(lx) < 1.5 && Math.abs(z) < 1.5) continue
+      const h = range(0.075, 0.2) * (0.85 + 0.3 * sin(z * 4.2))
+      grassTuft(x, 0, z, h)
+      if (i % 7 === 0) rosette(x, 0, z, h * 1.15, i % 14 === 0)
+    }
   }
 
-  // 3. Banyan climbing vines spiraling directly along inclined steel V-columns (canopy.ts legs!)
-  for (let z = -40; z <= 40; z += 16) {
-    const colOffsets = z >= -20 && z <= -8 ? [-1.72, 1.72] : [-0.92, 0.92]
-    for (const ox of colOffsets) {
-      const s = Math.sign(ox)
-      const topX = s * 1.45
-      for (let j = 0; j < 4; j++) {
+  // 3. Banyan climbing vines spiraling up cylindrical columns (x in [-19.2, -14.4, -2.4, +2.4], z = -64..+64 step 8)
+  const colXs = [-19.2, -14.4, -2.4, 2.4]
+  for (let z = -64; z <= 64; z += 8) {
+    for (let ci = 0; ci < colXs.length; ci++) {
+      // Spiral dense vines on alternating bays so platform stays organic yet clean
+      if ((Math.abs(z / 8) + ci) % 2 !== 0) continue
+      const cx = colXs[ci]
+      for (let j = 0; j < 3; j++) {
         const phase = rng() * tau
-        let prev = new T.Vector3(ox, 0, z)
+        let prev = new T.Vector3(cx, 0, z)
         for (let k = 1; k <= 34; k++) {
           const t = k / 34
-          const legX = T.MathUtils.lerp(ox, topX, Math.max(0, (t - 0.08) / 0.92))
-          const legY = t * 4.32
-          const theta = phase + t * 5.6 + 0.28 * sin(11 * t + j)
-          const r = 0.165 + 0.032 * sin(t * 15 + j) ** 2
-          const next = new T.Vector3(legX + r * cos(theta), legY, z + r * sin(theta))
-          rod(root, woody, prev.x, prev.y, prev.z, next.x, next.y, next.z, 0.011 * (1.6 - t * 0.8), 5)
-          if (rng() < 0.84) {
+          const legY = t * 4.12
+          const theta = phase + t * 5.8 + 0.28 * sin(11 * t + j)
+          const r = 0.205 + 0.026 * sin(t * 15 + j) ** 2
+          const next = new T.Vector3(cx + r * cos(theta), legY, z + r * sin(theta))
+          rod(root, woody, prev.x, prev.y, prev.z, next.x, next.y, next.z, 0.011 * (1.5 - t * 0.75), 5)
+          if (rng() < 0.82) {
             leaf(next, range(0.068, 0.165), theta + range(-1.1, 1.1), j * 0.22 + rng() * 0.3)
           }
           prev = next
         }
-        // Surface root tendrils creeping out across granite slab tiles
-        let rp = new T.Vector3(ox + 0.2 * cos(phase), 0.045, z + 0.2 * sin(phase))
-        const rootLen = range(0.45, 1.45)
+        // Surface root tendrils creeping out across granite platform tiles
+        let rp = new T.Vector3(cx + 0.24 * cos(phase), 0.045, z + 0.24 * sin(phase))
+        const rootLen = range(0.45, 1.35)
         for (let k = 1; k <= 10; k++) {
           const t = k / 10
           const a = phase + 0.14 * sin(k * 0.9)
-          const nx = ox + (0.2 + rootLen * t) * cos(a)
-          const nz = z + (0.2 + rootLen * t) * sin(a)
+          const nx = cx + (0.24 + rootLen * t) * cos(a)
+          const nz = z + (0.24 + rootLen * t) * sin(a)
           const ny = 0.01 + 0.04 * (1 - t) ** 3
-          rod(root, woody, rp.x, rp.y, rp.z, nx, ny, nz, 0.026 * (1 - t) + 0.005, 5)
+          rod(root, woody, rp.x, rp.y, rp.z, nx, ny, nz, 0.024 * (1 - t) + 0.005, 5)
           if (rng() < 0.5) grassTuft(nx, 0, nz, range(0.09, 0.24))
           rp = new T.Vector3(nx, ny, nz)
         }
       }
-      rosette(ox + range(-0.28, 0.28), 0, z + range(-0.35, 0.35), range(0.28, 0.62), rng() < 0.5)
+      rosette(cx + range(-0.28, 0.28), 0, z + range(-0.35, 0.35), range(0.26, 0.58), rng() < 0.5)
     }
   }
 
-  // 4. Seed clusters on Opposite Platform B (-16.8m)
-  for (let i = 0; i < 65; i++) {
-    const x = range(-19.8, -13.6)
-    const z = range(-48, 48)
-    const h = range(0.26, 0.95)
-    for (let j = 0; j < 10; j++) {
-      const u = j / 10
-      const a = rng() * tau
-      grassTuft(x + cos(a) * u * 0.45, 0, z + sin(a) * u * 1.35, (1 - u * 0.65) * h * range(0.45, 1.05))
-    }
-    rosette(x, 0, z, h * 0.78, i % 2 === 0)
+  // 4. 1F Concourse portal & pier overgrowth (y = -5.4m)
+  for (const [px, pz] of [
+    [7.4, -15.8],
+    [7.4, -12.6],
+    [-24.1, -15.8],
+    [-24.1, -12.6],
+    [4.8, -16],
+    [-5.8, -16],
+    [-11.8, 16],
+    [-21.8, 16]
+  ]) {
+    vineStrand(px + range(-0.2, 0.2), -2.35, pz + range(-0.2, 0.2), range(1.1, 2.2), range(0.09, 0.14))
+    rosette(px + range(-0.3, 0.3), -5.38, pz + range(-0.3, 0.3), range(0.24, 0.45), true)
   }
 
   await yieldPage()
@@ -536,9 +558,16 @@ export function buildCanalLotusAndHyacinths(root: T.Group) {
     }
   }
 
+  function inTrackChannel(u: number, r: number) {
+    const eastOuter = u > 4.42 + r && u < 9.5 - r
+    const centerTwo = u > -12.3 + r && u < -4.42 - r
+    const westOuter = u > -26.3 + r && u < -21.25 - r
+    return eastOuter || centerTwo || westOuter
+  }
+
   function colony(x: number, z: number, count: number, wide: boolean) {
-    // Avoid colliding with derelict train on Track 2 (x in [-8.2, -4.6], z in [-11.5, 14.5])
-    if (x < -4.4 && x > -8.4 && z > -12 && z < 15.5) return
+    // Avoid colliding with derelict train on Track 2 (x in [-7.8, -4.3], z in [-12, +15.5])
+    if (x < -4.3 && x > -7.8 && z > -12 && z < 15.5) return
     const centre = pad(x, z, 0.115)
     if (centre > 0.068) bloom(x, trackLevel + 0.02, z, centre * range(0.7, 1.04), rng() < 0.55, 14)
     const phase = rng() * tau
@@ -548,8 +577,8 @@ export function buildCanalLotusAndHyacinths(root: T.Group) {
       const u = x + 0.16 * cos(a) * t * (wide ? 1 : 0.65)
       const v = z + 0.22 * sin(a) * t
       const r = range(0.055, 0.155) * (1 - (k / count) * 0.55)
-      if (abs(u) < 4.32 + r || abs(u) > 8.6) continue
-      if (u < -4.35 && u > -8.45 && v > -12 && v < 15.5) continue
+      if (!inTrackChannel(u, r)) continue
+      if (u < -4.25 && u > -7.9 && v > -12 && v < 15.5) continue
       const size = pad(u, v, r)
       if (size > 0.054 && k > 3 && rng() > 0.88) {
         bloom(u, trackLevel + 0.018, v, size * 0.66, rng() < 0.65, 11)
@@ -557,11 +586,12 @@ export function buildCanalLotusAndHyacinths(root: T.Group) {
     }
   }
 
-  for (let z = -48; z <= 48; z += range(2.4, 4.8)) {
-    colony(range(6.8, 8.1), z, 18, true)
-    colony(range(4.55, 5.25), z + 1.2, 12, false)
-    colony(-range(4.65, 5.4), z + 0.8, 12, false)
-    colony(-range(9.6, 12.1), z + 1.5, 16, true)
+  for (let z = -66; z <= 66; z += range(2.4, 4.4)) {
+    colony(range(6.8, 8.8), z, 18, true)
+    colony(range(4.8, 5.6), z + 1.1, 12, false)
+    colony(-range(4.8, 5.6), z + 0.8, 12, false)
+    colony(-range(7.8, 11.4), z + 1.4, 16, true)
+    colony(-range(22.0, 25.4), z + 0.9, 16, true)
   }
 
   const g = new T.BufferGeometry()

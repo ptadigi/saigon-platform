@@ -16,7 +16,7 @@ import {
   vec3,
   vec4
 } from 'three/tsl'
-import { sunDir, summerSun } from './daylight'
+import { cloudDarkU, cloudLitU, summerSun, sunDirU, sunDiscColU } from './daylight'
 import { random } from './parts'
 
 function buildCloudAtlas() {
@@ -123,8 +123,7 @@ function makeCloudCellGeo(cell: number, w: number, h: number) {
 
 export function createDistantClouds(scene: T.Scene, future: boolean) {
   const tex = buildCloudAtlas()
-  const sunVec = future ? summerSun : sunDir
-  const sunU = uniform(sunVec)
+  const sunU: any = future ? uniform(summerSun) : normalize(sunDirU)
 
   const mat = new NodeMaterial()
   mat.transparent = true
@@ -162,10 +161,10 @@ export function createDistantClouds(scene: T.Scene, future: boolean) {
       return vec4(rgb, alpha)
     }
 
-    const baseTwilight = vec3(0.24, 0.22, 0.35)
-    const warmRose = vec3(0.76, 0.46, 0.41)
-    const goldenRim = vec3(1.16, 0.72, 0.36)
-    const sunCore = vec3(1.42, 0.9, 0.48)
+    const baseTwilight = cloudDarkU
+    const warmRose = mix(cloudDarkU, cloudLitU, 0.58)
+    const goldenRim = cloudLitU
+    const sunCore = cloudLitU.add(sunDiscColU.mul(0.28))
     const lit = mix(baseTwilight, warmRose, topLit.mul(0.82).add(0.15))
     const scatter = mix(goldenRim, sunCore, clampAlpha(forward))
     const rgb = lit.add(scatter.mul(rim.mul(0.55).add(forward.mul(0.45))).mul(0.72))
@@ -181,10 +180,10 @@ export function createDistantClouds(scene: T.Scene, future: boolean) {
   group.userData.distantClouds = true
   const rnd = random(future ? 9126 : 9026)
 
-  // Two distant cumulus rings cleanly outside the city skyline perimeter (r = 415..575m)
+  // Two distant cumulus rings cleanly outside Landmark 81 & Bitexco (r ~ 640m and 820m)
   const rings = [
-    { count: 16, rMin: 415, rMax: 475, yMin: 44, yMax: 118, wMin: 155, wMax: 225, hMin: 56, hMax: 84 },
-    { count: 14, rMin: 505, rMax: 580, yMin: 82, yMax: 185, wMin: 205, wMax: 300, hMin: 74, hMax: 112 }
+    { count: 16, rMin: 610, rMax: 670, yMin: 64, yMax: 168, wMin: 220, wMax: 320, hMin: 80, hMax: 120 },
+    { count: 14, rMin: 785, rMax: 855, yMin: 118, yMax: 265, wMin: 290, wMax: 425, hMin: 105, hMax: 160 }
   ]
 
   for (let ri = 0; ri < rings.length; ri++) {

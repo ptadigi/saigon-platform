@@ -54,7 +54,23 @@ import {
   vec3,
   vec4
 } from 'three/tsl'
-import { cells, nose, origin, pitch, sunDir, summerSun, trainLength } from './daylight'
+import {
+  ambientGroundU,
+  ambientSkyU,
+  cells,
+  exteriorLampGainU,
+  lampBounceU,
+  nightPoolGainU,
+  nose,
+  origin,
+  pitch,
+  probeDayTintU,
+  stationLampGainU,
+  summerSun,
+  sunDir,
+  sunDirU,
+  trainLength
+} from './daylight'
 import { scuffMap, surfaceMap, type AgeMaps } from './textures'
 import { collapse, transit } from './transit'
 import { puddleLevel, trackLevel, waterMargin, waterMarginTSL } from './waterline'
@@ -89,19 +105,21 @@ class RadianceOnlyEnvironmentNode extends EnvironmentNode {
 const lod0 = float(0)
 const matRef = (name: string, type: string): any => materialReference(name, type)
 
-function stationLightPairTSL(field: T.Data3DTexture, p: any, n: any, needBack: boolean) {
+function stationLightPairTSL(field: T.Data3DTexture, p: any, n: any, needBack: boolean, summer: boolean) {
   const outdoors = clamp(
-    smoothstep(6.2, 8.2, abs(p.x.add(4.0)))
-      .add(smoothstep(50, 56, abs(p.z)))
-      .add(smoothstep(4.6, 6.2, p.y))
-      .add(smoothstep(0.4, 2.0, p.y.negate())),
+    smoothstep(22.2, 24.0, abs(p.x.add(8.4)))
+      .add(smoothstep(68.0, 71.0, abs(p.z)))
+      .add(smoothstep(8.8, 9.8, p.y))
+      .add(smoothstep(11.0, 12.0, p.y.negate())),
     0,
     1
   ).toVar()
   const ny = n.y.mul(0.5).add(0.5)
-  const extFront = mix(vec3(0.14, 0.11, 0.09), vec3(0.48, 0.58, 0.74), ny)
+  const gndCol: any = summer ? vec3(0.14, 0.11, 0.09) : ambientGroundU
+  const skyCol: any = summer ? vec3(0.48, 0.58, 0.74) : ambientSkyU
+  const extFront = mix(gndCol, skyCol, ny)
   const front = extFront.toVar()
-  const extBack = needBack ? mix(vec3(0.14, 0.11, 0.09), vec3(0.48, 0.58, 0.74), ny.oneMinus()) : null
+  const extBack = needBack ? mix(gndCol, skyCol, ny.oneMinus()) : null
   const back = needBack ? extBack!.toVar() : null
 
   If(outdoors.lessThan(1), () => {
@@ -115,20 +133,87 @@ function stationLightPairTSL(field: T.Data3DTexture, p: any, n: any, needBack: b
     const uvF = clamp(qF, vec3(0), gridSize.sub(1)).add(0.5).div(gridSize)
     const sampleF = (face: any) =>
       texture3D(field, vec3(face.add(uvF.x).div(6), uvF.y, uvF.z)).level(lod0).rgb
-    const radF = sampleF(fx).mul(n2.x).add(sampleF(fy).mul(n2.y)).add(sampleF(fz).mul(n2.z))
+    const rawF = sampleF(fx).mul(n2.x).add(sampleF(fy).mul(n2.y)).add(sampleF(fz).mul(n2.z))
+
+    let lampBounce: any = null
+    if (!summer) {
+      const in2F = smoothstep(-0.8, 0.2, p.y)
+        .mul(smoothstep(7.2, 5.4, p.y))
+        .mul(smoothstep(69.0, 65.0, abs(p.z)))
+        .mul(smoothstep(17.5, 13.5, abs(p.x.add(8.4))))
+      const in1F = smoothstep(-5.8, -4.8, p.y)
+        .mul(smoothstep(-1.2, -2.2, p.y))
+        .mul(smoothstep(58.0, 54.0, abs(p.z)))
+        .mul(smoothstep(17.5, 15.0, abs(p.x.add(8.3))))
+      const interior = max(in2F, in1F)
+      lampBounce = vec3(0.28, 0.22, 0.15)
+        .mul(interior)
+        .mul(float(0.65).add(abs(n.y).oneMinus().mul(0.2)).add(max(0, n.y.negate()).mul(0.25)))
+        .mul(lampBounceU)
+    }
+
+    const radF = summer ? rawF : rawF.mul(probeDayTintU).add(lampBounce)
     front.assign(mix(radF, extFront, outdoors))
     if (needBack) {
       const qB = p.sub(n.mul(0.22)).sub(gridMin).div(pitch)
       const uvB = clamp(qB, vec3(0), gridSize.sub(1)).add(0.5).div(gridSize)
       const sampleB = (face: any) =>
         texture3D(field, vec3(face.add(uvB.x).div(6), uvB.y, uvB.z)).level(lod0).rgb
-      const radB = sampleB(float(1).sub(fx))
+      const rawB = sampleB(float(1).sub(fx))
         .mul(n2.x)
         .add(sampleB(float(5).sub(fy)).mul(n2.y))
         .add(sampleB(float(9).sub(fz)).mul(n2.z))
+      const radB = summer ? rawB : rawB.mul(probeDayTintU).add(lampBounce)
       back!.assign(mix(radB, extBack!, outdoors))
     }
   })
+
+  if (!summer) {
+    const upCatch = float(0.6).add(max(0, n.y).mul(0.4))
+    // 2F canopy & 24 cluster lamp warm-white pool (|z| < 68, x in [-22.5, +5.5], y in [-0.6, +6.5])
+    const canopyPoolMask = smoothstep(69.5, 65.5, abs(p.z))
+      .mul(smoothstep(-23.8, -21.2, p.x))
+      .mul(smoothstep(6.8, 4.2, p.x))
+      .mul(smoothstep(-1.0, -0.1, p.y))
+      .mul(smoothstep(7.0, 5.2, p.y))
+    const canopyMod = float(0.62).add(cos(p.z.mul((Math.PI * 2) / 10)).mul(0.5).add(0.5).mul(0.38))
+    const pool2F = vec3(0.32, 0.28, 0.21).mul(canopyPoolMask).mul(canopyMod)
+
+    // 1F concourse ceiling warm/neutral pool (|z| < 56, x in [-24.5, +7.8], y in [-5.6, -1.5])
+    const concoursePoolMask = smoothstep(57.5, 54.0, abs(p.z))
+      .mul(smoothstep(-25.8, -23.2, p.x))
+      .mul(smoothstep(9.0, 6.6, p.x))
+      .mul(smoothstep(-6.0, -5.1, p.y))
+      .mul(smoothstep(-1.1, -2.0, p.y))
+    const concourseMod = float(0.76).add(cos(p.z.mul((Math.PI * 2) / 12)).mul(0.24))
+    const pool1F = vec3(0.26, 0.23, 0.18).mul(concoursePoolMask).mul(concourseMod)
+
+    // ~106m skybridge pool (|z + 14.2| < 3.0, x in [-69, +36], y in [-5.6, -1.8])
+    const skybridgeMask = smoothstep(3.6, 2.2, abs(p.z.add(14.2)))
+      .mul(smoothstep(-71.0, -67.0, p.x))
+      .mul(smoothstep(38.0, 34.0, p.x))
+      .mul(smoothstep(-6.0, -5.1, p.y))
+      .mul(smoothstep(-1.4, -2.2, p.y))
+    const skybridgeMod = float(0.72).add(cos(p.x.mul((Math.PI * 2) / 10)).mul(0.28))
+    const poolBridge = vec3(0.26, 0.22, 0.16).mul(skybridgeMask).mul(skybridgeMod)
+
+    // Ground G parking, boulevards & sidewalk stall sodium/warm pools (y in [-11.5, -5.8], |x| < 76, |z| < 90, 18m intervals)
+    const groundMask = smoothstep(-12.2, -11.0, p.y)
+      .mul(smoothstep(-5.3, -6.3, p.y))
+      .mul(smoothstep(79.0, 73.0, abs(p.x)))
+      .mul(smoothstep(94.0, 86.0, abs(p.z)))
+    const lampZ = cos(p.z.mul((Math.PI * 2) / 18)).mul(0.5).add(0.5)
+    const lampX = cos(p.x.mul((Math.PI * 2) / 18)).mul(0.5).add(0.5)
+    const groundMod = float(0.38).add(max(lampZ, lampX).mul(0.62))
+    const poolG = vec3(0.30, 0.20, 0.10).mul(groundMask).mul(groundMod)
+
+    const nightPools = pool2F.add(max(pool1F, poolBridge)).add(poolG).mul(nightPoolGainU)
+    front.addAssign(nightPools.mul(upCatch))
+    if (needBack) {
+      back!.addAssign(nightPools.mul(0.38))
+    }
+  }
+
   return { front: front.mul(Math.PI), back: needBack ? back!.mul(Math.PI) : null }
 }
 
@@ -174,6 +259,7 @@ type StationMaterialOptions = {
   mossTex: T.Texture
   rustTex: T.Texture
   sunVec: T.Vector3
+  summer: boolean
   moving: boolean
   weather?: AgeMaps
   finish: string
@@ -205,7 +291,9 @@ class StationLightingModel extends PhysicalLightingModel {
     }
     if (!this.opts.moving && !this.opts.weather) {
       // Dynamic shadow span for moving Hitachi Metro train on Track 2 (x = -6.3)
-      const sun = vec3(this.opts.sunVec.x, this.opts.sunVec.y, this.opts.sunVec.z)
+      const sun: any = this.opts.summer
+        ? vec3(this.opts.sunVec.x, this.opts.sunVec.y, this.opts.sunVec.z)
+        : sunDirU
       const a = vec3(-7.75, -0.35, nose.sub(trainLength)).sub(positionWorld).div(sun)
       const b = vec3(-4.85, 3.05, nose).sub(positionWorld).div(sun)
       const lo = min(a, b)
@@ -219,8 +307,8 @@ class StationLightingModel extends PhysicalLightingModel {
   }
 
   indirectSpecular(builder: any) {
-    const { field, weather, organic } = this.opts
-    const { front: ibl, back } = stationLightPairTSL(field, positionWorld, normalWorld, organic)
+    const { field, weather, organic, summer } = this.opts
+    const { front: ibl, back } = stationLightPairTSL(field, positionWorld, normalWorld, organic, summer)
     builder.context.iblIrradiance.assign(weather ? ibl.mul(0.95) : ibl)
     super.indirectSpecular(builder)
     if (organic && back) {
@@ -242,9 +330,17 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     super()
     this.source = source
     this.opts = opts
+    const lampTier = source.userData.alwaysLit
+      ? 'always'
+      : source.userData.exteriorEmissive || source.userData.cityFacade || source.userData.billboardFace
+        ? 'ext'
+        : source.userData.screen
+          ? 'scr'
+          : 'sta'
     this.cacheKey = [
       opts.moving,
       !!opts.weather,
+      opts.summer,
       opts.organic,
       !!source.userData.sway,
       !!source.userData.swim,
@@ -252,6 +348,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       opts.finish,
       opts.hasEmissive,
       !!source.userData.atlasEmissive,
+      lampTier,
       !!opts.clipFloor,
       !!opts.reflection
     ].join('-')
@@ -288,8 +385,16 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       this.emissive.copy(source.emissive)
       this.emissiveMap = source.userData.atlasEmissive ? null : source.emissiveMap
       this.emissiveIntensity = source.emissiveIntensity
-      if (opts.hasEmissive && !source.userData.atlasEmissive) {
-        this.emissiveNode = materialEmissive.mul(eclipseElectricalTSL(positionWorld))
+      const activeEmissive = !!(source.emissive.getHex() && source.emissiveIntensity > 0)
+      if ((opts.hasEmissive || activeEmissive) && !source.userData.atlasEmissive) {
+        const lampGain: any = source.userData.alwaysLit
+          ? float(1.0)
+          : source.userData.exteriorEmissive || source.userData.cityFacade || source.userData.billboardFace
+            ? exteriorLampGainU
+            : source.userData.screen
+              ? max(float(0.88), stationLampGainU)
+              : stationLampGainU
+        this.emissiveNode = materialEmissive.mul(lampGain).mul(eclipseElectricalTSL(positionWorld))
       }
     }
 
@@ -354,7 +459,15 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       const prevColor = this.colorNode
       this.colorNode = vec4(matRef('color', 'color').mul(sampled.rgb), sampled.a)
       if (!this.opts.weather) {
-        this.emissiveNode = sampled.rgb.mul(attribute('emissiveGain', 'float')).mul(eclipseElectricalTSL(positionWorld))
+        const atlasGain: any =
+          this.userData.exteriorEmissive || this.userData.cityFacade || this.userData.billboardFace
+            ? clamp(exteriorLampGainU, 0.0, 2.4)
+            : this.userData.screen
+              ? max(float(0.88), stationLampGainU)
+              : stationLampGainU
+        this.emissiveNode = sampled.rgb
+          .mul(attribute('emissiveGain', 'float').mul(atlasGain))
+          .mul(eclipseElectricalTSL(positionWorld))
       } else {
         this.emissiveNode = null
       }
@@ -418,7 +531,14 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       )
       this.pavingSlope = vec3(sign(g.x).mul(bevel.x), 0, sign(g.y).mul(bevel.y)).toVar()
       this.surfaceRelief = pits.mul(0.0014).sub(groove.mul(0.0032)).toVar()
-    } else if (aged) {
+    } else if (
+      aged &&
+      !moving &&
+      !this.source.userData.organic &&
+      (!weather || !this.transparent) &&
+      !this.vertexColors &&
+      !this.userData.noAge
+    ) {
       const absN = abs(normalWorldGeometry)
       const az = moving ? positionWorld.z.sub(nose) : positionWorld.z
       const sideUV = select(absN.x.greaterThan(0.7), vec2(az, positionWorld.y), vec2(positionWorld.x, positionWorld.y))
@@ -522,7 +642,8 @@ export function lightMaterials(
   const aggregate = surfaceMap('noise')
   const mossTex = surfaceMap('moss')
   const rustTex = surfaceMap('rust')
-  const sunVec = weather ? summerSun : sunDir
+  const summer = !!weather
+  const sunVec = summer ? summerSun : sunDir
   const converted = new Map<T.MeshStandardMaterial, StationNodeMaterial>()
 
   model.traverse(o => {
@@ -534,7 +655,15 @@ export function lightMaterials(
       const floor = finish === 'floor' || finish === 'edge'
       const organic = !!m.userData.organic || (!!m.alphaTest && m.side === T.DoubleSide)
       const hasEmissive = !!(m.emissiveIntensity && m.emissive.getHex())
-      const aged = !weather && !m.map && !m.transparent && !hasEmissive
+      const aged =
+        !weather &&
+        !moving &&
+        !m.userData.organic &&
+        !m.map &&
+        !m.transparent &&
+        !hasEmissive &&
+        !m.vertexColors &&
+        !m.userData.noAge
       nodeMat = new StationNodeMaterial(m, {
         field,
         abrasions,
@@ -542,6 +671,7 @@ export function lightMaterials(
         mossTex,
         rustTex,
         sunVec,
+        summer,
         moving,
         weather,
         finish,

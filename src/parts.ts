@@ -155,10 +155,13 @@ export function label(
   })
 }
 
+import { blockAt } from './nav'
+
 export const obstacles: { x: number; z: number; w: number; d: number }[] = []
 
 export function block(x: number, z: number, width: number, depth: number) {
   obstacles.push({ x, z, w: width / 2, d: depth / 2 })
+  blockAt(x, z, width, depth, -0.5, 2.6)
 }
 
 export function random(seed: number) {

@@ -2,6 +2,7 @@ import * as T from 'three'
 import { CubeRenderTarget, NodeMaterial, type PMREMGenerator, type WebGPURenderer } from 'three/webgpu'
 import {
   Fn,
+  If,
   cameraProjectionMatrix,
   cameraViewMatrix,
   distance,
@@ -18,13 +19,33 @@ import {
   positionGeometry,
   sin,
   smoothstep,
+  step,
   uniform,
   varying,
   vec2,
   vec3,
   vec4
 } from 'three/tsl'
-import { skyRadianceTSL, solarPower, summerPower, summerSun, sunDir } from './daylight'
+import {
+  TIME_PRESET_LIGHT,
+  type TimeOfDay,
+  cloudDarkU,
+  cloudLitU,
+  currentTimeOfDay,
+  photoMixU,
+  setTimePresetUniforms,
+  skyHazeU,
+  skyHorizonU,
+  skyRadianceTSL,
+  skyZenithU,
+  starGainU,
+  summerPower,
+  summerSun,
+  sunDir,
+  sunDirU,
+  sunDiscColU,
+  sunDiscGainU
+} from './daylight'
 import { isMobile } from './device'
 import { breeze } from './materials'
 import { gpuReady, uploadCanvases } from './startup'
@@ -57,7 +78,7 @@ const skyFbmTSL = Fn(([p]: [any]) => {
 
 function skyDome(panorama: T.Texture, future: boolean) {
   const sunVec = future ? summerSun : sunDir
-  const sunNode = uniform(sunVec)
+  const sunNode: any = future ? uniform(sunVec) : normalize(sunDirU)
   const dir = varying(positionGeometry, 'vSkyDir')
   const material = new NodeMaterial()
   material.side = T.BackSide
@@ -96,22 +117,47 @@ function skyDome(panorama: T.Texture, future: boolean) {
     }
 
     const horizonFade = smoothstep(-0.045, 0.035, ray.y)
-    const zenith = vec3(0.15, 0.34, 0.68)
-    const twilightHorizon = vec3(0.86, 0.48, 0.24)
-    const cleanGradient = mix(twilightHorizon, zenith, smoothstep(0.02, 0.55, ray.y))
-    const photoBlend = mix(cleanGradient, hdr.mul(1.15), 0.58)
+    const cleanGradient = mix(skyHorizonU, skyZenithU, smoothstep(0.02, 0.55, ray.y))
+    const photoBlend = mix(cleanGradient, hdr.mul(1.15), photoMixU)
     const sunsetCloudCol = mix(
-      vec3(0.42, 0.32, 0.44),
-      vec3(1.18, 0.66, 0.32),
+      cloudDarkU,
+      cloudLitU,
       exp(d.mul(-2.88)).mul(0.75).add(0.22)
     )
     const skyWithClouds = mix(photoBlend, sunsetCloudCol, wisp.mul(0.76).mul(smoothstep(0.03, 0.16, ray.y)))
-    const photoSunset = mix(vec3(0.76, 0.51, 0.36), skyWithClouds, horizonFade)
-    const sunDisc = vec3(1.0, 0.54, 0.16).mul(
-      float(0.032).div(d.mul(d).add(0.011)).add(smoothstep(0.009, 0.016, d).oneMinus().mul(24))
-    )
-    const scatter = vec3(1.0, 0.52, 0.2).mul(0.24).mul(exp(d.mul(-2.5)))
-    return vec4(min(photoSunset.add(sunDisc).add(scatter), vec3(24)), 1)
+    const photoSunset = mix(skyHazeU, skyWithClouds, horizonFade)
+    const sunCoreGlow = float(0.032).div(d.mul(d).add(0.011)).add(smoothstep(0.009, 0.016, d).oneMinus().mul(24))
+    const mieScatter = exp(d.mul(-2.5)).mul(0.24)
+    const sunDisc = sunDiscColU.mul(sunDiscGainU).mul(sunCoreGlow.add(mieScatter))
+
+    const stars = vec3(0).toVar()
+    If(ray.y.greaterThan(0.06).and(starGainU.greaterThan(0.001)), () => {
+      const starPlane = ray.xz.div(ray.y.add(0.38))
+      const layer1 = starPlane.mul(135)
+      const cell1 = floor(layer1)
+      const f1 = fract(layer1)
+      const on1 = step(0.966, hash2TSL(cell1))
+      const pos1 = vec2(hash2TSL(cell1.add(vec2(19.3, 47.1))), hash2TSL(cell1.add(vec2(83.7, 11.9)))).mul(0.56).add(0.22)
+      const spot1 = smoothstep(0.14, 0.018, distance(f1, pos1)).mul(on1)
+      const tint1 = mix(vec3(0.76, 0.87, 1.0), vec3(1.0, 0.93, 0.80), hash2TSL(cell1.add(vec2(5.1, 9.7))))
+      const mag1 = float(0.7).add(hash2TSL(cell1.add(vec2(13.1, 29.3))).mul(1.8))
+
+      const layer2 = starPlane.mul(235).add(vec2(41.2, 17.8))
+      const cell2 = floor(layer2)
+      const f2 = fract(layer2)
+      const on2 = step(0.96, hash2TSL(cell2))
+      const pos2 = vec2(hash2TSL(cell2.add(vec2(27.9, 61.3))), hash2TSL(cell2.add(vec2(73.1, 33.7)))).mul(0.56).add(0.22)
+      const spot2 = smoothstep(0.17, 0.025, distance(f2, pos2)).mul(on2)
+      const mag2 = float(0.35).add(hash2TSL(cell2.add(vec2(3.7, 19.1))).mul(0.75))
+
+      const cloudMask = smoothstep(0.32, 0.72, wisp).oneMinus()
+      const skyMask = smoothstep(0.06, 0.22, ray.y).mul(smoothstep(0.025, 0.11, d))
+      stars.assign(
+        tint1.mul(spot1.mul(mag1).add(spot2.mul(mag2))).mul(cloudMask).mul(skyMask).mul(starGainU)
+      )
+    })
+
+    return vec4(min(photoSunset.add(sunDisc).add(stars), vec3(24)), 1)
   })()
 
   const sky = new T.Mesh(new T.SphereGeometry(1, 48, 24), material)
@@ -138,6 +184,19 @@ function reflectionTarget() {
   return target
 }
 
+export function applySceneTime(scene: T.Scene, sun: T.DirectionalLight, mode: TimeOfDay): void {
+  setTimePresetUniforms(mode)
+  const cfg = TIME_PRESET_LIGHT[mode]
+  sun.position.copy(cfg.sunVec).multiplyScalar(120)
+  sun.color.copy(cfg.sunCol)
+  scene.environmentIntensity = cfg.envIntensity
+  if (scene.fog instanceof T.FogExp2) {
+    scene.fog.color.copy(cfg.fogCol)
+    scene.fog.density = cfg.fogDensity
+  }
+  sun.shadow.needsUpdate = true
+}
+
 export async function illuminate(
   scene: T.Scene,
   renderer: WebGPURenderer,
@@ -146,25 +205,31 @@ export async function illuminate(
   progress: (step: number) => void,
   future = false
 ) {
-  const dusk = new T.Color(0.76, 0.51, 0.36)
+  const initCfg = TIME_PRESET_LIGHT[currentTimeOfDay.value]
+  const dusk = future ? new T.Color(0.27, 0.55, 0.84) : initCfg.fogCol.clone()
   const night = new T.Color(0.04, 0.08, 0.11)
-  if (future) dusk.setRGB(0.27, 0.55, 0.84)
-  const fog = (scene.fog = new T.FogExp2(dusk, future ? 0.0036 : 0.0032))
+  const fog = (scene.fog = new T.FogExp2(dusk, future ? 0.0036 : initCfg.fogDensity))
 
   scene.onBeforeRender = () => {
-    const fade = future ? 0 : transit.field.value.y
-    fog.color.lerpColors(dusk, night, fade)
-    fog.density = future ? 0.0036 : 0.0032 + 0.002 * fade
+    if (future) {
+      fog.color.copy(dusk)
+      fog.density = 0.0036
+      return
+    }
+    const cfg = TIME_PRESET_LIGHT[currentTimeOfDay.value]
+    const fade = transit.field.value.y
+    fog.color.lerpColors(cfg.fogCol, night, fade)
+    fog.density = cfg.fogDensity + 0.002 * fade
   }
 
-  const sun = new T.DirectionalLight(future ? summerPower : solarPower, 1)
-  sun.position.copy(future ? summerSun : sunDir).multiplyScalar(120)
+  const sun = new T.DirectionalLight(future ? summerPower : initCfg.sunCol, 1)
+  sun.position.copy(future ? summerSun : initCfg.sunVec).multiplyScalar(120)
   sun.castShadow = true
   const { shadow } = sun
   const isWebGPU = !!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend
   const w = isMobile || !isWebGPU ? 2048 : 4096
   shadow.mapSize.set(w, w / 2)
-  Object.assign(shadow.camera, { left: -46, right: 46, bottom: -32, top: 32, near: 2, far: 240 })
+  Object.assign(shadow.camera, { left: -72, right: 72, bottom: -48, top: 48, near: 2, far: 300 })
   shadow.camera.updateProjectionMatrix()
   shadow.normalBias = 0.015
   shadow.bias = -0.0002
@@ -194,7 +259,7 @@ export async function illuminate(
   await gpuReady(renderer)
   progress(2)
   filter.fromCubemap(cube.texture, radiance)
-  scene.environmentIntensity = 0.86
+  scene.environmentIntensity = future ? 0.86 : TIME_PRESET_LIGHT[currentTimeOfDay.value].envIntensity
   await gpuReady(renderer)
   cube.dispose()
   return sun

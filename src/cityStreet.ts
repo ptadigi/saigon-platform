@@ -1,9 +1,19 @@
 import * as T from 'three'
-import type { createTropicalWoodland } from './foliage'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { createLeafBuilder, type createTropicalWoodland } from './foliage'
+import { addNavZone, blockAt } from './nav'
 import { box, label, paint, rod, slab, tube } from './parts'
 import { surfaceMap } from './textures'
 
-export const groundY = -7.8
+export const groundY = -11.2
+
+export function sampleDienBienPhuY(z: number): number {
+  if (z <= 45) return -11.2
+  if (z < 115) return -11.2 + 7.0 * (0.5 - 0.5 * Math.cos((Math.PI * (z - 45)) / 70))
+  if (z <= 255) return -4.2
+  if (z < 325) return -4.2 - 7.0 * (0.5 - 0.5 * Math.cos((Math.PI * (z - 255)) / 70))
+  return -11.2
+}
 
 export function tileBox(
   parent: T.Object3D,
@@ -136,14 +146,12 @@ export function addVehicle(
   const grillMat = paint(0x1e242b, 0.65, 0.35)
 
   if (kind === 'bus') {
-    // HCMC Metro feeder green bus with panoramic windscreen, side mirrors, AC roof pod & LED route header
     slab(g, bodyMat, 0, 1.5, 0, 2.42, 2.52, 9.6, 0.14)
     box(g, paint(0xf8fafc, 0.4, 0.1), 0, 0.74, 0, 2.45, 0.16, 9.62)
     box(g, darkGlass, 0, 1.92, 4.79, 2.26, 1.05, 0.06)
     box(g, headLamp, 0, 2.52, 4.81, 1.12, 0.18, 0.03)
     box(g, grillMat, 0, 0.56, 4.82, 1.45, 0.28, 0.04)
     box(g, paint(0xe2e8f0, 0.4, 0.15), 0, 1.85, -4.82, 1.85, 0.72, 0.04)
-    // Rooftop HVAC unit + white roof crown
     slab(g, paint(0xf1f5f9, 0.45, 0.15), 0, 2.86, 0.3, 1.75, 0.26, 3.8, 0.08)
     for (const sx of [-1.22, 1.22]) {
       box(g, darkGlass, sx, 1.98, 0.2, 0.04, 0.96, 8.2)
@@ -162,7 +170,6 @@ export function addVehicle(
       box(g, tailLamp, sx, 0.88, -4.83, 0.32, 0.22, 0.04)
     }
   } else if (kind === 'truck') {
-    // Urban corrugated box delivery truck with wind deflector, bumper & wheel hubs
     slab(g, paint(0xf1f5f9, 0.48, 0.14), 0, 1.66, -0.78, 2.18, 2.08, 4.35, 0.06)
     slab(g, bodyMat, 0, 1.15, 2.05, 2.02, 1.38, 1.45, 0.1)
     box(g, darkGlass, 0, 1.4, 2.77, 1.88, 0.64, 0.05)
@@ -180,7 +187,6 @@ export function addVehicle(
       box(g, tailLamp, sx, 0.68, -2.96, 0.28, 0.16, 0.03)
     }
   } else if (kind === 'moto') {
-    // Saigon commuter motorbike with front fork, handlebars, headlight fairing & jacketed rider
     rod(g, tireMat, -0.05, 0.26, 0.56, 0.05, 0.26, 0.56, 0.26, 8)
     rod(g, rimMat, -0.055, 0.26, 0.56, 0.055, 0.26, 0.56, 0.15, 8)
     rod(g, tireMat, -0.05, 0.26, -0.56, 0.05, 0.26, -0.56, 0.26, 8)
@@ -197,7 +203,6 @@ export function addVehicle(
       rod(g, paint(0xf8fafc, 0.35, 0.2), 0, 1.38, -0.04, 0, 1.56, -0.04, 0.12, 8)
     }
   } else {
-    // Detailed sedan or Saigon taxi (Xanh SM cyan / Vinasun white) with cabin roof beacon, grille & wheel rims
     slab(g, bodyMat, 0, 0.56, 0, 1.84, 0.6, 4.38, 0.12)
     slab(g, bodyMat, 0, 1.06, -0.22, 1.56, 0.52, 2.28, 0.14)
     box(g, darkGlass, 0, 1.04, -0.22, 1.59, 0.42, 1.98)
@@ -248,6 +253,342 @@ export type CityStreetContext = {
   rnd: () => number
 }
 
+function prepGeo(g: T.BufferGeometry): T.BufferGeometry {
+  const nonIdx = g.index ? g.toNonIndexed() : g
+  if (!nonIdx.attributes.normal) nonIdx.computeVertexNormals()
+  if (!nonIdx.attributes.uv) {
+    nonIdx.setAttribute('uv', new T.BufferAttribute(new Float32Array(nonIdx.attributes.position.count * 2), 2))
+  }
+  for (const k of Object.keys(nonIdx.attributes)) {
+    if (k !== 'position' && k !== 'normal' && k !== 'uv') nonIdx.deleteAttribute(k)
+  }
+  return nonIdx
+}
+
+function xformGeo(
+  proto: T.BufferGeometry,
+  x: number,
+  y: number,
+  z: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  rx = 0,
+  ry = 0,
+  rz = 0
+) {
+  const g = proto.clone()
+  const m = new T.Matrix4()
+  const q = new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz))
+  m.compose(new T.Vector3(x, y, z), q, new T.Vector3(sx, sy, sz))
+  g.applyMatrix4(m)
+  return prepGeo(g)
+}
+
+function rodGeo(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, radius: number, sides = 6) {
+  const g = new T.CylinderGeometry(radius, radius, 1, sides)
+  const dir = new T.Vector3(x2 - x1, y2 - y1, z2 - z1)
+  const len = Math.max(0.001, dir.length())
+  const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), dir.normalize())
+  const m = new T.Matrix4().compose(
+    new T.Vector3((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5),
+    q,
+    new T.Vector3(1, len, 1)
+  )
+  g.applyMatrix4(m)
+  return prepGeo(g)
+}
+
+// Build a watertight swept quad-profile prism along zSamples with profile(z) returning [x, y][] closed loop (CCW outward)
+function buildSweptProfile(
+  zSamples: number[],
+  profileFn: (z: number) => [number, number][],
+  uvScale = 7
+): T.BufferGeometry {
+  const p0 = profileFn(zSamples[0])
+  const nPts = p0.length
+  const pos: number[] = []
+  const uv: number[] = []
+
+  const addTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number], uA: [number, number], uB: [number, number], uC: [number, number]) => {
+    pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
+    uv.push(uA[0], uA[1], uB[0], uB[1], uC[0], uC[1])
+  }
+
+  for (let zi = 0; zi < zSamples.length - 1; zi++) {
+    const z0 = zSamples[zi]
+    const z1 = zSamples[zi + 1]
+    const r0 = profileFn(z0)
+    const r1 = profileFn(z1)
+    for (let i = 0; i < nPts; i++) {
+      const j = (i + 1) % nPts
+      const a: [number, number, number] = [r0[i][0], r0[i][1], z0]
+      const b: [number, number, number] = [r0[j][0], r0[j][1], z0]
+      const c: [number, number, number] = [r1[j][0], r1[j][1], z1]
+      const d: [number, number, number] = [r1[i][0], r1[i][1], z1]
+      const horizontal = Math.abs(r0[j][1] - r0[i][1]) < Math.abs(r0[j][0] - r0[i][0])
+      const ua: [number, number] = horizontal ? [a[0] / uvScale, z0 / uvScale] : [z0 / uvScale, a[1] / uvScale]
+      const ub: [number, number] = horizontal ? [b[0] / uvScale, z0 / uvScale] : [z0 / uvScale, b[1] / uvScale]
+      const uc: [number, number] = horizontal ? [c[0] / uvScale, z1 / uvScale] : [z1 / uvScale, c[1] / uvScale]
+      const ud: [number, number] = horizontal ? [d[0] / uvScale, z1 / uvScale] : [z1 / uvScale, d[1] / uvScale]
+      addTri(a, c, b, ua, uc, ub)
+      addTri(a, d, c, ua, ud, uc)
+    }
+  }
+
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.computeVertexNormals()
+  return geo
+}
+
+function buildSkybridgeFlora(parent: T.Group, spans: [number, number][], deckY: number, rnd: () => number) {
+  const leafGroup = new T.Group()
+  parent.add(leafGroup)
+  const { blade, finish } = createLeafBuilder(leafGroup, rnd)
+
+  const flowerPos: number[] = []
+  const flowerCol: number[] = []
+  const flowerIx: number[] = []
+  const cTmp = new T.Color()
+  const pinkPalette = [0xe11d74, 0xf43f8e, 0xdb2777, 0xd946ef, 0xf472b6]
+
+  const addBloomCluster = (cx: number, cy: number, cz: number, scale: number) => {
+    for (let k = 0; k < 5; k++) {
+      const a = k * 2.399 + rnd() * 0.7
+      const r = scale * (0.14 + rnd() * 0.22)
+      const ox = cx + Math.cos(a) * r
+      const oy = cy + (rnd() - 0.35) * scale * 0.16
+      const oz = cz + Math.sin(a) * r
+      const pw = scale * (0.14 + rnd() * 0.1)
+      const ph = scale * (0.14 + rnd() * 0.1)
+      const yaw = rnd() * Math.PI
+      const pitch = (rnd() - 0.5) * 0.9
+      const dx = Math.cos(yaw) * pw
+      const dz = Math.sin(yaw) * pw
+      const dy = Math.cos(pitch) * ph
+      const dz2 = Math.sin(pitch) * ph
+      const base = flowerPos.length / 3
+      flowerPos.push(
+        ox - dx, oy - dy * 0.5, oz - dz - dz2 * 0.5,
+        ox + dx, oy - dy * 0.5, oz + dz - dz2 * 0.5,
+        ox + dx, oy + dy * 0.5, oz + dz + dz2 * 0.5,
+        ox - dx, oy + dy * 0.5, oz - dz + dz2 * 0.5
+      )
+      cTmp.setHex(pinkPalette[Math.floor(rnd() * pinkPalette.length)]).multiplyScalar(0.85 + rnd() * 0.3)
+      for (let v = 0; v < 4; v++) flowerCol.push(cTmp.r, cTmp.g, cTmp.b)
+      flowerIx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    }
+  }
+
+  for (const [x0, x1] of spans) {
+    for (const side of [-1, 1] as const) {
+      const pz = -14.2 + side * 2.08
+      for (let x = x0 + 0.7; x <= x1 - 0.7; x += 0.95) {
+        // Leave south landing opening clear at stair mouths
+        if (side > 0 && ((x > 32.7 && x < 35.6) || (x > -68.6 && x < -65.6))) continue
+        const at = new T.Vector3(x + (rnd() - 0.5) * 0.2, deckY + 0.42, pz)
+        for (let f = 0; f < 4; f++) {
+          const theta = (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 1.4
+          blade(at, f % 2 === 0 ? 2 : 0, theta, 0.42 + rnd() * 0.34, 0.24 + rnd() * 0.14, 0.25 + rnd() * 0.5, 0.32, rnd())
+        }
+        if (rnd() < 0.78) {
+          addBloomCluster(x, deckY + 0.54 + rnd() * 0.14, pz + side * 0.14, 0.55 + rnd() * 0.28)
+        }
+      }
+    }
+  }
+
+  finish()
+  if (flowerIx.length > 0) {
+    const fGeo = new T.BufferGeometry()
+    fGeo.setIndex(flowerIx)
+    fGeo.setAttribute('position', new T.Float32BufferAttribute(flowerPos, 3))
+    fGeo.setAttribute('color', new T.Float32BufferAttribute(flowerCol, 3))
+    fGeo.computeVertexNormals()
+    const fMat = new T.MeshStandardMaterial({
+      roughness: 0.62,
+      metalness: 0.02,
+      vertexColors: true,
+      side: T.DoubleSide
+    })
+    fMat.userData = { organic: true, sway: true, noAtlas: true, finish: 'foliage' }
+    const fMesh = new T.Mesh(fGeo, fMat)
+    fMesh.castShadow = true
+    fMesh.receiveShadow = true
+    parent.add(fMesh)
+  }
+}
+
+function buildLatticePylon(
+  parent: T.Group,
+  steelMat: T.Material,
+  insulatorMat: T.Material,
+  redMat: T.Material,
+  whiteMat: T.Material,
+  x: number,
+  y: number,
+  z: number,
+  ry = 0
+) {
+  const struts: T.BufferGeometry[] = []
+  const insParts: T.BufferGeometry[] = []
+  const redParts: T.BufferGeometry[] = []
+  const whiteParts: T.BufferGeometry[] = []
+
+  const hTotal = 40.0
+  const baseHalf = 2.65
+  const waistY = 23.0
+  const waistHalf = 1.05
+  const topY = 39.5
+  const topHalf = 0.42
+
+  const halfAt = (h: number) => {
+    if (h <= waistY) return T.MathUtils.lerp(baseHalf, waistHalf, h / waistY)
+    return T.MathUtils.lerp(waistHalf, topHalf, (h - waistY) / (topY - waistY))
+  }
+
+  const tiers = [0, 5.5, 11.2, 17.0, 23.0, 28.0, 33.0, 38.0, 40.0]
+  const corners: [number, number][] = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1]
+  ]
+
+  for (let i = 0; i < tiers.length - 1; i++) {
+    const h0 = tiers[i]
+    const h1 = tiers[i + 1]
+    const w0 = halfAt(h0)
+    const w1 = halfAt(h1)
+    const targetArr = i >= 6 ? (i % 2 === 0 ? redParts : whiteParts) : struts
+
+    for (let c = 0; c < 4; c++) {
+      const [cx, cz] = corners[c]
+      const [nx, nz] = corners[(c + 1) % 4]
+      targetArr.push(rodGeo(cx * w0, h0, cz * w0, cx * w1, h1, cz * w1, i < 4 ? 0.1 : 0.075, 5))
+      targetArr.push(rodGeo(cx * w1, h1, cz * w1, nx * w1, h1, nz * w1, 0.055, 4))
+      targetArr.push(rodGeo(cx * w0, h0, cz * w0, nx * w1, h1, nz * w1, 0.042, 4))
+      targetArr.push(rodGeo(nx * w0, h0, nz * w0, cx * w1, h1, cz * w1, 0.042, 4))
+    }
+  }
+
+  // Three horizontal double-circuit cross-arms (tiers at 26.5m, 31.5m, 36.2m) + lightning shield peak
+  const arms: [number, number][] = [
+    [26.5, 5.4],
+    [31.5, 6.2],
+    [36.2, 5.0]
+  ]
+  const tipAttachLocal: T.Vector3[] = []
+  for (const [ay, armReach] of arms) {
+    const w = halfAt(ay)
+    for (const s of [-1, 1]) {
+      struts.push(rodGeo(s * w, ay, -w, s * armReach, ay + 0.25, 0, 0.07, 5))
+      struts.push(rodGeo(s * w, ay, w, s * armReach, ay + 0.25, 0, 0.07, 5))
+      struts.push(rodGeo(s * w * 0.9, ay + 1.8, 0, s * armReach, ay + 0.25, 0, 0.055, 5))
+      // Hanging glass-disc insulator string
+      insParts.push(rodGeo(s * armReach, ay + 0.2, 0, s * armReach, ay - 1.35, 0, 0.09, 6))
+      tipAttachLocal.push(new T.Vector3(s * armReach, ay - 1.35, 0))
+    }
+  }
+  struts.push(rodGeo(0, topY, 0, 0, hTotal + 2.4, 0, 0.055, 5))
+  tipAttachLocal.push(new T.Vector3(0, hTotal + 2.35, 0))
+
+  const grp = new T.Group()
+  grp.position.set(x, y, z)
+  grp.rotation.y = ry
+  parent.add(grp)
+
+  for (const [arr, mat] of [
+    [struts, steelMat],
+    [insParts, insulatorMat],
+    [redParts, redMat],
+    [whiteParts, whiteMat]
+  ] as [T.BufferGeometry[], T.Material][]) {
+    if (!arr.length) continue
+    const merged = mergeGeometries(arr, false)
+    for (const a of arr) a.dispose()
+    if (merged) {
+      const m = new T.Mesh(merged, mat)
+      m.castShadow = true
+      m.receiveShadow = true
+      grp.add(m)
+    }
+  }
+
+  grp.updateMatrixWorld(true)
+  return tipAttachLocal.map(v => v.clone().applyAxisAngle(new T.Vector3(0, 1, 0), ry).add(new T.Vector3(x, y, z)))
+}
+
+function buildInstancedMotorbikes(
+  parent: T.Group,
+  slots: { x: number; y: number; z: number; ry: number; color: number }[],
+  silver: T.Material,
+  darkSteel: T.Material
+) {
+  if (!slots.length) return
+  const cube = new T.BoxGeometry(1, 1, 1)
+  const cyl = new T.CylinderGeometry(1, 1, 1, 8)
+
+  const bodyParts = [
+    xformGeo(cube, 0, 0.58, -0.08, 0.34, 0.32, 1.18),
+    xformGeo(cube, 0, 0.84, 0.4, 0.28, 0.34, 0.22, -0.24, 0, 0),
+    xformGeo(cube, 0, 0.62, -0.68, 0.22, 0.16, 0.26, 0.3, 0, 0)
+  ]
+  const darkParts = [
+    xformGeo(cyl, 0, 0.24, 0.54, 0.24, 0.1, 0.24, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0, 0.24, -0.54, 0.24, 0.1, 0.24, 0, 0, Math.PI / 2),
+    xformGeo(cube, 0, 0.76, -0.18, 0.26, 0.1, 0.72),
+    xformGeo(cube, 0, 0.38, 0.2, 0.32, 0.08, 0.34),
+    xformGeo(cube, 0.1, 0.14, -0.12, 0.03, 0.26, 0.03, 0, 0, -0.35)
+  ]
+  const metalParts = [
+    xformGeo(cyl, 0, 0.62, 0.48, 0.035, 0.74, 0.035, -0.22, 0, 0),
+    xformGeo(cyl, 0, 0.96, 0.34, 0.02, 0.62, 0.02, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0.18, 0.34, -0.34, 0.045, 0.58, 0.045, Math.PI / 2 + 0.16, 0, 0),
+    xformGeo(cyl, 0, 0.24, 0.54, 0.14, 0.11, 0.14, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0, 0.24, -0.54, 0.14, 0.11, 0.14, 0, 0, Math.PI / 2)
+  ]
+
+  const bodyGeo = mergeGeometries(bodyParts, false)!
+  const darkGeo = mergeGeometries(darkParts, false)!
+  const metalGeo = mergeGeometries(metalParts, false)!
+  for (const a of [...bodyParts, ...darkParts, ...metalParts]) a.dispose()
+  cube.dispose()
+  cyl.dispose()
+
+  const bodyMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.42 })
+  const bodyInst = new T.InstancedMesh(bodyGeo, bodyMat, slots.length)
+  const darkInst = new T.InstancedMesh(darkGeo, darkSteel, slots.length)
+  const metalInst = new T.InstancedMesh(metalGeo, silver, slots.length)
+
+  const dummy = new T.Object3D()
+  const c = new T.Color()
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i]
+    dummy.position.set(s.x, s.y, s.z)
+    dummy.rotation.set(0, s.ry, 0.08)
+    dummy.scale.setScalar(1)
+    dummy.updateMatrix()
+    bodyInst.setMatrixAt(i, dummy.matrix)
+    darkInst.setMatrixAt(i, dummy.matrix)
+    metalInst.setMatrixAt(i, dummy.matrix)
+    c.setHex(s.color)
+    bodyInst.setColorAt(i, c)
+  }
+
+  for (const inst of [bodyInst, darkInst, metalInst]) {
+    inst.castShadow = true
+    inst.receiveShadow = true
+    inst.instanceMatrix.needsUpdate = true
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+    inst.computeBoundingBox()
+    inst.computeBoundingSphere()
+    parent.add(inst)
+  }
+}
+
 export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   const {
     concreteMat,
@@ -262,8 +603,6 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     curbMat,
     laneWhite,
     lampGlow,
-    carHead,
-    carTail,
     glassRail,
     highwaySignMat,
     billboardMats,
@@ -278,20 +617,65 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   const drainIron = paint(0x1f252b, 0.68, 0.45)
   const greenVane = paint(0x15803d, 0.65, 0.05)
   const planterBrick = paint(0x7c4a3a, 0.86, 0.04)
-  const medianSoil = paint(0x35582c, 0.9, 0.02)
-
-  // 1. Base Delta Earth & Urban Block Concrete Apron
-  box(g, earthMat, -20, groundY - 0.55, 0, 1500, 0.4, 1500)
-  paving(g, concreteMat, -20, groundY - 0.14, -20, 460, 740, 12)
-
-  // 2. Continuing 4-Track Metro Line 1 Viaduct (z = +-57 .. +-250m) anchored cleanly to groundY = -7.8m
-  const ballastMat = new T.MeshStandardMaterial({
-    map: surfaceMap('ballast'),
-    color: 0x9aa0a4,
-    roughness: 0.9,
-    metalness: 0.05
+  const lotAsphaltMat = new T.MeshStandardMaterial({
+    map: surfaceMap('asphalt'),
+    color: 0x5d646b,
+    roughness: 0.88,
+    metalness: 0.04
   })
-  ballastMat.userData = { noAtlas: true, finish: 'ballast' }
+  lotAsphaltMat.userData = { noAtlas: true, finish: 'asphalt' }
+
+  const skybridgeSoffitMat = new T.MeshStandardMaterial({
+    color: 0xffe4ad,
+    roughness: 0.22,
+    metalness: 0.06,
+    emissive: 0xffd584,
+    emissiveIntensity: 1.75
+  })
+  skybridgeSoffitMat.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const stallBulbMat = new T.MeshStandardMaterial({
+    color: 0xffdf9a,
+    roughness: 0.2,
+    metalness: 0.05,
+    emissive: 0xffc65c,
+    emissiveIntensity: 2.35
+  })
+  stallBulbMat.userData = { cityLamp: true, exteriorEmissive: true }
+
+  const corrugatedRoofMat = new T.MeshStandardMaterial({
+    color: 0xdce3ea,
+    roughness: 0.42,
+    metalness: 0.52,
+    side: T.DoubleSide
+  })
+
+  // =========================================================================
+  // 1. Base Delta Earth, Urban Concrete Aprons & Saigon River Channel Cut
+  //    River occupies z in [115, 255] + East Vinhomes River Bend x > 345
+  // =========================================================================
+  // South bank land (z <= +115, x <= +345)
+  box(g, earthMat, -207.5, groundY - 0.25, -322.5, 1105, 0.4, 875)
+  paving(g, concreteMat, 48, groundY - 0.04, -125, 576, 478, 12)
+  // North bank land / Thao Dien (z >= +255)
+  box(g, earthMat, 0, groundY - 0.25, 507.5, 1520, 0.4, 505)
+  paving(g, concreteMat, 0, groundY - 0.04, 388, 520, 264, 12)
+  // Deep riverbed floor under z in [115, 255] & East bend
+  box(g, earthMat, 0, -14.4, 185, 1520, 0.4, 156)
+  box(g, earthMat, 550, -14.4, -220, 420, 0.4, 720)
+
+  // =========================================================================
+  // 2. Metro Line 1 Viaduct Extension (z = +68..+320m & z = -68..-320m)
+  //    Axis x = -8.4m, deck top y = -1.28m (matching deck.ts & rails.ts)
+  // =========================================================================
+  const slabConcreteMat = new T.MeshStandardMaterial({
+    map: surfaceMap('concrete'),
+    color: 0xaeb4b8,
+    roughness: 0.82,
+    metalness: 0.04
+  })
+  slabConcreteMat.userData = { noAtlas: true, finish: 'concrete' }
+  const railFootMat = paint(0x3a2e28, 0.78, 0.42)
   const railWebMat = paint(0x614434, 0.74, 0.48)
   const chainageMat = label(160, 96, c => {
     c.fillStyle = '#f1f5f9'
@@ -306,536 +690,1304 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     c.fillText('L1·05', 80, 50)
   })
 
+  // North 4-track station turnout deck extension (z = +68..+108m): supports rails.ts plinth & crossovers cleanly
+  {
+    const len4 = 40.0
+    const zMid4 = 88.0
+    tileBox(g, concreteMat, -8.4, -1.46, zMid4, 37.2, 0.36, len4, 8)
+    tileBox(g, concreteMat, -8.4, -1.96, zMid4, 30.8, 0.64, len4, 8)
+    for (const px of [9.95, -26.75]) {
+      tileBox(g, concreteMat, px, -0.52, zMid4, 0.34, 1.5, len4, 4)
+      box(g, metroBlue, px - Math.sign(px + 8.4) * 0.18, 0.05, zMid4, 0.04, 0.14, len4)
+      rod(g, silver, px, 0.48, 68, px, 0.48, 108, 0.022, 6)
+      for (let pzRail = 70; pzRail <= 106; pzRail += 4) {
+        rod(g, silver, px, 0.22, pzRail, px, 0.48, pzRail, 0.018, 5)
+      }
+    }
+  }
+
+  // Tapered viaduct transitions: South (z = -68..-102m) & North beyond turnouts (z = +108..+122m)
+  for (const [zA, zB, isNorth] of [
+    [-68.0, -102.0, false],
+    [108.0, 122.0, true]
+  ] as [number, number, boolean][]) {
+    const zMin = Math.min(zA, zB)
+    const zMax = Math.max(zA, zB)
+    const zSamples = [zMin, (zMin + zMax) * 0.5, zMax]
+
+    if (!isNorth) {
+      tileBox(g, darkSteel, -8.4, -1.73, -68.4, 36.8, 0.9, 0.8, 6)
+    }
+
+    const taperT = (z: number) => {
+      const u = isNorth ? (z - 108) / 14 : (-68 - z) / 34
+      return Math.max(0, Math.min(1, u))
+    }
+    const deckProfile = (z: number): [number, number][] => {
+      const t = taperT(z)
+      const xL = T.MathUtils.lerp(-27.0, -15.2, t)
+      const xR = T.MathUtils.lerp(10.2, -1.6, t)
+      const bL = T.MathUtils.lerp(-23.8, -12.1, t)
+      const bR = T.MathUtils.lerp(7.0, -4.7, t)
+      const yBot = T.MathUtils.lerp(-2.18, -2.64, t)
+      return [
+        [xL, -1.28],
+        [xR, -1.28],
+        [xR, -1.64],
+        [bR, yBot],
+        [bL, yBot],
+        [xL, -1.64]
+      ]
+    }
+    const transGeo = buildSweptProfile(zSamples, deckProfile, 8)
+    const transMesh = new T.Mesh(transGeo, concreteMat)
+    transMesh.castShadow = true
+    transMesh.receiveShadow = true
+    g.add(transMesh)
+
+    // Tapered acoustic parapets + stainless top rail
+    for (const isEast of [false, true]) {
+      const xWide = isEast ? 9.95 : -26.75
+      const xNarrow = isEast ? -1.75 : -15.05
+      const xAtZMin = isNorth ? xWide : xNarrow
+      const xAtZMax = isNorth ? xNarrow : xWide
+      const wallProf = (z: number): [number, number][] => {
+        const t = (z - zMin) / (zMax - zMin)
+        const cx = T.MathUtils.lerp(xAtZMin, xAtZMax, t)
+        return [
+          [cx - 0.17, 0.23],
+          [cx + 0.17, 0.23],
+          [cx + 0.17, -1.27],
+          [cx - 0.17, -1.27]
+        ]
+      }
+      const wallMesh = new T.Mesh(buildSweptProfile([zMin, zMax], wallProf, 4), concreteMat)
+      wallMesh.castShadow = true
+      wallMesh.receiveShadow = true
+      g.add(wallMesh)
+      rod(g, silver, xWide, 0.48, zA, xNarrow, 0.48, zB, 0.022, 6)
+      for (let k = 0; k <= 4; k++) {
+        const t = k / 4
+        const px = T.MathUtils.lerp(xWide, xNarrow, t)
+        const pz = T.MathUtils.lerp(zA, zB, t)
+        rod(g, silver, px, 0.22, pz, px, 0.48, pz, 0.018, 5)
+      }
+    }
+
+    // South converging concrete slab-track plinth & outer turnouts (+6.05 -> -6.05 and -22.85 -> -10.75) over -68..-102m
+    if (!isNorth) {
+      const plinthProf = (z: number): [number, number][] => {
+        const t = Math.max(0, Math.min(1, (-68 - z) / 34))
+        const pL = T.MathUtils.lerp(-25.6, -12.6, t)
+        const pR = T.MathUtils.lerp(8.8, -4.2, t)
+        return [
+          [pL, -0.58],
+          [pR, -0.58],
+          [pR, -1.28],
+          [pL, -1.28]
+        ]
+      }
+      const southPlinth = new T.Mesh(buildSweptProfile([zMin, (zMin + zMax) * 0.5, zMax], plinthProf, 6), slabConcreteMat)
+      southPlinth.castShadow = true
+      southPlinth.receiveShadow = true
+      g.add(southPlinth)
+
+      for (const [txStart, txEnd] of [
+        [6.05, -6.05],
+        [-22.85, -10.75]
+      ]) {
+        const segs = 8
+        for (let i = 0; i < segs; i++) {
+          const t0 = i / segs
+          const t1 = (i + 1) / segs
+          const z0 = -68.0 - t0 * 34.0
+          const z1 = -68.0 - t1 * 34.0
+          const x0 = T.MathUtils.lerp(txStart, txEnd, t0 * t0 * (3 - 2 * t0))
+          const x1 = T.MathUtils.lerp(txStart, txEnd, t1 * t1 * (3 - 2 * t1))
+          for (const rx of [-0.718, 0.718]) {
+            rod(g, railWebMat, x0 + rx, -0.5, z0, x1 + rx, -0.5, z1, 0.025, 5)
+            rod(g, railSteel, x0 + rx, -0.415, z0, x1 + rx, -0.415, z1, 0.032, 6)
+          }
+        }
+      }
+    }
+  }
+
+  // Continuous 2-Track Mainline Viaduct Box-Girder (z = -320..-102 & +122..+320, centered at x = -8.4m)
   for (const [zStart, zEnd] of [
-    [-250, -57],
-    [57, 250]
+    [-320, -102],
+    [122, 320]
   ] as [number, number][]) {
     const len = zEnd - zStart
-    const zMid = (zStart + zEnd) / 2
-    tileBox(g, concreteMat, -6.2, -1.24, zMid, 33.4, 0.62, len, 8)
-    tileBox(g, concreteMat, 0, -1.85, zMid, 6.2, 0.9, len, 8)
-    tileBox(g, concreteMat, -16.8, -1.85, zMid, 5.8, 0.9, len, 8)
+    const zMid = (zStart + zEnd) * 0.5
+    // Deck slab (top -1.28m) + prestressed concrete box-girder spine centered at x = -8.4m
+    tileBox(g, concreteMat, -8.4, -1.46, zMid, 13.6, 0.36, len, 8)
+    tileBox(g, concreteMat, -8.4, -2.14, zMid, 7.4, 1.0, len, 8)
 
-    const paraZStart = zStart < 0 ? zStart : 58
-    const paraZEnd = zStart < 0 ? -58 : zEnd
-    const paraLen = paraZEnd - paraZStart
-    const paraMid = (paraZStart + paraZEnd) / 2
-    for (const px of [9.2, -26.1]) {
-      tileBox(g, concreteMat, px, -0.52, paraMid, 0.34, 1.36, paraLen, 4)
-      box(g, metroBlue, px - Math.sign(px) * 0.18, 0.02, paraMid, 0.04, 0.13, paraLen)
-      rod(g, silver, px, 0.42, paraZStart, px, 0.42, paraZEnd, 0.022, 6)
-      const p0 = zStart < 0 ? -130 : 60
-      const p1 = zStart < 0 ? -60 : 130
-      for (let pzRail = p0; pzRail <= p1; pzRail += 8) {
-        rod(g, silver, px, 0.16, pzRail, px, 0.42, pzRail, 0.018, 6)
+    for (const px of [-1.75, -15.05]) {
+      tileBox(g, concreteMat, px, -0.52, zMid, 0.34, 1.5, len, 4)
+      box(g, metroBlue, px - Math.sign(px + 8.4) * 0.18, 0.05, zMid, 0.04, 0.14, len)
+      rod(g, silver, px, 0.48, zStart, px, 0.48, zEnd, 0.022, 6)
+      for (let pzRail = zStart + 4; pzRail <= zEnd - 4; pzRail += 12) {
+        rod(g, silver, px, 0.22, pzRail, px, 0.48, pzRail, 0.018, 5)
       }
     }
-    for (const tx of [6.45, -6.45, -10.45, -23.25]) {
-      tileBox(g, ballastMat, tx, -0.82, zMid, 3.6, 0.42, len, 4)
+  }
+
+  // Straight mainline slab-tracks (-6.05, -10.75) matching rails.ts exact gauge & heights
+  // South extends -320..-68.0; North begins at +108.0 where rails.ts ends -> +320.0
+  for (const [zStart, zEnd] of [
+    [-320, -68.0],
+    [108.0, 320.0]
+  ] as [number, number][]) {
+    const len = zEnd - zStart
+    const zMid = (zStart + zEnd) * 0.5
+    for (const tx of [-6.05, -10.75]) {
+      // Concrete slab-track plinth top at -0.58m (avoid duplicating south tapered plinth over -102..-68)
+      if (zStart >= 108 || zEnd <= -102) {
+        tileBox(g, slabConcreteMat, tx, -0.93, zMid, 2.6, 0.7, len, 4)
+      } else {
+        const sLen = -102 - zStart
+        tileBox(g, slabConcreteMat, tx, -0.93, (zStart - 102) * 0.5, 2.6, 0.7, sLen, 4)
+      }
       for (const rx of [-0.718, 0.718]) {
-        box(g, railWebMat, tx + rx, -0.485, zMid, 0.026, 0.09, len)
-        box(g, railSteel, tx + rx, -0.424, zMid, 0.07, 0.032, len)
+        box(g, railFootMat, tx + rx, -0.568, zMid, 0.14, 0.024, len)
+        box(g, railWebMat, tx + rx, -0.496, zMid, 0.03, 0.12, len)
+        box(g, railSteel, tx + rx, -0.415, zMid, 0.072, 0.042, len)
       }
-      const sz0 = zStart < 0 ? -135 : 57.12
-      const sz1 = zStart < 0 ? -57.12 : 135
-      for (let sz = sz0; sz <= sz1; sz += 0.76) {
-        box(g, concreteMat, tx, -0.59, sz, 2.25, 0.09, 0.24)
-      }
-      rod(g, darkSteel, tx, 4.42, zStart, tx, 4.42, zEnd, 0.012, 5)
-      rod(g, darkSteel, tx, 4.88, zStart, tx, 4.88, zEnd, 0.01, 5)
-    }
-
-    const step = 24
-    const firstZ = zStart < 0 ? zEnd - 12 : zStart + 12
-    const dir = zStart < 0 ? -1 : 1
-    for (let pz = firstZ; Math.abs(pz) <= 235; pz += dir * step) {
-      for (const px of [0, -16.8]) {
-        tileBox(g, concreteMat, px, -2.5, pz, 5.6, 1.25, 1.7, 6)
-        tileBox(g, concreteMat, px, groundY + 2.65, pz, 2.7, 5.3, 1.45, 6)
-        rod(g, paint(0x7c848c, 0.6, 0.2), px + 1.42, groundY + 0.1, pz, px + 1.42, -1.6, pz, 0.075, 6)
-        box(g, darkSteel, px + 1.42, -3.8, pz, 0.2, 0.06, 0.2)
-      }
-      if (Math.abs(pz) < 120) {
-        box(g, chainageMat, 9.42, -0.52, pz, 0.02, 0.34, 0.56, 0, Math.PI / 2, 0)
-      }
-      for (const mx of [9.0, -3.9, -13.0, -25.8]) {
-        rod(g, silver, mx, -0.6, pz, mx, 5.25, pz, 0.095, 6)
-      }
-      rod(g, silver, -25.8, 5.2, pz, 9.0, 5.2, pz, 0.1, 6)
+      rod(g, darkSteel, tx, 4.44, zStart, tx, 4.44, zEnd, 0.012, 5)
+      rod(g, darkSteel, tx, 4.9, zStart, tx, 4.9, zEnd, 0.01, 5)
     }
   }
 
-  // 3. Ga Tan Cang Under-Deck Concourse (Tang trung chuyen) between soffit (-1.55m) and boulevard headway (-4.65m)
-  {
-    const cy = -3.55
-    const ch = 2.2
-    tileBox(g, concreteMat, -8.4, cy, 0, 24.4, ch, 84, 6)
-    box(g, darkSteel, -8.4, cy, 0, 24.6, 0.28, 84.4)
-    box(g, paint(0x1f2d38, 0.18, 0.55), -8.4, cy + 0.12, 0, 24.65, 1.05, 80)
+  // Land viaduct piers (south & north land + Thao Dien)
+  for (const pz of [-308, -284, -260, -236, -212, -188, -164, -140, -116, -92, 268, 292, 316]) {
+    const capW = Math.abs(pz) < 95 ? 18.0 : 9.4
+    tileBox(g, concreteMat, -8.4, -3.1, pz, capW, 1.05, 1.8, 6)
+    const colH = -3.6 - groundY
+    tileBox(g, concreteMat, -8.4, groundY + colH * 0.5, pz, 2.8, colH, 1.6, 6)
+    if (pz === -116) {
+      box(g, chainageMat, -1.52, -0.52, pz, 0.02, 0.34, 0.56, 0, Math.PI / 2, 0)
+    }
+  }
+  // North 4-track station approach portal bents (z = +80, +96, +108) aligned to deck.ts pierXs
+  for (const pz of [80, 96, 108]) {
+    tileBox(g, concreteMat, -8.4, -2.7, pz, 34.4, 1.1, 1.45, 6)
+    const colH = -3.25 - groundY
+    for (const px of [-21.8, -11.8, -5.8, 4.8]) {
+      tileBox(g, concreteMat, px, groundY + colH * 0.5, pz, 1.25, colH, 1.25, 4)
+      blockAt(px, pz, 1.4, 1.4, groundY, groundY + 3.2)
+    }
+  }
+
+  // Overhead catenary portals along extended viaduct (matching deck width at each Z)
+  for (const pz of [
+    -312, -292, -272, -252, -232, -212, -192, -172, -152, -132, -112, -92, -74, 80, 96, 108, 126, 146, 164, 184, 206, 226,
+    244, 264, 284, 304
+  ]) {
+    let halfSpan = 6.65
+    if (pz >= 80 && pz <= 108) halfSpan = 18.05
+    else if (pz === -74) halfSpan = 16.0
+    else if (pz === -92) halfSpan = 9.7
     for (const s of [-1, 1]) {
-      const lx = -8.4 + s * 12.34
-      for (let z = -36; z <= 36; z += 12) {
-        box(g, lampGlow, lx, cy + 0.16, z, 0.04, 0.58, 7.2)
-        box(g, silver, lx, -1.9, z, 0.26, 1.25, 0.26)
-      }
+      rod(g, silver, -8.4 + s * halfSpan, -0.6, pz, -8.4 + s * halfSpan, 5.25, pz, 0.09, 6)
     }
+    rod(g, silver, -8.4 - halfSpan, 5.2, pz, -8.4 + halfSpan, 5.2, pz, 0.095, 6)
   }
 
-  // 4. Upgraded Covered Metro Line 1 Pedestrian Skybridge branching East (z = -14, landing plaza x = 30.6)
-  {
-    const sbZ = -14
-    const deckY = -3.15
-    tileBox(g, concreteMat, 16.6, deckY, sbZ, 26.0, 0.42, 4.4, 5)
-    box(g, glassRail, 16.6, deckY + 0.72, sbZ + 2.14, 26.0, 1.02, 0.04)
-    box(g, glassRail, 16.6, deckY + 0.72, sbZ - 2.14, 26.0, 1.02, 0.04)
-    rod(g, silver, 3.6, deckY + 1.24, sbZ + 2.14, 29.6, deckY + 1.24, sbZ + 2.14, 0.035, 6)
-    rod(g, silver, 3.6, deckY + 1.24, sbZ - 2.14, 29.6, deckY + 1.24, sbZ - 2.14, 0.035, 6)
-    for (let sx = 5.4; sx <= 29.0; sx += 3.9) {
-      tube(
-        g,
-        silver,
-        [
-          new T.Vector3(sx, deckY + 1.24, sbZ - 2.14),
-          new T.Vector3(sx, deckY + 2.55, sbZ - 1.5),
-          new T.Vector3(sx, deckY + 2.86, sbZ),
-          new T.Vector3(sx, deckY + 2.55, sbZ + 1.5),
-          new T.Vector3(sx, deckY + 1.24, sbZ + 2.14)
-        ],
-        0.065,
-        10,
+  // Cau Metro Sai Gon V-Shaped Reinforced Concrete River Piers (z = +115..+255m, river surface y = -12.6m)
+  for (const pz of [126, 164, 206, 244]) {
+    // Boat-guard concrete pile cap emerging cleanly above river water (-12.6m)
+    tileBox(g, bridgeConcrete, -8.4, -12.4, pz, 13.8, 2.8, 4.4, 5)
+    // Triangular East-West cutwaters resisting river current
+    box(g, bridgeConcrete, -15.3, -12.4, pz, 2.6, 2.6, 2.6, 0, Math.PI / 4, 0)
+    box(g, bridgeConcrete, -1.5, -12.4, pz, 2.6, 2.6, 2.6, 0, Math.PI / 4, 0)
+
+    // Balanced-cantilever pier table cap & haunched concrete soffit under box girder
+    tileBox(g, bridgeConcrete, -8.4, -2.1, pz, 11.8, 1.35, 10.6, 6)
+    for (const dz of [-1, 1]) {
+      const haunch = tileBox(g, concreteMat, -8.4, -1.9, pz + dz * 7.5, 7.6, 0.9, 5.2, 5)
+      haunch.rotation.x = dz * -0.18
+    }
+
+    // Twin pairs of splayed V-pier legs rising from y = -11.3m up to y = -2.2m
+    for (const px of [-11.5, -5.3]) {
+      for (const s of [-1, 1]) {
+        const legGeo = rodGeo(px, -11.3, pz + s * 0.75, px, -2.2, pz + s * 4.4, 0.72, 6)
+        const leg = new T.Mesh(legGeo, concreteMat)
+        leg.castShadow = true
+        leg.receiveShadow = true
+        g.add(leg)
+      }
+      // Tie collar midway up the V-pier
+      tileBox(g, concreteMat, px, -7.2, pz, 1.15, 0.65, 4.6, 4)
+    }
+    tileBox(g, concreteMat, -8.4, -5.2, pz - 2.9, 6.2, 0.8, 0.9, 4)
+    tileBox(g, concreteMat, -8.4, -5.2, pz + 2.9, 6.2, 0.8, 0.9, 4)
+  }
+
+  // =========================================================================
+  // 3. 8-Lane Dien Bien Phu (x = -58..-29m) & Parallel Cau Sai Gon 1 & 2 (x = -56..-29m)
+  //    Using sampleDienBienPhuY(z) smoothly with ZERO arch ribs / suspender cables!
+  // =========================================================================
+  const dbpZSamples: number[] = [-320, -180, -60, 45]
+  for (let z = 50; z <= 115; z += 5) dbpZSamples.push(z)
+  dbpZSamples.push(150, 185, 220, 255)
+  for (let z = 260; z <= 325; z += 5) dbpZSamples.push(z)
+  dbpZSamples.push(395, 470)
+
+  // Two parallel carriageways: Cau Sai Gon 1 (West: x in [-57.0, -43.8]) & Cau Sai Gon 2 (East: x in [-42.2, -28.8])
+  // Matching life.ts lanes (-54.5, -50.2, -45.8) and (-39.5, -35.2, -31.0) with >0.6m barrier clearance
+  const outerShoulder = (z: number) => (z <= 45 || z >= 325 ? 1.0 : z < 60 ? 1 - (z - 45) / 15 : z > 310 ? (z - 310) / 15 : 0)
+  const dashUnit = new T.BoxGeometry(1, 1, 1)
+
+  for (const isEastBridge of [false, true]) {
+    // Structural concrete deck & prestressed trapezoidal box-girder soffit
+    const deckGeo = buildSweptProfile(
+      dbpZSamples,
+      z => {
+        const y = sampleDienBienPhuY(z)
+        const sh = outerShoulder(z)
+        const xL = isEastBridge ? -42.2 : -57.0 - sh
+        const xR = isEastBridge ? -28.8 : -43.8
+        const cx = (xL + xR) * 0.5
+        const isElevated = z > 58 && z < 312
+        const soffitY = isElevated ? y - 1.95 : groundY - 0.18
+        const bHalf = isElevated ? 3.5 : (xR - xL) * 0.5
+        return [
+          [xL, y],
+          [xR, y],
+          [xR, y - 0.42],
+          [cx + bHalf, soffitY],
+          [cx - bHalf, soffitY],
+          [xL, y - 0.42]
+        ]
+      },
+      8
+    )
+    const deckMesh = new T.Mesh(deckGeo, bridgeConcrete)
+    deckMesh.castShadow = true
+    deckMesh.receiveShadow = true
+    g.add(deckMesh)
+
+    // Smooth asphalt wearing course
+    const roadGeo = buildSweptProfile(
+      dbpZSamples,
+      z => {
+        const y = sampleDienBienPhuY(z) + 0.024
+        const xL = isEastBridge ? -41.75 : -56.45
+        const xR = isEastBridge ? -29.25 : -44.25
+        return [
+          [xL, y],
+          [xR, y],
+          [xR, y - 0.03],
+          [xL, y - 0.03]
+        ]
+      },
+      7
+    )
+    const roadMesh = new T.Mesh(roadGeo, asphaltMat)
+    roadMesh.receiveShadow = true
+    g.add(roadMesh)
+
+    // Outer & inner concrete Jersey parapet barriers on elevated ramps & Cau Sai Gon 1 & 2
+    const bridgeRampZs = dbpZSamples.filter(z => z >= 45 && z <= 325)
+    for (const bx of isEastBridge ? [-41.95, -29.05] : [-56.75, -44.0]) {
+      const barrierGeo = buildSweptProfile(
+        bridgeRampZs,
+        z => {
+          const y = sampleDienBienPhuY(z)
+          return [
+            [bx - 0.2, y + 0.92],
+            [bx + 0.2, y + 0.92],
+            [bx + 0.25, y],
+            [bx - 0.25, y]
+          ]
+        },
+        4
+      )
+      const bm = new T.Mesh(barrierGeo, curbMat)
+      bm.castShadow = true
+      bm.receiveShadow = true
+      g.add(bm)
+    }
+
+    // Continuous lane edge lines (yellow inner median line, white outer curb line) + dashed white lane dividers
+    for (const [lx, mat] of [
+      [isEastBridge ? -41.55 : -44.45, yellowLine],
+      [isEastBridge ? -29.45 : -56.25, laneWhite]
+    ] as [number, T.Material][]) {
+      const lineGeo = buildSweptProfile(
+        dbpZSamples,
+        z => {
+          const y = sampleDienBienPhuY(z) + 0.034
+          return [
+            [lx - 0.07, y],
+            [lx + 0.07, y],
+            [lx + 0.07, y - 0.015],
+            [lx - 0.07, y - 0.015]
+          ]
+        },
         6
       )
+      g.add(new T.Mesh(lineGeo, mat))
     }
-    box(g, paint(0xeef2f5, 0.48, 0.22), 16.6, deckY + 2.9, sbZ, 26.0, 0.1, 4.5)
-    box(g, lampGlow, 16.6, deckY + 2.74, sbZ, 24.4, 0.05, 0.24)
-    // Skybridge sidewalk support pier & East Entrance Pavilion with stepped stairs down to groundY
-    tileBox(g, concreteMat, 22.6, (deckY + groundY) * 0.5, sbZ, 1.5, deckY - groundY, 2.2, 4)
-    tileBox(g, concreteMat, 30.6, (deckY + 3.0 + groundY) * 0.5, sbZ, 4.4, deckY + 3.0 - groundY, 6.4, 4)
-    box(g, metroBlue, 28.38, deckY + 1.85, sbZ, 0.14, 0.55, 6.2)
-    box(g, paint(0xf8fafc, 0.4, 0.1, 0.4), 28.3, deckY + 1.85, sbZ, 0.04, 0.36, 4.4)
-    for (let st = 0; st < 12; st++) {
-      const fy = groundY + 0.35 + st * 0.36
-      const fz = sbZ + 2.9 - st * 0.44
-      box(g, concreteMat, 28.2, fy, fz, 2.2, 0.24, 0.46)
-    }
-  }
 
-  // 5. Vo Nguyen Giap / Dien Bien Phu 10-Lane Boulevard, z=-24 & z=+44 Cross-Streets, Full Markings & Crosswalks
-  const crossZs = [-24, 44]
-  const nsCarriageways: [number, number][] = [
-    [-32.6, 11.2],
-    [-8.4, 11.6],
-    [15.6, 11.2]
-  ]
-  const nsSpans: [number, number][] = [
-    [-215, -30.5],
-    [-17.5, 37.5],
-    [50.5, 120]
-  ]
-  for (const [rx, rw] of nsCarriageways) {
-    paving(g, asphaltMat, rx, groundY + 0.02, -47.5, rw, 335, 7)
-    for (const [z0, z1] of nsSpans) {
-      const spanLen = z1 - z0
-      const zMid = (z0 + z1) * 0.5
-      // Continuous white outer curb line + yellow inner median edge line + 2 dashed lane dividers (3 lanes)
-      box(g, laneWhite, rx + rw * 0.5 - 0.32, groundY + 0.032, zMid, 0.12, 0.015, spanLen)
-      box(g, yellowLine, rx - rw * 0.5 + 0.32, groundY + 0.032, zMid, 0.12, 0.015, spanLen)
-      for (const laneOff of [-rw * 0.17, rw * 0.17]) {
-        for (let z = z0 + 4; z <= z1 - 4; z += 9) {
-          box(g, laneWhite, rx + laneOff, groundY + 0.032, z, 0.12, 0.015, 3.8)
-        }
+    const dashGeos: T.BufferGeometry[] = []
+    for (const lx of isEastBridge ? [-37.35, -33.1] : [-52.35, -48.0]) {
+      for (let dz = -310; dz <= 455; dz += 10) {
+        const y0 = sampleDienBienPhuY(dz) + 0.034
+        const y1 = sampleDienBienPhuY(dz + 4) + 0.034
+        const slope = Math.atan2(y1 - y0, 4)
+        dashGeos.push(xformGeo(dashUnit, lx, (y0 + y1) * 0.5, dz + 2, 0.12, 0.015, 4.0, -slope, 0, 0))
       }
     }
-    // Thick white stop bars & 9-stripe Zebra Crosswalks framing z = -24 and z = +44 intersections
-    for (const cz of crossZs) {
-      for (const dir of [-1, 1]) {
-        const stopZ = cz + dir * 9.8
-        const walkZ = cz + dir * 7.6
-        box(g, laneWhite, rx, groundY + 0.034, stopZ, rw - 1.1, 0.016, 0.42)
-        const stripes = Math.floor((rw - 1.2) / 1.1)
-        for (let si = 0; si < stripes; si++) {
-          const sx = rx - (stripes - 1) * 0.55 + si * 1.1
-          box(g, laneWhite, sx, groundY + 0.034, walkZ, 0.48, 0.016, 2.8)
-        }
-        // White forward pavement directional arrow before stop bar
-        const arrZ = stopZ + dir * 5.2
-        box(g, laneWhite, rx, groundY + 0.034, arrZ, 0.16, 0.014, 2.1)
-        box(g, laneWhite, rx, groundY + 0.034, arrZ - dir * 1.15, 0.46, 0.014, 0.55)
-      }
-    }
+    const mergedDash = mergeGeometries(dashGeos, false)
+    for (const dg of dashGeos) dg.dispose()
+    if (mergedDash) g.add(new T.Mesh(mergedDash, laneWhite))
   }
-  // Under-viaduct concrete aprons & raised shoulder curbs (x = 9.5 & x = -26.5) framing outer express lanes
-  for (const [z0, z1] of nsSpans) {
-    const spanLen = z1 - z0
-    const zMid = (z0 + z1) * 0.5
-    paving(g, sidewalkMat, 5.4, groundY + 0.03, zMid, 7.6, spanLen, 4)
-    paving(g, sidewalkMat, -22.3, groundY + 0.03, zMid, 7.6, spanLen, 4)
-    box(g, curbMat, 9.5, groundY + 0.14, zMid, 0.6, 0.28, spanLen)
-    box(g, curbMat, -26.5, groundY + 0.14, zMid, 0.6, 0.28, spanLen)
-  }
+  dashUnit.dispose()
 
-  // East-West Cross-Streets at z = -24 and z = +44 (x = -130..+130) + Crosswalk Stripes & Centerlines
-  for (const cz of crossZs) {
-    paving(g, asphaltMat, -20, groundY + 0.025, cz, 260, 11.4, 7)
-    for (const ewSide of [-1, 1]) {
-      const ewX = ewSide > 0 ? 79 : -96
-      paving(g, sidewalkMat, ewX, groundY + 0.12, cz - 7.3, 108, 3.2, 5)
-      paving(g, sidewalkMat, ewX, groundY + 0.12, cz + 7.3, 108, 3.2, 5)
-      box(g, curbMat, ewX, groundY + 0.14, cz - 5.7, 108, 0.28, 0.34)
-      box(g, curbMat, ewX, groundY + 0.14, cz + 5.7, 108, 0.28, 0.34)
-    }
-    for (let x = -135; x <= 105; x += 8.5) {
-      if ((x > -40 && x < -25.5) || (x > -15.5 && x < -1.5) || (x > 9.0 && x < 22.5)) continue
-      box(g, yellowLine, x, groundY + 0.035, cz, 3.6, 0.015, 0.14)
-    }
-    for (const mouthX of [-39.6, 22.6]) {
-      box(g, laneWhite, mouthX + (mouthX > 0 ? 2.4 : -2.4), groundY + 0.036, cz, 0.4, 0.016, 9.8)
-      for (let zi = -3.8; zi <= 3.8; zi += 1.25) {
-        box(g, laneWhite, mouthX, groundY + 0.036, cz + zi, 2.6, 0.016, 0.48)
-      }
-    }
-    for (const midX of [-58, 48]) {
-      box(g, laneWhite, midX - 2.6, groundY + 0.036, cz - 2.7, 0.36, 0.016, 4.8)
-      box(g, laneWhite, midX + 2.6, groundY + 0.036, cz + 2.7, 0.36, 0.016, 4.8)
-      for (let zi = -3.8; zi <= 3.8; zi += 1.25) {
-        box(g, laneWhite, midX, groundY + 0.036, cz + zi, 2.8, 0.016, 0.5)
-      }
-    }
-  }
-
-  // 6. 3D Concrete Jersey Median Barriers, Landscaped Medians & Tiled Curb Sidewalks + Grates + Tree Planters
-  const barrierSpans: [number, number][] = [
-    [-195, -31.8],
-    [-16.2, 36.2],
-    [51.8, 114]
-  ]
-  for (const mx of [0, -16.8]) {
-    for (const [z0, z1] of barrierSpans) {
-      const len = z1 - z0
-      const zMid = (z0 + z1) * 0.5
-      box(g, curbMat, mx, groundY + 0.15, zMid, 3.3, 0.3, len)
-      box(g, medianSoil, mx, groundY + 0.32, zMid, 2.0, 0.1, len - 2)
-      for (const ms of [-1.45, 1.45]) {
-        box(g, bridgeConcrete, mx + ms, groundY + 0.38, zMid, 0.42, 0.24, len)
-        box(g, curbMat, mx + ms, groundY + 0.65, zMid, 0.22, 0.34, len)
-      }
-      // Anti-glare green paddles along near median top
-      if (len > 40) {
-        for (let vz = Math.max(z0 + 4, -72); vz <= Math.min(z1 - 4, 88); vz += 5.5) {
-          box(g, greenVane, mx + 1.45, groundY + 0.96, vz, 0.06, 0.34, 0.24)
-        }
-      }
-    }
-  }
-
-  for (const [sx, sw, cxEdge] of [
-    [23.6, 4.8, 21.2],
-    [-40.6, 4.8, -38.2]
-  ] as [number, number, number][]) {
-    for (const [z0, z1] of [
-      [-185, -30.0],
-      [-18.0, 38.0],
-      [50.0, 116]
+  // Solid MSE concrete abutment walls on land approach ramps (z = 45..66 & z = 304..325)
+  for (const [za, zb] of [
+    [45, 66],
+    [304, 325]
+  ]) {
+    const rampZ = [za, za + 7, za + 14, zb]
+    for (const [xL, xR] of [
+      [-56.8, -44.0],
+      [-42.0, -29.0]
     ]) {
-      const len = z1 - z0
-      const zMid = (z0 + z1) * 0.5
-      paving(g, sidewalkMat, sx, groundY + 0.12, zMid, sw, len, 4.5)
-      box(g, curbMat, cxEdge, groundY + 0.14, zMid, 0.42, 0.28, len)
-      for (let dz = Math.max(z0 + 6, -96); dz <= Math.min(z1 - 6, 96); dz += 16) {
-        box(g, drainIron, cxEdge + (sx > 0 ? 0.35 : -0.35), groundY + 0.14, dz, 0.42, 0.04, 0.72)
+      const wallGeo = buildSweptProfile(
+        rampZ,
+        z => {
+          const y = sampleDienBienPhuY(z) - 0.35
+          return [
+            [xL, y],
+            [xR, y],
+            [xR, groundY],
+            [xL, groundY]
+          ]
+        },
+        6
+      )
+      const wm = new T.Mesh(wallGeo, concreteMat)
+      wm.castShadow = true
+      wm.receiveShadow = true
+      g.add(wm)
+    }
+  }
+
+  // Cau Sai Gon 1 & 2 Twin Reinforced-Concrete Approach & River Piers (z = 74..298m)
+  for (const pz of [74, 98, 128, 162, 190, 218, 246, 274, 298]) {
+    const deckY = sampleDienBienPhuY(pz)
+    const inRiver = pz >= 120 && pz <= 250
+    const baseFootY = inRiver ? -14.2 : groundY
+    const capY = deckY - 2.3
+    for (const cx of [-50.4, -35.5]) {
+      tileBox(g, concreteMat, cx, capY, pz, 9.8, 1.15, 2.2, 5)
+      if (inRiver) {
+        tileBox(g, bridgeConcrete, cx, -12.4, pz, 10.6, 2.6, 3.6, 5)
+      }
+      const colH = capY - 0.5 - baseFootY
+      for (const sx of [-2.8, 2.8]) {
+        tileBox(g, concreteMat, cx + sx, baseFootY + colH * 0.5, pz, 1.75, colH, 1.75, 5)
       }
     }
-    // Stainless corner pedestrian safety bollards at crosswalks
-    for (const cz of crossZs) {
-      for (const dir of [-1, 1]) {
-        for (let bi = 0; bi < 3; bi++) {
-          const bx = cxEdge + (sx > 0 ? 0.45 + bi * 1.15 : -0.45 - bi * 1.15)
-          const bz = cz + dir * 6.3
-          rod(g, silver, bx, groundY + 0.14, bz, bx, groundY + 0.94, bz, 0.055, 6)
-          rod(g, yellowLine, bx, groundY + 0.78, bz, bx, groundY + 0.9, bz, 0.058, 6)
+  }
+
+  // Land Median Barrier along x = -43.0m (z <= 45 and z >= 325) + High-Mast Twin-Arm Streetlamps along x = -43.0m
+  for (const [z0, z1] of [
+    [-320, 45],
+    [325, 470]
+  ]) {
+    const len = z1 - z0
+    const zMid = (z0 + z1) * 0.5
+    box(g, curbMat, -43.0, groundY + 0.36, zMid, 1.2, 0.72, len)
+    for (let vz = Math.max(z0 + 4, -140); vz <= Math.min(z1 - 4, 420); vz += 6) {
+      box(g, greenVane, -43.0, groundY + 0.88, vz, 0.08, 0.3, 0.22)
+    }
+  }
+  for (let lz = -260; lz <= 420; lz += 26) {
+    if (Math.abs(lz + 14.2) < 6) continue
+    const baseY = sampleDienBienPhuY(lz) + 0.72
+    rod(g, silver, -43.0, baseY, lz, -43.0, baseY + 7.2, lz, 0.1, 6)
+    for (const side of [-1, 1]) {
+      rod(g, silver, -43.0, baseY + 7.1, lz, -43.0 + side * 2.1, baseY + 7.65, lz, 0.055, 5)
+      box(g, metal, -43.0 + side * 2.15, baseY + 7.62, lz, 0.76, 0.15, 0.34)
+      box(g, lampGlow, -43.0 + side * 2.15, baseY + 7.53, lz, 0.64, 0.06, 0.28)
+    }
+  }
+
+  // Green Highway Overhead Gantries over Dien Bien Phu (pillars outside active lanes [-56, -29])
+  for (const gz of [-74, 348]) {
+    const gy = sampleDienBienPhuY(gz)
+    rod(g, silver, -58.4, gy, gz, -58.4, gy + 6.8, gz, 0.16, 8)
+    rod(g, silver, -28.0, gy, gz, -28.0, gy + 6.8, gz, 0.16, 8)
+    rod(g, silver, -58.4, gy + 6.65, gz, -28.0, gy + 6.65, gz, 0.13, 8)
+    for (const sx of [-50.4, -35.5]) {
+      box(g, metal, sx, gy + 6.7, gz, 6.2, 1.65, 0.16)
+      box(g, highwaySignMat, sx, gy + 6.7, gz - 0.09, 6.0, 1.5, 0.02, 0, Math.PI, 0)
+      box(g, highwaySignMat, sx, gy + 6.7, gz + 0.09, 6.0, 1.5, 0.02)
+    }
+  }
+
+  // =========================================================================
+  // 4. 4-Lane Nguyen Huu Canh (x = +14..+29m), Signalized Crosswalk (z = -14.2m) & Bus Shelters
+  // =========================================================================
+  // Active travel lanes x in [+15.5, +27.5] kept 100% clear of static props/vehicles!
+  paving(g, asphaltMat, 21.5, groundY + 0.015, -105, 15.0, 428, 7)
+  // West sidewalk buffer between Ground G Plaza (x = +9) and Nguyen Huu Canh curb (x = +14)
+  paving(g, sidewalkMat, 11.5, groundY + 0.06, -105, 5.2, 428, 4.5)
+  // Raised curbs along x = +14.0 & x = +29.2 (broken cleanly at z = -14.2 crosswalk curb ramps)
+  for (const [z0, z1] of [
+    [-318, -16.8],
+    [-11.6, 106]
+  ]) {
+    const len = z1 - z0
+    const zm = (z0 + z1) * 0.5
+    box(g, curbMat, 14.0, groundY + 0.12, zm, 0.4, 0.24, len)
+    box(g, curbMat, 29.2, groundY + 0.12, zm, 0.4, 0.24, len)
+  }
+  // East-West Riverfront Connector Drive north of East Commerce Plaza (z = +102, x = +29..+185)
+  paving(g, asphaltMat, 106, groundY + 0.02, 102, 156, 10.4, 7)
+  box(g, yellowLine, 106, groundY + 0.032, 102, 152, 0.015, 0.12)
+
+  // Nguyen Huu Canh lane markings (double yellow center x = +21.5, outer white edges, dashed lane splits)
+  for (const [z0, z1] of [
+    [-318, -18.5],
+    [-9.8, 106]
+  ]) {
+    const len = z1 - z0
+    const zm = (z0 + z1) * 0.5
+    box(g, yellowLine, 21.38, groundY + 0.032, zm, 0.1, 0.015, len)
+    box(g, yellowLine, 21.62, groundY + 0.032, zm, 0.1, 0.015, len)
+    box(g, laneWhite, 14.7, groundY + 0.032, zm, 0.12, 0.015, len)
+    box(g, laneWhite, 28.3, groundY + 0.032, zm, 0.12, 0.015, len)
+    for (const lx of [17.6, 25.4]) {
+      for (let dz = z0 + 4; dz <= z1 - 4; dz += 9) {
+        box(g, laneWhite, lx, groundY + 0.032, dz, 0.12, 0.015, 3.8)
+      }
+    }
+  }
+
+  // Signalized Pedestrian Zebra Crosswalk at z = -14.2m (traffic poles, crosswalk arms, tactile curb ramps — life.ts adds blinking LEDs!)
+  {
+    const cwZ = -14.2
+    for (let sx = 14.9; sx <= 28.1; sx += 1.2) {
+      box(g, laneWhite, sx, groundY + 0.034, cwZ, 0.56, 0.016, 4.0)
+    }
+    // Stop bars & approach arrows
+    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 4.2, 6.2, 0.016, 0.42)
+    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 4.2, 6.2, 0.016, 0.42)
+    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 8.5, 0.18, 0.014, 2.2)
+    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 7.3, 0.52, 0.014, 0.55)
+    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 8.5, 0.18, 0.014, 2.2)
+    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 7.3, 0.52, 0.014, 0.55)
+
+    // Tactile yellow curb ramps on both curbs (x = 14.0 & x = 29.2)
+    for (const [rx, dirX] of [
+      [13.8, 1],
+      [29.4, -1]
+    ] as [number, number][]) {
+      box(g, sidewalkMat, rx, groundY + 0.06, cwZ, 0.9, 0.12, 4.4, 0, 0, -dirX * 0.08)
+      box(g, yellowLine, rx - dirX * 0.15, groundY + 0.125, cwZ, 0.42, 0.02, 4.0)
+    }
+
+    // 4 Corner Traffic Signal Poles + Crosswalk Arms + Pedestrian Push-Button Posts
+    const crosswalkSign = label(128, 128, c => {
+      c.fillStyle = '#0369a1'
+      c.fillRect(0, 0, 128, 128)
+      c.strokeStyle = '#ffffff'
+      c.lineWidth = 6
+      c.strokeRect(6, 6, 116, 116)
+      c.fillStyle = '#ffffff'
+      c.font = 'bold 26px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('ĐI BỘ', 64, 46)
+      c.fillText('WALK', 64, 86)
+    })
+    for (const [poleX, armEndX, poleZ] of [
+      [13.4, 20.5, cwZ + 3.0],
+      [29.7, 22.5, cwZ - 3.0]
+    ] as [number, number, number][]) {
+      rod(g, silver, poleX, groundY, poleZ, poleX, groundY + 5.3, poleZ, 0.1, 8)
+      rod(g, silver, poleX, groundY + 5.05, poleZ, armEndX, groundY + 5.05, poleZ, 0.07, 6)
+      box(g, darkSteel, poleX, groundY + 2.45, poleZ, 0.26, 0.56, 0.22)
+      box(g, crosswalkSign, poleX + Math.sign(21.5 - poleX) * 0.14, groundY + 2.45, poleZ, 0.02, 0.44, 0.44, 0, Math.PI / 2, 0)
+      box(g, yellowLine, poleX, groundY + 1.15, poleZ, 0.14, 0.22, 0.16)
+    }
+    for (const [pedX, pedZ] of [
+      [13.4, cwZ - 3.0],
+      [29.7, cwZ + 3.0]
+    ]) {
+      rod(g, silver, pedX, groundY, pedZ, pedX, groundY + 3.1, pedZ, 0.065, 6)
+      box(g, darkSteel, pedX, groundY + 2.45, pedZ, 0.24, 0.52, 0.2)
+      box(g, crosswalkSign, pedX + Math.sign(21.5 - pedX) * 0.13, groundY + 2.45, pedZ, 0.02, 0.42, 0.42, 0, Math.PI / 2, 0)
+      box(g, yellowLine, pedX, groundY + 1.15, pedZ, 0.14, 0.22, 0.16)
+    }
+
+    // Stainless corner safety bollards flanking crosswalk
+    for (const [bxBase, dir] of [
+      [13.5, -1],
+      [29.6, 1]
+    ] as [number, number][]) {
+      for (const bz of [cwZ - 2.6, cwZ + 2.6]) {
+        rod(g, silver, bxBase + dir * 0.2, groundY + 0.12, bz, bxBase + dir * 0.2, groundY + 0.94, bz, 0.055, 6)
+        rod(g, yellowLine, bxBase + dir * 0.2, groundY + 0.78, bz, bxBase + dir * 0.2, groundY + 0.9, bz, 0.058, 6)
+      }
+    }
+  }
+
+  // Green Highway Gantry spanning Nguyen Huu Canh at z = -72m
+  {
+    const gz = -72
+    rod(g, silver, 13.4, groundY, gz, 13.4, groundY + 6.4, gz, 0.14, 8)
+    rod(g, silver, 29.6, groundY, gz, 29.6, groundY + 6.4, gz, 0.14, 8)
+    rod(g, silver, 13.4, groundY + 6.3, gz, 29.6, groundY + 6.3, gz, 0.11, 8)
+    box(g, metal, 21.5, groundY + 6.35, gz, 5.8, 1.55, 0.14)
+    box(g, highwaySignMat, 21.5, groundY + 6.35, gz - 0.08, 5.6, 1.4, 0.02, 0, Math.PI, 0)
+    box(g, highwaySignMat, 21.5, groundY + 6.35, gz + 0.08, 5.6, 1.4, 0.02)
+  }
+
+  // Nguyen Huu Canh High-Mast Twin-Side Streetlamps (exteriorEmissive: true) & Tree Planters
+  for (let z = -152; z <= 96; z += 22) {
+    for (const [lx, armDir] of [
+      [13.3, 1],
+      [29.7, -1]
+    ] as [number, number][]) {
+      if (Math.abs(z + 14.2) < 9.5) continue
+      rod(g, silver, lx, groundY, z, lx, groundY + 7.2, z, 0.09, 7)
+      rod(g, silver, lx, groundY + 7.1, z, lx + armDir * 1.85, groundY + 7.55, z, 0.055, 6)
+      box(g, metal, lx + armDir * 1.9, groundY + 7.5, z, 0.72, 0.15, 0.36)
+      box(g, lampGlow, lx + armDir * 1.9, groundY + 7.41, z, 0.6, 0.06, 0.32)
+    }
+    // Trees on West Nguyen Huu Canh curb buffer (x = 11.4, skipping skybridge & park edge)
+    const tz = z + 9.0
+    if (Math.abs(tz + 14.2) > 9.0 && tz < 60 && Math.abs(tz) > 58) {
+      box(g, planterBrick, 11.4, groundY + 0.24, tz, 1.4, 0.26, 1.4)
+      box(g, earthMat, 11.4, groundY + 0.36, tz, 1.18, 0.06, 1.18)
+      woodland.tree(11.4, groundY + 0.36, tz, 5.8 + rnd() * 2.0, true)
+    }
+  }
+
+  // Green HCMC Metro Bus Shelters (clear of crosswalk, stairs, and travel lanes)
+  const busHeaderMat = label(256, 64, c => {
+    c.fillStyle = '#15803d'
+    c.fillRect(0, 0, 256, 64)
+    c.fillStyle = '#ffffff'
+    c.font = 'bold 22px "DejaVu Sans", sans-serif'
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText('XE BUÝT METRO · BUS', 128, 32)
+  })
+  for (const [bx, bz, faceDir] of [
+    [30.4, 26.5, -1],
+    [30.4, -38.5, -1],
+    [-59.6, 24.0, 1]
+  ] as [number, number, number][]) {
+    box(g, darkSteel, bx - faceDir * 0.55, groundY + 1.4, bz, 0.12, 2.6, 4.0)
+    box(g, glassRail, bx - faceDir * 0.52, groundY + 1.4, bz, 0.04, 2.2, 3.6)
+    box(g, billboardMats[3], bx - faceDir * 0.48, groundY + 1.4, bz + 1.1, 0.03, 1.5, 1.0, 0, faceDir < 0 ? -Math.PI / 2 : Math.PI / 2, 0)
+    box(g, greenVane, bx + faceDir * 0.15, groundY + 2.75, bz, 1.9, 0.14, 4.4, 0, 0, faceDir * 0.06)
+    box(g, busHeaderMat, bx + faceDir * 1.1, groundY + 2.75, bz, 0.04, 0.24, 3.4, 0, faceDir < 0 ? -Math.PI / 2 : Math.PI / 2, 0)
+    box(g, silver, bx - faceDir * 0.18, groundY + 0.52, bz - 0.35, 0.46, 0.08, 1.9)
+    rod(g, silver, bx + faceDir * 0.5, groundY + 0.12, bz - 2.6, bx + faceDir * 0.5, groundY + 2.9, bz - 2.6, 0.045, 6)
+    box(g, metroBlue, bx + faceDir * 0.5, groundY + 2.55, bz - 2.6, 0.48, 0.56, 0.06)
+    blockAt(bx, bz, 1.8, 4.4, groundY, groundY + 2.8)
+  }
+
+  // =========================================================================
+  // 5. 110kV High-Voltage Steel Lattice Pylons & Cong Vien Da Cau Sai Gon (z = +66..+112m)
+  // =========================================================================
+  const pylonSteel = paint(0x7c8691, 0.44, 0.72)
+  const insulatorPorcelain = paint(0xdbeafe, 0.22, 0.15)
+  const cableMat = paint(0x1e2226, 0.75, 0.2)
+  const avRed = paint(0xdc2626, 0.42, 0.15)
+  const avWhite = paint(0xf1f5f9, 0.42, 0.12)
+
+  const pylonTipsW1 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 106, 0)
+  const pylonTipsW2 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 268, 0)
+  const pylonTipsW3 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 398, 0)
+  const pylonTipsE1 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, 4, groundY, 106, 0)
+  const pylonTipsE2 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, 4, groundY, 268, 0)
+
+  const addCatenarySpan = (a: T.Vector3, b: T.Vector3, sag: number) => {
+    const pts: T.Vector3[] = []
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8
+      const p = a.clone().lerp(b, t)
+      p.y -= sag * 4 * t * (1 - t)
+      pts.push(p)
+    }
+    tube(g, cableMat, pts, 0.045, 10, 4)
+  }
+  for (let i = 0; i < pylonTipsW1.length; i++) {
+    const sag = i === pylonTipsW1.length - 1 ? 3.2 : 4.6
+    addCatenarySpan(pylonTipsW1[i], pylonTipsW2[i], sag)
+    addCatenarySpan(pylonTipsW2[i], pylonTipsW3[i], sag * 0.8)
+    addCatenarySpan(pylonTipsE1[i], pylonTipsE2[i], sag)
+    // Cross-riverfront tie span high above bridges
+    addCatenarySpan(pylonTipsW1[i], pylonTipsE1[i], 2.2)
+  }
+
+  // Cong Vien Da Cau Sai Gon Riverside Park (z = +66..+112m, keeping active bridge ramps & Nguyen Huu Canh open)
+  {
+    const grassParkMat = paint(0x3a6e32, 0.92, 0.02)
+    const pathStoneMat = paint(0xc4b8a8, 0.85, 0.04)
+    // Riverfront granite promenade & concrete balustrade along South Saigon River edge (z = 107..114m)
+    paving(g, pathStoneMat, -18, groundY + 0.08, 110.0, 148, 7.2, 4)
+    box(g, curbMat, -18, groundY + 0.45, 113.8, 148, 0.9, 0.36)
+    rod(g, silver, -92, groundY + 1.1, 113.8, 56, groundY + 1.1, 113.8, 0.032, 6)
+    for (let px = -90; px <= 54; px += 3.0) {
+      rod(g, silver, px, groundY + 0.9, 113.8, px, groundY + 1.1, 113.8, 0.02, 5)
+    }
+
+    // Lush park lawns, curved stone walkways, benches & park post lamps (strictly outside x in [-58, -29] low ramp & [+14, +29] road!)
+    for (const [px, pw] of [
+      [-74, 24],
+      [-21, 12],
+      [6, 14],
+      [44, 26]
+    ] as [number, number][]) {
+      paving(g, grassParkMat, px, groundY + 0.05, 86, pw, 36, 6)
+      paving(g, pathStoneMat, px, groundY + 0.07, 86, 2.8, 36, 3)
+      for (const pz of [74, 92]) {
+        box(g, curbMat, px - 2.1, groundY + 0.32, pz, 0.55, 0.42, 1.8)
+        woodland.tree(px + (px < 0 ? -3.4 : 3.4), groundY + 0.06, pz + 2, 6.2 + rnd() * 2.4, true)
+        addPalmTree(g, leafMat, barkMat, px + (px < 0 ? 3.2 : -3.2), groundY + 0.06, pz - 4, 6.4 + rnd() * 1.8, rnd)
+      }
+      // Park post lamps (exteriorEmissive: true)
+      for (const pz of [70, 88, 106]) {
+        rod(g, darkSteel, px + 1.8, groundY + 0.06, pz, px + 1.8, groundY + 3.4, pz, 0.055, 6)
+        box(g, lampGlow, px + 1.8, groundY + 3.5, pz, 0.34, 0.32, 0.34)
+      }
+    }
+    // High-clearance trees under tall bridge spans near z = 104m (bridge deck at z=104 is y = -4.6m -> 6.6m clearance)
+    for (const [tx, tz] of [
+      [-62, 102],
+      [-22, 100],
+      [6, 102],
+      [36, 94],
+      [50, 78]
+    ]) {
+      woodland.tree(tx, groundY + 0.06, tz, 5.4, true)
+    }
+  }
+
+  // =========================================================================
+  // 6. Covered Planted Skybridge (y = -5.4m, z = -14.2m, ~106m total span)
+  //    East span: x = +7.8..+35.5m | Elevator #3: (34.2, -11.2..-1.0, -15.2)
+  //    West span: x = -68.5..-24.5m | East & West street stairs (z: -12.4 -> -3.2)
+  // =========================================================================
+  {
+    const sbZ = -14.2
+    const deckY = -5.4
+    const spans: [number, number][] = [
+      [7.8, 35.5],
+      [-68.5, -24.5]
+    ]
+
+    for (const [x0, x1] of spans) {
+      const len = x1 - x0
+      const xMid = (x0 + x1) * 0.5
+      const isEast = x0 > 0
+
+      // Main skybridge structural slab & granite surface
+      tileBox(g, concreteMat, xMid, deckY - 0.21, sbZ, len, 0.42, 4.4, 4)
+      box(g, metroBlue, xMid, deckY - 0.36, sbZ + 2.22, len, 0.14, 0.05)
+      box(g, metroBlue, xMid, deckY - 0.36, sbZ - 2.22, len, 0.14, 0.05)
+
+      // North glass balustrade & handrail (continuous)
+      box(g, glassRail, xMid, deckY + 0.58, sbZ - 1.85, len, 1.02, 0.04)
+      rod(g, silver, x0, deckY + 1.1, sbZ - 1.85, x1, deckY + 1.1, sbZ - 1.85, 0.035, 6)
+
+      // South glass balustrade (split cleanly around the street staircase opening at z = -12.4)
+      if (isEast) {
+        const lenA = 33.0 - x0
+        box(g, glassRail, x0 + lenA * 0.5, deckY + 0.58, sbZ + 1.85, lenA, 1.02, 0.04)
+        rod(g, silver, x0, deckY + 1.1, sbZ + 1.85, 33.0, deckY + 1.1, sbZ + 1.85, 0.035, 6)
+      } else {
+        const lenB = x1 - -65.8
+        box(g, glassRail, -65.8 + lenB * 0.5, deckY + 0.58, sbZ + 1.85, lenB, 1.02, 0.04)
+        rod(g, silver, -65.8, deckY + 1.1, sbZ + 1.85, x1, deckY + 1.1, sbZ + 1.85, 0.035, 6)
+      }
+
+      // Exterior planter troughs along both sides
+      for (const side of [-1, 1] as const) {
+        const pz = sbZ + side * 2.08
+        if (side > 0) {
+          const openStart = isEast ? 33.0 : -68.5
+          const openEnd = isEast ? 35.5 : -65.8
+          if (openStart > x0 + 0.2) box(g, planterBrick, (x0 + openStart) * 0.5, deckY + 0.22, pz, openStart - x0, 0.42, 0.42)
+          if (x1 > openEnd + 0.2) box(g, planterBrick, (openEnd + x1) * 0.5, deckY + 0.22, pz, x1 - openEnd, 0.42, 0.42)
+        } else {
+          box(g, planterBrick, xMid, deckY + 0.22, pz, len, 0.42, 0.42)
         }
       }
-    }
-  }
 
-  // 7. Traffic Signal Gantries (z = -24, z = +44), Bus Shelter, Cultural Quarter Archway & Highway Gantries
-  const signalRed = paint(0xef4444, 0.2, 0.1, 2.2)
-  const signalGreen = paint(0x22c55e, 0.2, 0.1, 2.2)
-  signalRed.userData.cityLamp = true
-  signalGreen.userData.cityLamp = true
-
-  for (const cz of crossZs) {
-    for (const [poleX, armEndX, sigZ, goGreen] of [
-      [21.3, 14.6, cz + 6.4, cz > 0],
-      [-38.4, -31.8, cz - 6.4, cz < 0]
-    ] as [number, number, number, boolean][]) {
-      rod(g, silver, poleX, groundY, sigZ, poleX, groundY + 6.3, sigZ, 0.1, 7)
-      rod(g, silver, poleX, groundY + 6.0, sigZ, armEndX, groundY + 6.0, sigZ, 0.07, 6)
-      for (const hx of [armEndX + Math.sign(poleX - armEndX) * 0.4, (poleX + armEndX) * 0.5]) {
-        box(g, darkSteel, hx, groundY + 5.7, sigZ, 0.32, 0.85, 0.22)
-        const dirFace = sigZ > cz ? 1 : -1
-        box(g, goGreen ? darkSteel : signalRed, hx, groundY + 5.95, sigZ + dirFace * 0.12, 0.18, 0.18, 0.03)
-        box(g, goGreen ? signalGreen : darkSteel, hx, groundY + 5.45, sigZ + dirFace * 0.12, 0.18, 0.18, 0.03)
+      // Steel portal arch frames + arched corrugated steel roof + warm soffit LED strip lights (exteriorEmissive: true)
+      const frameStep = 3.85
+      for (let sx = x0 + 1.1; sx <= x1 - 0.6; sx += frameStep) {
+        tube(
+          g,
+          silver,
+          [
+            new T.Vector3(sx, deckY + 0.1, sbZ - 1.9),
+            new T.Vector3(sx, deckY + 1.9, sbZ - 1.9),
+            new T.Vector3(sx, deckY + 2.75, sbZ - 1.1),
+            new T.Vector3(sx, deckY + 3.05, sbZ),
+            new T.Vector3(sx, deckY + 2.75, sbZ + 1.1),
+            new T.Vector3(sx, deckY + 1.9, sbZ + 1.9),
+            new T.Vector3(sx, deckY + 0.1, sbZ + 1.9)
+          ],
+          0.065,
+          12,
+          6
+        )
       }
+
+      // Curved corrugated steel roof deck
+      const archArc: [number, number][] = [
+        [-2.25, 2.08],
+        [-1.65, 2.58],
+        [-0.85, 2.95],
+        [0, 3.08],
+        [0.85, 2.95],
+        [1.65, 2.58],
+        [2.25, 2.08]
+      ]
+      const rPos: number[] = []
+      const rUv: number[] = []
+      for (let i = 0; i < archArc.length - 1; i++) {
+        const [zA, yA] = archArc[i]
+        const [zB, yB] = archArc[i + 1]
+        const p00 = [x0, deckY + yA, sbZ + zA]
+        const p10 = [x1, deckY + yA, sbZ + zA]
+        const p11 = [x1, deckY + yB, sbZ + zB]
+        const p01 = [x0, deckY + yB, sbZ + zB]
+        rPos.push(...p00, ...p10, ...p11, ...p00, ...p11, ...p01)
+        rUv.push(0, i / 6, len, i / 6, len, (i + 1) / 6, 0, i / 6, len, (i + 1) / 6, 0, (i + 1) / 6)
+      }
+      const rGeo = new T.BufferGeometry()
+      rGeo.setAttribute('position', new T.Float32BufferAttribute(rPos, 3))
+      rGeo.setAttribute('uv', new T.Float32BufferAttribute(rUv, 2))
+      rGeo.computeVertexNormals()
+      const roofMesh = new T.Mesh(rGeo, corrugatedRoofMat)
+      roofMesh.castShadow = true
+      roofMesh.receiveShadow = true
+      g.add(roofMesh)
+
+      // Continuous warm soffit LED strip lights tucked under roof ridge (exteriorEmissive: true)
+      box(g, darkSteel, xMid, deckY + 2.96, sbZ, len - 1.2, 0.06, 0.34)
+      box(g, skybridgeSoffitMat, xMid, deckY + 2.91, sbZ, len - 1.4, 0.04, 0.22)
+    }
+
+    // Lush green ferns & pink/magenta bougainvillea along both skybridge spans
+    buildSkybridgeFlora(g, spans, deckY, rnd)
+
+    // Skybridge Support Piers: portal bents straddling East crosswalk (x = 12.6, 31.2 at z = -17.2 & -11.2) + West piers
+    for (const px of [12.6, 31.2]) {
+      const pierH = deckY - 0.62 - groundY
+      for (const pz of [sbZ - 3.0, sbZ + 3.0]) {
+        tileBox(g, concreteMat, px, groundY + pierH * 0.5, pz, 0.78, pierH, 0.78, 4)
+        blockAt(px, pz, 0.9, 0.9, groundY, groundY + 4.5)
+      }
+      tileBox(g, concreteMat, px, deckY - 0.56, sbZ, 1.05, 0.52, 7.2, 4)
+    }
+    for (const px of [-27.2, -43.0, -61.5]) {
+      const pierH = deckY - 0.38 - groundY
+      const pw = px === -43.0 ? 1.02 : 1.25
+      tileBox(g, concreteMat, px, groundY + pierH * 0.5, sbZ, pw, pierH, 1.45, 4)
+      tileBox(g, concreteMat, px, deckY - 0.55, sbZ, pw + 0.85, 0.45, 3.6, 4)
+      if (px !== -43.0) blockAt(px, sbZ, pw + 0.15, 1.55, groundY, groundY + 4.5)
+    }
+
+    // Elevator #3 Glass Shaft at (34.2, -11.2..-1.0, -15.2)
+    {
+      const ex = 34.2
+      const ez = -15.2
+      const yBot = groundY
+      const yTop = -1.0
+      const h = yTop - yBot
+      const yMid = (yBot + yTop) * 0.5
+      // Corner steel mullions
+      for (const sx of [-0.98, 0.98]) {
+        for (const sz of [-0.98, 0.98]) {
+          box(g, darkSteel, ex + sx, yMid, ez + sz, 0.14, h, 0.14)
+        }
+      }
+      // Roof & base plinth
+      slab(g, darkSteel, ex, yTop - 0.15, ez, 2.15, 0.3, 2.15, 0.04)
+      slab(g, concreteMat, ex, yBot + 0.12, ez, 2.2, 0.24, 2.2, 0.03)
+      // Laminated glass shaft walls
+      box(g, glassRail, ex + 0.98, yMid, ez, 0.03, h - 0.4, 1.85)
+      box(g, glassRail, ex, yMid, ez - 0.98, 1.85, h - 0.4, 0.03)
+      box(g, glassRail, ex, yMid, ez + 0.98, 1.85, h - 0.4, 0.03)
+      box(g, glassRail, ex - 0.98, yMid, ez, 0.03, h - 0.4, 1.85)
+      // Elevator sliding door portals facing -X at G (-11.2) and 1F (-5.4)
+      for (const py of [groundY, deckY]) {
+        box(g, silver, ex - 1.0, py + 1.15, ez - 0.34, 0.05, 2.2, 0.66)
+        box(g, silver, ex - 1.0, py + 1.15, ez + 0.34, 0.05, 2.2, 0.66)
+        box(g, metroBlue, ex - 1.02, py + 2.38, ez, 0.08, 0.26, 2.04)
+      }
+      // Interior cab poised near mid-shaft
+      box(g, silver, ex, -7.8, ez, 1.62, 2.25, 1.62)
+      box(g, skybridgeSoffitMat, ex, -6.72, ez, 1.32, 0.04, 1.32)
+      blockAt(ex, ez, 2.2, 2.2, groundY, -1.0)
+    }
+
+    // East Street Staircase (x in [33.05, 35.35], z: -12.4 -> -3.2, y: -5.4 -> -11.2)
+    // West Street Staircase (x in [-68.35, -65.85], z: -12.4 -> -3.2, y: -5.4 -> -11.2)
+    for (const [sxCenter, sWidth, isEast] of [
+      [34.2, 2.3, true],
+      [-67.1, 2.45, false]
+    ] as [number, number, boolean][]) {
+      const steps = 28
+      const zTop = -12.4
+      const zBot = -3.2
+      const dz = (zBot - zTop) / steps
+      const dy = (groundY - deckY) / steps
+      for (let i = 0; i < steps; i++) {
+        const sy = deckY + (i + 0.5) * dy
+        const sz = zTop + (i + 0.5) * dz
+        box(g, concreteMat, sxCenter, sy - 0.11, sz, sWidth, 0.22, dz + 0.06)
+        box(g, yellowLine, sxCenter, sy + 0.006, sz + dz * 0.42, sWidth - 0.08, 0.014, 0.05)
+      }
+      // Diagonal stair stringer beams + upper structural canopy
+      const diagLen = Math.hypot(zBot - zTop, groundY - deckY)
+      const angle = Math.atan2(groundY - deckY, zBot - zTop)
+      for (const side of [-1, 1]) {
+        const rx = sxCenter + side * (sWidth * 0.5 - 0.04)
+        box(g, darkSteel, rx, (deckY + groundY) * 0.5 - 0.28, (zTop + zBot) * 0.5, 0.14, 0.34, diagLen, -angle, 0, 0)
+        // Glass railing & stainless handrail along stairs (east inner edge terminates cleanly above z=-4.5 so (32.8,-4.0) is open)
+        const railLen = isEast && side < 0 ? diagLen * 0.85 : diagLen
+        const railZ = isEast && side < 0 ? (zTop + zBot) * 0.5 - 0.65 : (zTop + zBot) * 0.5
+        const railY = isEast && side < 0 ? (deckY + groundY) * 0.5 + 0.42 : (deckY + groundY) * 0.5
+        box(g, glassRail, rx, railY + 0.55, railZ, 0.03, 0.95, railLen, -angle, 0, 0)
+        rod(g, silver, rx, deckY + 1.05, zTop, rx, (isEast && side < 0 ? groundY + 0.82 : groundY + 1.05), isEast && side < 0 ? zBot - 1.3 : zBot, 0.032, 6)
+      }
+      // Stair roof canopy
+      box(g, corrugatedRoofMat, sxCenter, (deckY + groundY) * 0.5 + 2.95, (zTop + zBot) * 0.5, sWidth + 0.4, 0.08, diagLen + 0.6, -angle, 0, 0)
+      box(g, skybridgeSoffitMat, sxCenter, (deckY + groundY) * 0.5 + 2.86, (zTop + zBot) * 0.5, 0.22, 0.04, diagLen - 1.0, -angle, 0, 0)
+      // Block walking underneath the low half of the stair soffit on Ground G (minY=-11.2, maxY=-8.0 leaves upper stairs free!)
+      blockAt(sxCenter, -8.5, sWidth - 0.15, 7.2, groundY, groundY + 3.2)
     }
   }
 
-  // Ga Tan Cang Bus Stop Shelter on East sidewalk (x = 22.8, z = 14.5)
+  // =========================================================================
+  // 7. Ground G (y = -11.2m) 350-Motorbike Parking Lot (x in [-24, +9], z in [-44, +44])
+  // =========================================================================
   {
-    const bx = 22.8
-    const bz = 14.5
-    box(g, darkSteel, bx + 0.65, groundY + 1.4, bz, 0.12, 2.6, 3.8)
-    box(g, glassRail, bx + 0.62, groundY + 1.4, bz, 0.04, 2.2, 3.5)
-    box(g, billboardMats[3], bx + 0.58, groundY + 1.4, bz + 1.1, 0.03, 1.5, 1.0, 0, -Math.PI / 2, 0)
-    box(g, metroBlue, bx - 0.15, groundY + 2.75, bz, 1.8, 0.12, 4.2, 0, 0, -0.06)
-    box(g, silver, bx + 0.25, groundY + 0.52, bz - 0.4, 0.46, 0.08, 1.8)
-    rod(g, silver, bx - 0.9, groundY + 0.12, bz - 2.4, bx - 0.9, groundY + 2.9, bz - 2.4, 0.045, 6)
-    box(g, metroBlue, bx - 0.9, groundY + 2.55, bz - 2.4, 0.48, 0.56, 0.06)
+    // East sidewalk apron bridging deck.ts granite slab (x = +10.5) to Nguyen Huu Canh curb (x = +14.0)
+    paving(g, sidewalkMat, 12.25, groundY + 0.014, -6, 3.5, 128, 4)
+
+    // White parking stall lines & steel shelter canopies in 4 quadrants (avoiding deck.ts piers at x = -21.8 & +4.8)
+    const stallGeos: T.BufferGeometry[] = []
+    const motoSlots: { x: number; y: number; z: number; ry: number; color: number }[] = []
+    const motoColors = [0x991b1b, 0x1e3a8a, 0xd8dde2, 0x1f2937, 0xf8fafc, 0x047857, 0x334155, 0xb45309]
+    const cubeUnit = new T.BoxGeometry(1, 1, 1)
+
+    const addParkingZone = (xMin: number, xMax: number, zMin: number, zMax: number, canopy: boolean) => {
+      const cx = (xMin + xMax) * 0.5
+      const cz = (zMin + zMax) * 0.5
+      const cw = xMax - xMin
+      const cd = zMax - zMin
+      paving(g, lotAsphaltMat, cx, groundY + 0.015, cz, cw + 0.4, cd + 0.6, 5)
+      if (canopy) {
+        box(g, paint(0x0284c7, 0.45, 0.35), cx, groundY + 2.85, cz, cw + 0.6, 0.08, cd + 0.6)
+        for (const px of [xMin + 0.4, xMax - 0.4]) {
+          for (const pz of [zMin + 1.0, zMax - 1.0]) {
+            rod(g, silver, px, groundY, pz, px, groundY + 2.85, pz, 0.065, 6)
+          }
+        }
+      }
+      // Row markings & parked motorbikes
+      for (let rz = zMin + 1.4; rz <= zMax - 1.4; rz += 4.2) {
+        stallGeos.push(xformGeo(cubeUnit, cx, groundY + 0.024, rz - 1.1, cw, 0.012, 0.08))
+        stallGeos.push(xformGeo(cubeUnit, cx, groundY + 0.024, rz + 1.1, cw, 0.012, 0.08))
+        for (let mx = xMin + 0.65; mx <= xMax - 0.65; mx += 0.92) {
+          stallGeos.push(xformGeo(cubeUnit, mx - 0.46, groundY + 0.024, rz, 0.06, 0.012, 2.2))
+          // Skip deck.ts station pier footprints along x = -21.8 & x = +4.8 at z = 0, +-16, +-32, +-48
+          const nearPier =
+            (Math.abs(mx + 21.8) < 1.55 || Math.abs(mx - 4.8) < 1.55) &&
+            (Math.abs(rz) < 2.2 || Math.abs(Math.abs(rz) - 16) < 2.2 || Math.abs(Math.abs(rz) - 32) < 2.2)
+          if (nearPier) continue
+          if (rnd() < 0.62 && motoSlots.length < 148) {
+            motoSlots.push({
+              x: mx + (rnd() - 0.5) * 0.08,
+              y: groundY + 0.018,
+              z: rz + (rnd() - 0.5) * 0.14,
+              ry: (mx < -12 ? 0.12 : -0.12) + (rnd() < 0.5 ? 0 : Math.PI) + (rnd() - 0.5) * 0.18,
+              color: motoColors[Math.floor(rnd() * motoColors.length)]
+            })
+          }
+        }
+      }
+      blockAt(cx, cz, cw, cd, groundY, groundY + 2.0)
+    }
+
+    addParkingZone(-23.0, -12.6, -42.5, -20.0, true)
+    addParkingZone(-23.0, -12.6, -9.0, 9.0, true)
+    addParkingZone(-23.0, -12.6, 12.0, 41.5, true)
+    addParkingZone(-1.2, 7.6, -42.5, -20.0, true)
+    addParkingZone(-1.2, 7.6, 12.0, 41.5, true)
+
+    const mergedStalls = mergeGeometries(stallGeos, false)
+    for (const sg of stallGeos) sg.dispose()
+    cubeUnit.dispose()
+    if (mergedStalls) g.add(new T.Mesh(mergedStalls, laneWhite))
+
+    buildInstancedMotorbikes(g, motoSlots, silver, darkSteel)
+
+    // Security Kiosk & Striped Entrance Barrier (clearly north of z = -17.5..-10.5 pedestrian crosswalk path!)
+    {
+      const kx = 6.6
+      const kz = 6.8
+      box(g, metroBlue, kx, groundY + 1.25, kz, 2.2, 2.4, 2.4)
+      box(g, paint(0xf8fafc, 0.45, 0.1), kx, groundY + 1.85, kz, 2.26, 0.9, 2.46)
+      box(g, glassRail, kx + 1.14, groundY + 1.65, kz, 0.04, 0.8, 1.8)
+      box(g, glassRail, kx, groundY + 1.65, kz + 1.24, 1.6, 0.8, 0.04)
+      slab(g, silver, kx, groundY + 2.55, kz, 2.6, 0.16, 2.8, 0.04)
+      const boothSign = label(256, 64, c => {
+        c.fillStyle = '#0077c8'
+        c.fillRect(0, 0, 256, 64)
+        c.fillStyle = '#facc15'
+        c.font = 'bold 20px "DejaVu Sans", sans-serif'
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillText('GIỮ XE MÁY · 350 CHỖ', 128, 32)
+      })
+      box(g, boothSign, kx + 1.16, groundY + 2.32, kz, 0.03, 0.42, 2.1, 0, Math.PI / 2, 0)
+      blockAt(kx, kz, 2.4, 2.6, groundY, groundY + 2.6)
+
+      // Striped parking boom gate at East driveway entrance (z = +10.8)
+      const bx = 8.4
+      const bz = 10.8
+      box(g, yellowLine, bx, groundY + 0.55, bz, 0.42, 1.1, 0.42)
+      const redBar = paint(0xdc2626, 0.38, 0.12)
+      for (let s = 0; s < 6; s++) {
+        box(g, s % 2 === 0 ? redBar : laneWhite, bx - 0.5 - s * 0.42, groundY + 0.96, bz, 0.42, 0.08, 0.06)
+      }
+      blockAt(7.1, bz, 3.0, 0.5, groundY, groundY + 1.2)
+    }
   }
 
-  // Cultural Quarter Archway (Cong chao Khu pho van hoa Tan Cang) spanning East cross-street z = -24
+  // =========================================================================
+  // 8. East Sidewalk Commerce Plaza (x in [+29.5, +44.5], z in [-68, +42], y = -11.2)
+  //    Saigon Sidewalk Commerce along x = +32..+42m, z = -34..+22m + West Sidewalk
+  // =========================================================================
   {
-    const archMat = paint(0xb91c1c, 0.52, 0.22)
-    const archTrim = paint(0xfef3c7, 0.48, 0.15)
-    const archSign = label(512, 96, c => {
-      c.fillStyle = '#991b1b'
-      c.fillRect(0, 0, 512, 96)
+    paving(g, sidewalkMat, 37.8, groundY + 0.06, -12, 17.6, 136, 4.5)
+    // West Dien Bien Phu Sidewalk (x in [-71, -58], z in [-85, +66])
+    paving(g, sidewalkMat, -64.5, groundY + 0.06, -10, 13.0, 152, 4.5)
+    box(g, curbMat, -58.0, groundY + 0.12, -10, 0.4, 0.24, 152)
+
+    // Drain grates along East & West curbs
+    for (let dz = -64; dz <= 44; dz += 14) {
+      if (Math.abs(dz + 14.2) < 4) continue
+      box(g, drainIron, 29.55, groundY + 0.065, dz, 0.42, 0.04, 0.72)
+      box(g, drainIron, -58.45, groundY + 0.065, dz, 0.42, 0.04, 0.72)
+    }
+
+    // Brick-rimmed shade trees along East & West sidewalks (strictly clear of stairs, crosswalk, stalls, & (32.8, -4.0))
+    for (const [tx, tz] of [
+      [31.8, -56],
+      [31.8, -38],
+      [31.8, 16],
+      [31.8, 36],
+      [-61.5, -52],
+      [-61.5, -30],
+      [-61.5, 10],
+      [-61.5, 34]
+    ]) {
+      box(g, planterBrick, tx, groundY + 0.2, tz, 1.4, 0.26, 1.4)
+      box(g, earthMat, tx, groundY + 0.32, tz, 1.18, 0.06, 1.18)
+      woodland.tree(tx, groundY + 0.32, tz, 5.8 + rnd() * 2.0, true)
+      blockAt(tx, tz, 1.4, 1.4, groundY, groundY + 2.5)
+    }
+
+    // Saigon Sidewalk Commerce: Banh mi Sai Gon cart, Nuoc mia cart, Ca phe sua da cart, parasols, tables, stools & warm string bulbs!
+    const breadMat = paint(0xd97706, 0.72, 0.02)
+    const redPlastic = paint(0xdc2626, 0.42, 0.05)
+    const bluePlastic = paint(0x0284c7, 0.42, 0.05)
+    const caneGreen = paint(0x65a30d, 0.58, 0.04)
+
+    const banhMiSign = label(256, 64, c => {
+      c.fillStyle = '#b91c1c'
+      c.fillRect(0, 0, 256, 64)
       c.strokeStyle = '#fde047'
       c.lineWidth = 4
-      c.strokeRect(6, 6, 500, 84)
+      c.strokeRect(4, 4, 248, 56)
       c.fillStyle = '#fef08a'
       c.font = 'bold 26px "DejaVu Sans", sans-serif'
       c.textAlign = 'center'
       c.textBaseline = 'middle'
-      c.fillText('KHU PHỐ VĂN HÓA · TÂN CẢNG', 256, 48)
-    })
-    const ax = 26.4
-    const cz = -24
-    for (const sz of [-5.5, 5.5]) {
-      box(g, archMat, ax, groundY + 3.2, cz + sz, 0.65, 6.2, 0.65)
-      box(g, archTrim, ax, groundY + 5.9, cz + sz, 0.74, 0.35, 0.74)
-    }
-    box(g, archMat, ax, groundY + 6.2, cz, 0.45, 1.15, 11.4)
-    box(g, archSign, ax - 0.24, groundY + 6.2, cz, 0.04, 0.95, 5.8, 0, -Math.PI / 2, 0)
-    box(g, archSign, ax + 0.24, groundY + 6.2, cz, 0.04, 0.95, 5.8, 0, Math.PI / 2, 0)
-    for (const lz of [-3.6, 3.6]) {
-      box(g, lampGlow, ax, groundY + 6.95, cz + lz, 0.34, 0.38, 0.34)
-    }
-  }
+      c.fillText('BÁNH MÌ SÀI GÒN', 128, 33)
+    }, 0.85)
+    banhMiSign.userData.exteriorEmissive = true
+    banhMiSign.userData.cityLamp = true
 
-  for (const gz of [-68, 76]) {
-    rod(g, silver, 9.8, groundY, gz, 9.8, groundY + 6.4, gz, 0.14, 8)
-    rod(g, silver, 21.4, groundY, gz, 21.4, groundY + 6.4, gz, 0.14, 8)
-    rod(g, silver, 9.8, groundY + 6.3, gz, 21.4, groundY + 6.3, gz, 0.11, 8)
-    box(g, metal, 15.6, groundY + 6.35, gz, 5.4, 1.55, 0.14)
-    box(g, highwaySignMat, 15.6, groundY + 6.35, gz - 0.08, 5.2, 1.4, 0.02, 0, Math.PI, 0)
-    box(g, highwaySignMat, 15.6, groundY + 6.35, gz + 0.08, 5.2, 1.4, 0.02)
-  }
+    const nuocMiaSign = label(256, 64, c => {
+      c.fillStyle = '#15803d'
+      c.fillRect(0, 0, 256, 64)
+      c.fillStyle = '#fef08a'
+      c.font = 'bold 24px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('NƯỚC MÍA SIÊU SẠCH', 128, 33)
+    }, 0.65)
+    nuocMiaSign.userData.exteriorEmissive = true
+    nuocMiaSign.userData.cityLamp = true
 
-  // 8. Dual-Side Boulevard Lamps, Tree-Pit Planters, EVN Poles, Transformers, Telecom Coils & Wires
-  const evnMat = paint(0x9b9e9c, 0.84, 0.05)
-  const transformerMat = paint(0x7c848a, 0.55, 0.45)
-  const insulatorMat = paint(0xdbe3ea, 0.3, 0.15)
-  const slackMat = paint(0x181c20, 0.65, 0.15)
-  const meterMat = paint(0xe2e8f0, 0.5, 0.2)
+    const capheSign = label(256, 64, c => {
+      c.fillStyle = '#451a03'
+      c.fillRect(0, 0, 256, 64)
+      c.fillStyle = '#fde68a'
+      c.font = 'bold 24px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('CÀ PHÊ SỮA ĐÁ', 128, 33)
+    }, 0.75)
+    capheSign.userData.exteriorEmissive = true
+    capheSign.userData.cityLamp = true
 
-  const prevPole: Record<string, number | null> = { east: null, west: null }
-  for (let z = -146; z <= 96; z += 22) {
-    const inCross = Math.abs(z + 24) < 8 || Math.abs(z - 44) < 8
-    for (const side of [-1, 1] as const) {
-      if (!inCross) {
-        const curbX = side > 0 ? 21.7 : -38.5
-        rod(g, silver, curbX, groundY, z, curbX, groundY + 7.2, z, 0.09, 7)
-        rod(g, silver, curbX, groundY + 7.1, z, curbX - side * 1.85, groundY + 7.55, z, 0.055, 6)
-        box(g, metal, curbX - side * 1.9, groundY + 7.5, z, 0.72, 0.15, 0.36)
-        box(g, lampGlow, curbX - side * 1.9, groundY + 7.41, z, 0.6, 0.06, 0.32)
+    const buildCartBase = (cx: number, cz: number, bodyCol: T.Material, signMat: T.Material) => {
+      box(g, bodyCol, cx, groundY + 0.54, cz, 0.88, 0.86, 1.65)
+      box(g, silver, cx, groundY + 1.0, cz, 0.92, 0.06, 1.7)
+      // Glass upper cabinet
+      box(g, glassRail, cx, groundY + 1.42, cz, 0.78, 0.78, 1.48)
+      for (const sy of [groundY + 1.03, groundY + 1.82]) {
+        box(g, silver, cx, sy, cz, 0.82, 0.04, 1.54)
       }
+      // Corner frame uprights up to marquee header
+      for (const sz of [-0.74, 0.74]) {
+        for (const sx of [-0.39, 0.39]) {
+          rod(g, silver, cx + sx, groundY + 1.0, cz + sz, cx + sx, groundY + 2.25, cz + sz, 0.022, 5)
+        }
+        rod(g, darkSteel, cx - 0.36, groundY + 0.18, cz + sz, cx - 0.3, groundY + 0.18, cz + sz, 0.16, 10)
+        rod(g, darkSteel, cx + 0.3, groundY + 0.18, cz + sz, cx + 0.36, groundY + 0.18, cz + sz, 0.16, 10)
+      }
+      box(g, darkSteel, cx, groundY + 2.15, cz, 0.96, 0.38, 1.74)
+      box(g, signMat, cx - 0.49, groundY + 2.15, cz, 0.02, 0.34, 1.64, 0, -Math.PI / 2, 0)
+      blockAt(cx, cz, 1.1, 1.9, groundY, groundY + 2.4)
+    }
 
-      // Trees & raised brick planter beds strictly outside cross-streets & skybridge landing
-      const treeZ = z + 6.5
-      const treeClear =
-        Math.abs(treeZ + 24) > 8.5 &&
-        Math.abs(treeZ - 44) > 8.5 &&
-        !(side > 0 && Math.abs(treeZ + 14) < 7) &&
-        !(side > 0 && Math.abs(treeZ - 14.5) < 4)
-      if (treeClear) {
-        const tx = side > 0 ? 23.4 + (rnd() - 0.5) * 0.5 : -40.2 + (rnd() - 0.5) * 0.5
-        box(g, planterBrick, tx, groundY + 0.24, treeZ, 1.48, 0.26, 1.48)
-        box(g, earthMat, tx, groundY + 0.36, treeZ, 1.24, 0.06, 1.24)
-        if (Math.abs(Math.floor(z / 22)) % 2 === 0) {
-          woodland.tree(tx, groundY + 0.36, treeZ, 6.2 + rnd() * 2.2, true)
-        } else {
-          addPalmTree(g, leafMat, barkMat, tx, groundY + 0.36, treeZ, 6.0 + rnd() * 1.8, rnd)
+    // 1. Banh Mi Sai Gon Cart (x = 38.4, z = -22.8)
+    buildCartBase(38.4, -22.8, paint(0xb91c1c, 0.45, 0.15), banhMiSign)
+    for (let b = -2; b <= 2; b++) {
+      rod(g, breadMat, 38.35, groundY + 1.24, -22.8 + b * 0.24 - 0.08, 38.45, groundY + 1.24, -22.8 + b * 0.24 + 0.08, 0.065, 6)
+    }
+
+    // 2. Nuoc Mia Sugarcane Press Cart (x = 38.2, z = +6.5)
+    buildCartBase(38.2, 6.5, greenVane, nuocMiaSign)
+    rod(g, silver, 38.2, groundY + 1.25, 6.2, 38.2, groundY + 1.25, 6.8, 0.11, 8)
+    // Bundle of green sugarcane stalks beside cart
+    for (let s = 0; s < 5; s++) {
+      rod(g, caneGreen, 38.3, groundY + 0.1, 7.6 + s * 0.06, 38.55, groundY + 1.65, 7.5 + s * 0.05, 0.026, 6)
+    }
+
+    // 3. Ca Phe Sua Da Cart (x = 38.4, z = +15.8)
+    buildCartBase(38.4, 15.8, paint(0x78350f, 0.5, 0.15), capheSign)
+    for (const cz of [15.4, 15.8, 16.2]) {
+      rod(g, silver, 38.3, groundY + 1.04, cz, 38.3, groundY + 1.24, cz, 0.05, 8)
+    }
+    box(g, redPlastic, 38.3, groundY + 0.28, 17.0, 0.55, 0.46, 0.72)
+
+    // Parasols, Low Plastic Tables & Tiny Plastic Stools (Ghe coc) along x = 35.4..42.0, z in [-33, -20] & [+2, +21]
+    for (const [tx, tz, colMat, hasParasol] of [
+      [35.6, -29.5, bluePlastic, true],
+      [41.4, -26.5, redPlastic, false],
+      [35.8, -22.0, bluePlastic, true],
+      [41.4, -20.5, redPlastic, false],
+      [35.4, 3.6, redPlastic, true],
+      [41.4, 9.5, bluePlastic, false],
+      [37.2, 13.8, bluePlastic, true],
+      [41.4, 19.2, redPlastic, true]
+    ] as [number, number, T.Material, boolean][]) {
+      // Low stainless/plastic table
+      box(g, silver, tx, groundY + 0.54, tz, 0.72, 0.04, 0.72)
+      for (const lx of [-0.28, 0.28]) {
+        for (const lz of [-0.28, 0.28]) {
+          rod(g, silver, tx + lx, groundY + 0.06, tz + lz, tx + lx, groundY + 0.54, tz + lz, 0.018, 5)
         }
       }
+      // 4 tiny low plastic stools around table
+      for (const [sx, sz] of [
+        [-0.55, 0],
+        [0.55, 0],
+        [0, -0.55],
+        [0, 0.55]
+      ]) {
+        box(g, colMat, tx + sx, groundY + 0.24, tz + sz, 0.28, 0.34, 0.28)
+      }
+      if (hasParasol) {
+        rod(g, silver, tx, groundY + 0.06, tz, tx, groundY + 2.48, tz, 0.025, 6)
+        const canopy = new T.Mesh(new T.ConeGeometry(1.35, 0.45, 8), colMat)
+        canopy.position.set(tx, groundY + 2.42, tz)
+        canopy.castShadow = true
+        g.add(canopy)
+      }
+      blockAt(tx, tz, 1.45, 1.45, groundY, groundY + 2.2)
+    }
 
-      // Dual-side EVN Spun-Concrete Power & Telecom Poles (East x = 25.0, West x = -41.8)
-      if (!inCross && !(side > 0 && Math.abs(z + 14) < 6)) {
-        const key = side > 0 ? 'east' : 'west'
-        const px = side > 0 ? 25.0 : -41.8
-        const near = Math.abs(z) < 86
-        rod(g, evnMat, px, groundY, z, px, groundY + 8.8, z, 0.145, 8)
-        box(g, darkSteel, px, groundY + 8.2, z, 2.2, 0.1, 0.1)
-        box(g, darkSteel, px, groundY + 6.5, z, 1.65, 0.09, 0.09)
-        box(g, darkSteel, px, groundY + 5.1, z, 1.2, 0.08, 0.08)
-
-        if (near) {
-          box(g, meterMat, px - side * 0.2, groundY + 2.4, z, 0.22, 0.48, 0.34)
-          // Cylindrical slack telecom cable coils (cuon cap vien thong) on lower rack
-          rod(g, slackMat, px, groundY + 5.0, z - 0.18, px, groundY + 5.0, z - 0.12, 0.32, 10)
-          if (Math.abs(Math.floor(z / 22)) % 2 === 1) {
-            for (const ts of [-0.46, 0.46]) {
-              rod(g, transformerMat, px + ts, groundY + 5.85, z + 0.3, px + ts, groundY + 6.95, z + 0.3, 0.28, 8)
-              rod(g, insulatorMat, px + ts, groundY + 6.95, z + 0.3, px + ts, groundY + 7.22, z + 0.3, 0.055, 6)
-            }
+    // Warm festoon string bulbs (exteriorEmissive: true) strung above the sidewalk stalls
+    for (const [zA, zB] of [
+      [-33.5, -19.0],
+      [1.5, 21.5]
+    ]) {
+      for (const xPole of [34.8, 41.8]) {
+        rod(g, darkSteel, xPole, groundY + 0.06, zA, xPole, groundY + 3.15, zA, 0.045, 6)
+        rod(g, darkSteel, xPole, groundY + 0.06, zB, xPole, groundY + 3.15, zB, 0.045, 6)
+      }
+      const bulbRows: [T.Vector3, T.Vector3][] = [
+        [new T.Vector3(34.8, groundY + 3.1, zA), new T.Vector3(41.8, groundY + 3.1, zB)],
+        [new T.Vector3(41.8, groundY + 3.1, zA), new T.Vector3(34.8, groundY + 3.1, zB)],
+        [new T.Vector3(38.4, groundY + 3.1, zA), new T.Vector3(38.4, groundY + 3.1, zB)]
+      ]
+      for (const [p0, p1] of bulbRows) {
+        const pts: T.Vector3[] = []
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8
+          const p = p0.clone().lerp(p1, t)
+          p.y -= 0.36 * 4 * t * (1 - t)
+          pts.push(p)
+          if (i > 0 && i < 8) {
+            const bulb = new T.Mesh(new T.SphereGeometry(0.055, 6, 5), stallBulbMat)
+            bulb.position.set(p.x, p.y - 0.08, p.z)
+            g.add(bulb)
           }
         }
-
-        const prevZ = prevPole[key]
-        if (prevZ !== null) {
-          const span = z - prevZ
-          const segs = near ? 4 : 2
-          const circuits: [number, number, number][] = [
-            [-0.86, 8.22, 0.015],
-            [0, 8.22, 0.015],
-            [0.86, 8.22, 0.015],
-            [-0.58, 6.52, 0.022],
-            [0.58, 6.52, 0.02],
-            [0, 5.12, 0.028]
-          ]
-          for (const [ox, dy, r] of circuits) {
-            if (near) rod(g, insulatorMat, px + ox, groundY + dy, z, px + ox, groundY + dy + 0.18, z, 0.05, 5)
-            const sag = 0.42 + r * 8
-            for (let k = 0; k < segs; k++) {
-              const t0 = k / segs
-              const t1 = (k + 1) / segs
-              const y0 = groundY + dy - sag * 4 * t0 * (1 - t0)
-              const y1 = groundY + dy - sag * 4 * t1 * (1 - t1)
-              rod(g, slackMat, px + ox, y0, prevZ + t0 * span, px + ox, y1, prevZ + t1 * span, r, 4)
-            }
-          }
-        }
-        prevPole[key] = z
+        tube(g, darkSteel, pts, 0.012, 10, 4)
       }
     }
   }
 
-  // Cross-street sidewalk streetlamps along z = -24 and z = +44 corridors
-  for (const cz of crossZs) {
-    for (const lx of [36, 54, 72, -52, -70]) {
-      for (const ls of [-1, 1]) {
-        const lz = cz + ls * 6.4
-        rod(g, silver, lx, groundY, lz, lx, groundY + 6.4, lz, 0.08, 6)
-        rod(g, silver, lx, groundY + 6.3, lz, lx, groundY + 6.65, lz - ls * 1.6, 0.05, 5)
-        box(g, metal, lx, groundY + 6.6, lz - ls * 1.65, 0.34, 0.14, 0.65)
-        box(g, lampGlow, lx, groundY + 6.51, lz - ls * 1.65, 0.3, 0.05, 0.54)
-      }
-    }
-  }
-
-  // 9. Multi-Lane Flowing Traffic, Intersection Stop-Bar Queues, Cross-Street Traffic & Sidewalk Parked Motorbikes
-  const vPalettes = [
-    paint(0xd8dde2, 0.26, 0.58),
-    paint(0x1e293b, 0.24, 0.52),
-    paint(0x991b1b, 0.28, 0.45),
-    paint(0x1d4ed8, 0.28, 0.48),
-    paint(0xf1f5f9, 0.3, 0.38)
-  ]
-  const taxiCyan = paint(0x06b6d4, 0.24, 0.35)
-  const busGreen = paint(0x15803d, 0.34, 0.22)
-  const truckWhite = paint(0x0284c7, 0.35, 0.25)
-  const darkGlass = paint(0x142029, 0.12, 0.65)
-  const tireMat = paint(0x181b1f, 0.82, 0.08)
-  const rimMat = paint(0xbec6ce, 0.28, 0.82)
-  const taxiRoof = paint(0xfef08a, 0.2, 0.1, 2.0)
-  taxiRoof.userData.cityLamp = true
-
-  const makeMatSet = (bodyMat: T.MeshStandardMaterial): VehiclePalette => ({
-    bodyMat,
-    darkGlass,
-    tireMat,
-    rimMat,
-    chromeMat: silver,
-    headLamp: carHead,
-    tailLamp: carTail,
-    taxiRoof
+  // =========================================================================
+  // 9. Register All NavZones (Skybridges, Street Stairs, Ground G Plaza, East Crosswalk, Sidewalk Plazas)
+  // =========================================================================
+  addNavZone({
+    id: 'skybridge_east',
+    labelVi: 'Cầu bộ hành Đông',
+    labelEn: 'East Skybridge',
+    minX: 7.4,
+    maxX: 35.5,
+    minZ: -16.0,
+    maxZ: -12.4,
+    y0: -5.4,
+    y1: -5.4
   })
 
-  const jackets = [0x15803d, 0x0284c7, 0xdc2626, 0x1e293b, 0x7c3aed, 0xd97706]
+  addNavZone({
+    id: 'skybridge_west',
+    labelVi: 'Cầu bộ hành Tây',
+    labelEn: 'West Skybridge',
+    minX: -68.5,
+    maxX: -24.1,
+    minZ: -16.0,
+    maxZ: -12.4,
+    y0: -5.4,
+    y1: -5.4
+  })
 
-  // Active N-S traffic (carefully clear of cross-street mouths & bridge piers)
-  const nsVehicles: [number, number, 0 | 1 | 2 | 3 | 4, 'bus' | 'sedan' | 'taxi' | 'truck' | 'moto'][] = [
-    [12.2, -12, 0, 'sedan'],
-    [18.8, 18, 0, 'bus'],
-    [15.4, 62, 0, 'taxi'],
-    [12.0, -48, 0, 'truck'],
-    [19.4, 6, 0, 'moto'],
-    [19.0, 58, 0, 'moto'],
-    [15.0, 28, 0, 'taxi'],
-    [-6.2, -10, 1, 'taxi'],
-    [-10.4, 24, 1, 'sedan'],
-    [-7.8, 60, 1, 'bus'],
-    [-11.2, 64, 1, 'moto'],
-    [-6.5, -52, 1, 'sedan'],
-    [-9.2, 14, 1, 'truck'],
-    [-29.2, -8, 2, 'truck'],
-    [-32.6, 22, 2, 'sedan'],
-    [-30.0, 60, 2, 'taxi'],
-    [-35.6, 16, 2, 'moto'],
-    [-29.4, -46, 2, 'bus']
-  ]
-  for (let i = 0; i < nsVehicles.length; i++) {
-    const [vx, vz, , kind] = nsVehicles[i]
-    const ry = vx > 0 ? Math.PI : 0
-    const bMat =
-      kind === 'bus'
-        ? busGreen
-        : kind === 'taxi'
-          ? i % 2 === 0
-            ? taxiCyan
-            : vPalettes[4]
-          : kind === 'truck'
-            ? truckWhite
-            : vPalettes[Math.floor(rnd() * vPalettes.length)]
-    addVehicle(g, vx, groundY + 0.025, vz, ry, kind, makeMatSet(bMat), jackets[i % jackets.length])
-  }
+  addNavZone({
+    id: 'stair_east',
+    labelVi: 'Cầu thang Đông',
+    labelEn: 'East Street Stairs',
+    minX: 32.8,
+    maxX: 35.4,
+    minZ: -12.5,
+    maxZ: -3.2,
+    y0: -5.4,
+    y1: -11.2,
+    slopeAxis: 'z'
+  })
 
-  // Vehicles queued right behind stop bars at z = +44 and driving along both cross-streets (z = -24, z = +44)
-  for (const [vx, vz, ry, kind] of [
-    [12.2, 32.5, Math.PI, 'sedan'],
-    [15.8, 31.8, Math.PI, 'taxi'],
-    [19.2, 33.4, Math.PI, 'moto'],
-    [18.4, 33.8, Math.PI, 'moto'],
-    [-6.4, 56.2, 0, 'sedan'],
-    [-10.2, 56.6, 0, 'truck'],
-    [-32.4, 56.0, 0, 'sedan'],
-    [34.0, 41.4, -Math.PI / 2, 'taxi'],
-    [42.0, 46.8, Math.PI / 2, 'sedan'],
-    [54.0, 41.4, -Math.PI / 2, 'bus'],
-    [62.0, 46.8, Math.PI / 2, 'moto'],
-    [65.0, 41.2, -Math.PI / 2, 'moto'],
-    [72.0, 46.6, Math.PI / 2, 'truck'],
-    [-48.0, 41.4, -Math.PI / 2, 'bus'],
-    [-62.0, 46.8, Math.PI / 2, 'sedan'],
-    [36.5, -26.8, -Math.PI / 2, 'sedan'],
-    [52.0, -21.2, Math.PI / 2, 'taxi'],
-    [66.0, -26.8, -Math.PI / 2, 'moto'],
-    [-48.0, -21.2, Math.PI / 2, 'moto']
-  ] as [number, number, number, 'bus' | 'sedan' | 'taxi' | 'truck' | 'moto'][]) {
-    const bMat = kind === 'taxi' ? taxiCyan : kind === 'bus' ? busGreen : vPalettes[Math.floor(rnd() * vPalettes.length)]
-    addVehicle(g, vx, groundY + 0.025, vz, ry, kind, makeMatSet(bMat), jackets[Math.floor(rnd() * jackets.length)])
-  }
+  addNavZone({
+    id: 'stair_west',
+    labelVi: 'Cầu thang Tây',
+    labelEn: 'West Street Stairs',
+    minX: -68.4,
+    maxX: -65.8,
+    minZ: -12.5,
+    maxZ: -3.2,
+    y0: -5.4,
+    y1: -11.2,
+    slopeAxis: 'z'
+  })
 
-  // Sidewalk parked motorbike clusters outside Binh Thanh shopfronts
-  for (const [baseX, zStart, ry] of [
-    [25.5, 2.0, -Math.PI * 0.36],
-    [25.5, 24.0, -Math.PI * 0.36],
-    [-42.2, 8.0, Math.PI * 0.36],
-    [-42.2, 30.0, Math.PI * 0.36]
-  ] as [number, number, number][]) {
-    for (let k = 0; k < 4; k++) {
-      const mMat = vPalettes[(k + 1) % vPalettes.length]
-      addVehicle(g, baseX, groundY + 0.12, zStart + k * 0.92, ry, 'moto', makeMatSet(mMat), -1)
-    }
-  }
+  addNavZone({
+    id: 'plaza_ground_apron',
+    labelVi: 'Lối đi bộ & Quảng trường Tầng G',
+    labelEn: 'Ground G East Station Apron',
+    minX: 9.8,
+    maxX: 14.0,
+    minZ: -66.0,
+    maxZ: 66.0,
+    y0: -11.2,
+    y1: -11.2
+  })
+
+  addNavZone({
+    id: 'crosswalk_east',
+    labelVi: 'Vạch qua đường Nguyễn Hữu Cảnh',
+    labelEn: 'Nguyen Huu Canh Crosswalk',
+    minX: 9.0,
+    maxX: 30.2,
+    minZ: -16.5,
+    maxZ: -11.8,
+    y0: -11.2,
+    y1: -11.2
+  })
+
+  addNavZone({
+    id: 'sidewalk_east',
+    labelVi: 'Phố ẩm thực vỉa hè Tầng G',
+    labelEn: 'East Sidewalk Commerce Plaza',
+    minX: 29.5,
+    maxX: 44.8,
+    minZ: -68.0,
+    maxZ: 42.0,
+    y0: -11.2,
+    y1: -11.2,
+    holes: [{ minX: 33.1, maxX: 35.5, minZ: -16.4, maxZ: -3.6 }]
+  })
+
+  addNavZone({
+    id: 'sidewalk_west',
+    labelVi: 'Vỉa hè Điện Biên Phủ',
+    labelEn: 'Dien Bien Phu West Sidewalk',
+    minX: -70.6,
+    maxX: -58.2,
+    minZ: -68.0,
+    maxZ: 56.0,
+    y0: -11.2,
+    y1: -11.2,
+    holes: [{ minX: -68.4, maxX: -65.8, minZ: -12.4, maxZ: -3.6 }]
+  })
+
+  addNavZone({
+    id: 'park_saigon_bridge',
+    labelVi: 'Công viên Dạ Cầu Sài Gòn',
+    labelEn: 'Cau Sai Gon Riverside Park',
+    minX: -27.0,
+    maxX: 14.0,
+    minZ: 64.5,
+    maxZ: 112.0,
+    y0: -11.2,
+    y1: -11.2
+  })
+
+  addNavZone({
+    id: 'park_east',
+    labelVi: 'Công viên Bờ Sông Tân Cảng',
+    labelEn: 'Tan Cang Riverside Park',
+    minX: 29.5,
+    maxX: 56.0,
+    minZ: 41.5,
+    maxZ: 96.5,
+    y0: -11.2,
+    y1: -11.2
+  })
 }

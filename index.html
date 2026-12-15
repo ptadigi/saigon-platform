@@ -38,19 +38,27 @@
     @media(pointer:coarse) and (orientation:portrait){#loading:not(.failed) #rotateHint{display:flex}}
     #loading.failed .line:after{display:none}
     #loading.failed #status{max-width:360px;letter-spacing:.02em;font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:#fca5a5;text-transform:none}
-    #guide,#reflections,#returnHint{position:fixed;background:#0e171eb8;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 4px 22px #0004;backdrop-filter:blur(12px);font-size:12px;letter-spacing:.04em;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;white-space:nowrap;z-index:10}
-    #reflections{top:max(24px,calc(12px + env(safe-area-inset-top)));right:max(24px,calc(12px + env(safe-area-inset-right)))}
+    #guide,#reflections,#returnHint,.hud-pill{position:fixed;background:#0e171eb8;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 4px 22px #0004;backdrop-filter:blur(12px);font-size:12px;letter-spacing:.04em;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;white-space:nowrap;z-index:10}
+    #hudRight{position:fixed;top:max(20px,calc(12px + env(safe-area-inset-top)));right:max(20px,calc(12px + env(safe-area-inset-right)));display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;z-index:10}
+    #hudRight #reflections{position:static}
+    .hud-pill{position:static;display:flex;align-items:center;gap:8px;padding:5px 8px 5px 11px;background:#0e171ed8}
+    .hud-pill[hidden]{display:none}
+    .hud-pill .pill-lbl{font-size:11px;color:#b8c7d1;font-weight:600;letter-spacing:.04em}
+    .ready .hud-pill{opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}
+    .hud-pill .methods button{min-width:0;padding:4px 8px;font-size:11px}
+    #zoneStatus{padding:4px 10px;font-size:11px;color:#dbeafe;background:#091520d8;border-color:#38bdf844}
+    #zoneStatus b{color:#ffce91;font-weight:700}
     #guide,#returnHint{bottom:max(24px,calc(12px + env(safe-area-inset-bottom)));left:50%;transform:translateX(-50%)}
-    #guide{display:flex;align-items:center;gap:18px;padding:10px 16px}
+    #guide{display:flex;align-items:center;gap:14px;padding:9px 15px}
     #loading.failed~#guide,.ready .preview,body:not(.ready) .play{display:none}
     kbd{font:600 11px Arial,sans-serif;letter-spacing:.06em;padding:3px 6px;border-radius:3px;margin-right:6px;box-shadow:inset 0 0 0 1px #ffffff75}
     #guide>span:first-of-type{display:flex;align-items:center;gap:8px;font-weight:600}
     i{width:13px;height:19px;border:1.4px solid white;border-radius:9px;display:inline-block;position:relative}
     i:after{content:'';width:2px;height:5px;position:absolute;left:4px;top:2px;background:white;border-radius:2px}
     .ready #loading{opacity:0}
-    .help #guide,.ready.help #reflections,.ready #reflections.peek,.ready:not(.help) #returnHint.show{visibility:visible;opacity:1;transition-delay:0s}
+    .help #guide,.ready #reflections:not([hidden]),.ready:not(.help) #returnHint.show{visibility:visible;opacity:1;transition-delay:0s}
     button{display:inline-flex;align-items:center;color:#ffce91;font:inherit;letter-spacing:inherit;background:none;border:none;padding:3px 0;cursor:pointer}
-    .ready.help #cross,.ready.help #reflections,.ready:not(.help) #returnHint.show{pointer-events:auto}
+    .ready.help #cross,.ready #reflections:not([hidden]),.ready:not(.help) #returnHint.show{pointer-events:auto}
     button:hover,button:focus-visible{color:white}
     button:focus-visible{outline:2px solid white;outline-offset:2px;border-radius:3px}
     button kbd{box-shadow:inset 0 0 0 1px currentColor}
@@ -62,7 +70,7 @@
     .methods button{justify-content:center;min-width:54px;padding:5px 9px;line-height:16px;border-radius:4px;color:#f6f3ed}
     .methods button:hover{background:#ffffff21}
     .methods button[aria-pressed=true]{color:#1d150c;background:#ffce91;font-weight:700}
-    @media(max-width:1040px){#guide{width:max-content;max-width:calc(100% - 32px);flex-wrap:wrap;justify-content:center;gap:10px 14px}}
+    @media(max-width:1180px){#guide{width:max-content;max-width:calc(100% - 32px);flex-wrap:wrap;justify-content:center;gap:8px 12px}}
     #date{position:fixed;top:max(24px,calc(12px + env(safe-area-inset-top)));left:50%;display:flex;align-items:center;gap:14px;color:#fff9eb;filter:drop-shadow(0 2px 6px #000c);pointer-events:none;opacity:0;transform:translate(-50%,-5px);transition:opacity .62s,transform .75s;z-index:10}
     #year{font:600 28px Consolas,ui-monospace,monospace;letter-spacing:.12em}
     #era{border-left:1px solid #fff9ebaa;padding:3px 0 3px 14px;font-size:12px;letter-spacing:.18em;text-transform:uppercase}
@@ -95,7 +103,10 @@
     .touch-btn[aria-pressed=true]{background:#ffce91;color:#1d150c;border-color:#ffce91}
     .touch-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
     @media(max-width:640px),(max-height:500px){
-      #reflections{top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));gap:8px;padding:6px 8px 6px 10px;font-size:11px}
+      #hudRight{top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));gap:5px}
+      .hud-pill{padding:4px 6px 4px 8px;font-size:10px}
+      .hud-pill .methods button{padding:3px 6px;font-size:10px}
+      #reflections{gap:8px;padding:6px 8px 6px 10px;font-size:11px}
       #reflections .methods button{min-width:44px;padding:4px 7px}
       #perf{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));min-width:148px;padding:7px 9px 8px;font-size:10px}
       #perfFps{font-size:13px}
@@ -113,7 +124,7 @@
   <canvas tabindex="0"></canvas>
   <div id="loading">
     <div class="sign">
-      <span class="badge">L1<b>05</b></span><strong lang="vi">Ga Tân Cảng</strong><strong lang="en">Tan Cang</strong><small>17:26</small>
+      <span class="badge">L1<b>05</b></span><strong lang="vi">Ga Tân Cảng</strong><strong lang="en">Tan Cang</strong><small id="loadClock">17:26</small>
       <div class="line" role="progressbar" aria-labelledby="status" aria-valuenow="0"></div>
       <div id="status" role="status"><span lang="vi">TP. HỒ CHÍ MINH · ĐANG KHỞI TẠO SÂN GA…</span><span lang="en">HO CHI MINH CITY · LOADING…</span></div>
       <div id="rotateHint">
@@ -139,28 +150,50 @@
       <dt>Res</dt><dd id="perfRes">—</dd>
     </dl>
   </div>
-  <div id="date"><span id="year">2026</span><span id="era">HIỆN TẠI</span></div>
-  <div id="reflections" role="group" aria-labelledby="reflectionTitle" aria-keyshortcuts="F" hidden>
-    <span><kbd>F</kbd><span id="reflectionTitle"></span></span>
-    <div class="methods"><button id="ssr">SSR</button><button id="planar"></button></div>
+  <div id="date"><span id="year">2026</span><span id="era">CHIỀU · 17:26</span></div>
+  <div id="hudRight">
+    <div id="reflections" role="group" aria-labelledby="reflectionTitle" aria-keyshortcuts="F" hidden>
+      <span><kbd>F</kbd><span id="reflectionTitle"></span></span>
+      <div class="methods"><button id="ssr">SSR</button><button id="planar"></button></div>
+    </div>
+    <div id="timeGroup" class="hud-pill" role="group" aria-label="Lighting">
+      <span class="pill-lbl"><kbd>L</kbd><span id="timeTitle">Ánh sáng</span></span>
+      <div class="methods">
+        <button id="btnMorning" type="button" aria-pressed="false" aria-keyshortcuts="1"></button>
+        <button id="btnSunset" type="button" aria-pressed="true" aria-keyshortcuts="2"></button>
+        <button id="btnNight" type="button" aria-pressed="false" aria-keyshortcuts="3"></button>
+      </div>
+    </div>
+    <div id="zoneGroup" class="hud-pill" role="group" aria-label="Zones">
+      <span class="pill-lbl" id="zoneTitle">Khu vực</span>
+      <div class="methods">
+        <button id="btnZonePlatform" type="button" aria-keyshortcuts="5"></button>
+        <button id="btnZoneConcourse" type="button" aria-keyshortcuts="6"></button>
+        <button id="btnZoneSkybridge" type="button" aria-keyshortcuts="7"></button>
+        <button id="btnZoneStreet" type="button" aria-keyshortcuts="8"></button>
+      </div>
+    </div>
+    <div id="zoneStatus" class="hud-pill"><span id="zonePrefix">Vị trí:</span><b id="zoneName">Ke ga 2F · Platform A</b></div>
   </div>
   <div id="guide">
     <button id="cross" aria-keyshortcuts="T" disabled>
-      <kbd>T</kbd><span class="preview" lang="vi">Chuyển niên đại</span><span class="preview" lang="en">Switch years</span>
+      <kbd>T</kbd><span class="preview" lang="vi">Chuyển niên đại 2126</span><span class="preview" lang="en">Switch to 2126</span>
       <span class="play" id="destination"></span>
     </button>
     <span>
       <i></i>
-      <span class="preview" lang="vi">Kéo chuột nhìn quanh</span><span class="preview" lang="en">Look around</span>
+      <span class="preview" lang="vi">Kéo chuột nhìn</span><span class="preview" lang="en">Look</span>
       <span class="play" lang="vi">Nhấp để bắt đầu</span><span class="play" lang="en">Click to start</span>
     </span>
-    <span><kbd>WASD</kbd><span lang="vi">Di chuyển</span><span lang="en">Move</span></span>
-    <span><kbd>Shift</kbd><span lang="vi">Đi nhanh</span><span lang="en">Run</span></span>
-    <span><kbd>C</kbd><span lang="vi">Ngồi thấp</span><span lang="en">Crouch</span></span>
-    <span><kbd>R</kbd><span lang="vi">Đặt lại</span><span class="en-txt" lang="en">Reset</span></span>
-    <span><kbd>M</kbd><span lang="vi">Âm thanh</span><span lang="en">Mute</span></span>
-    <span><kbd>P</kbd><span lang="vi">Thông số</span><span lang="en">Stats</span></span>
-    <span><kbd>H</kbd><span lang="vi">Ẩn/hiện phím</span><span lang="en">Controls</span></span>
+    <span><kbd>WASD</kbd><span lang="vi">Đi bộ</span><span lang="en">Walk</span></span>
+    <span><kbd>1-3</kbd><span lang="vi">Sáng/Chiều/Tối</span><span lang="en">Day/Sunset/Night</span></span>
+    <span><kbd>5-8</kbd><span lang="vi">2F/1F/Cầu/Phố</span><span lang="en">Levels</span></span>
+    <span><kbd>Shift</kbd><span lang="vi">Chạy</span><span lang="en">Run</span></span>
+    <span><kbd>C</kbd><span lang="vi">Ngồi</span><span lang="en">Crouch</span></span>
+    <span><kbd>R</kbd><span lang="vi">Đặt lại</span><span lang="en">Reset</span></span>
+    <span><kbd>M</kbd><span lang="vi">Tiếng</span><span lang="en">Mute</span></span>
+    <span><kbd>P</kbd><span lang="vi">FPS</span><span lang="en">Stats</span></span>
+    <span><kbd>H</kbd><span lang="vi">Ẩn HUD</span><span lang="en">HUD</span></span>
   </div>
   <button id="returnHint" aria-keyshortcuts="T">
     <span lang="vi">Nhấn <kbd>T</kbd> để quay về năm 2026</span>

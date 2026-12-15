@@ -9,14 +9,14 @@ import { trackLevel } from './waterline'
 function addTornRoofFlap(parent: T.Group, center: T.Vector3, rnd: () => number, mat: T.MeshStandardMaterial) {
   const verts: number[] = []
   const ix: number[] = []
-  const w = 1.6 + rnd() * 0.9
-  const drop = 0.65 + rnd() * 0.75
+  const w = 2.4 + rnd() * 1.4
+  const drop = 0.85 + rnd() * 0.95
   for (let i = 0; i <= 6; i++) {
     const t = i / 6
     const x = center.x + (t - 0.5) * w
     const rag = 0.35 + rnd() * 0.65
-    verts.push(x, center.y + 0.08, center.z - 0.4 + rnd() * 0.8)
-    verts.push(x + (rnd() - 0.5) * 0.2, center.y - drop * rag, center.z + 0.35 + rnd() * 0.6)
+    verts.push(x, center.y + 0.08, center.z - 0.5 + rnd() * 1.0)
+    verts.push(x + (rnd() - 0.5) * 0.25, center.y - drop * rag, center.z + 0.45 + rnd() * 0.7)
     if (i > 0) {
       const a = (i - 1) * 2
       ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
@@ -38,15 +38,18 @@ function addDanglingFixturesAndCables(parent: T.Group, rnd: () => number) {
   const cableMat = paint(0x232420, 0.84, 0.1)
 
   const slots: [number, number][] = [
-    [-2.55, -36],
-    [2.55, -28],
-    [-2.55, 2],
-    [2.55, 30]
+    [-2.5, -36],
+    [2.5, -28],
+    [-2.5, 4],
+    [2.5, 36],
+    [-19.3, -34],
+    [-14.3, 2],
+    [-19.3, 40]
   ]
   for (const [lx, lz] of slots) {
-    const tilt = (lx > 0 ? 1 : -1) * (0.18 + rnd() * 0.22)
+    const tilt = (lx > -8.4 ? 1 : -1) * (0.18 + rnd() * 0.22)
     const fx = new T.Group()
-    fx.position.set(lx, 3.22, lz)
+    fx.position.set(lx, 4.95, lz)
     fx.rotation.x = tilt
     fx.rotation.y = (rnd() - 0.5) * 0.25
     parent.add(fx)
@@ -54,24 +57,39 @@ function addDanglingFixturesAndCables(parent: T.Group, rnd: () => number) {
     rod(fx, deadTube, -0.04, -0.055, -1.16, -0.04, -0.055, 1.16, 0.02, 6)
     box(fx, rustCap, 0, -0.04, -1.21, 0.18, 0.08, 0.04)
     box(fx, rustCap, 0, -0.04, 1.21, 0.18, 0.08, 0.04)
-    rod(parent, cableMat, lx, 3.35, lz - 0.9, lx + (rnd() - 0.5) * 0.3, 4.45, lz - 0.7, 0.012, 5)
+    rod(parent, cableMat, lx, 5.1, lz - 0.9, lx + (rnd() - 0.5) * 0.3, 6.9, lz - 0.7, 0.012, 5)
 
     // Two sagging torn power/comms cables per torn skylight zone
     for (let k = 0; k < 2; k++) {
       const z0 = lz - 2.6 + k * 2.2
-      const len = 2.4 + rnd() * 2.2
-      const sag = 0.65 + rnd() * 1.1
+      const len = 2.6 + rnd() * 2.4
+      const sag = 0.85 + rnd() * 1.2
       const pts = Array.from({ length: 7 }, (_, i) => {
         const t = i / 6
         return new T.Vector3(
           lx + (k - 0.5) * 0.65 + Math.sin(t * 3.1 + k) * 0.25,
-          4.15 - sag * 4 * t * (1 - t),
+          6.35 - sag * 4 * t * (1 - t),
           z0 + len * t
         )
       })
       const curve = new T.CatmullRomCurve3(pts)
       parent.add(new T.Mesh(new T.TubeGeometry(curve, 12, 0.01 + rnd() * 0.008, 5, false), cableMat))
     }
+  }
+
+  // Torn overhead comms cables hanging beneath 1F Concourse viaduct soffit (y = -2.25m)
+  for (const [cx, cz] of [
+    [-8.4, -22],
+    [-8.4, -4],
+    [-8.4, 22],
+    [4.2, -14.2],
+    [-21.2, -14.2]
+  ]) {
+    const pts = Array.from({ length: 6 }, (_, i) => {
+      const t = i / 5
+      return new T.Vector3(cx + (t - 0.5) * 3.8, -2.25 - 0.75 * 4 * t * (1 - t), cz + Math.sin(t * 2.8) * 0.3)
+    })
+    parent.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 10, 0.012, 5, false), cableMat))
   }
 }
 
@@ -92,33 +110,54 @@ function addPlatformRubble(parent: T.Group, rnd: () => number) {
     return g
   })
 
-  // Weather-broken concrete debris & fallen purlin straps near torn bays & curb edges
-  for (let i = 0; i < 64; i++) {
-    const side = i % 2 === 0 ? 1 : -1
-    const cx = side * (2.65 + rnd() * 1.08)
-    const cz = -46 + rnd() * 92
-    if (Math.abs(cx) < 1.9 && cz > -21 && cz < -7) continue
-    if (Math.abs(cx) < 1.8 && cz > 7 && cz < 13.5) continue
-    const clusterR = 0.07 + rnd() * 0.14
-    for (let k = 0; k < 5; k++) {
-      const r = clusterR * (0.35 + rnd() * 0.75) * (1 - k * 0.12)
-      const a = rnd() * Math.PI * 2
-      const dr = k * 0.06
-      const m = new T.Mesh(chunkGeos[(i + k) % chunkGeos.length], stones[(i + k) % stones.length])
-      m.position.set(cx + Math.cos(a) * dr, r * 0.25, cz + Math.sin(a) * dr)
-      m.rotation.set(rnd() * 0.7, a, rnd() * 0.7)
-      m.scale.set(r, r * (0.32 + rnd() * 0.45), r * (0.6 + rnd() * 0.8))
-      parent.add(m)
+  // Weather-broken concrete debris & fallen purlin straps across 136m Platforms A & B
+  for (const [platCX, isPlatA] of [
+    [0.0, true],
+    [-16.8, false]
+  ] as [number, boolean][]) {
+    const n = isPlatA ? 64 : 44
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 === 0 ? 1 : -1
+      const lx = side * (2.65 + rnd() * 1.15)
+      const cx = platCX + lx
+      const cz = -64 + rnd() * 128
+      if (Math.abs(lx) < 1.95 && cz > -21 && cz < -8) continue
+      if (Math.abs(lx) < 1.95 && cz > 8 && cz < 21) continue
+      if (Math.abs(lx) < 1.6 && Math.abs(cz) < 1.6) continue
+      const clusterR = 0.07 + rnd() * 0.14
+      for (let k = 0; k < 5; k++) {
+        const r = clusterR * (0.35 + rnd() * 0.75) * (1 - k * 0.12)
+        const a = rnd() * Math.PI * 2
+        const dr = k * 0.06
+        const m = new T.Mesh(chunkGeos[(i + k) % chunkGeos.length], stones[(i + k) % stones.length])
+        m.position.set(cx + Math.cos(a) * dr, r * 0.25, cz + Math.sin(a) * dr)
+        m.rotation.set(rnd() * 0.7, a, rnd() * 0.7)
+        m.scale.set(r, r * (0.32 + rnd() * 0.45), r * (0.6 + rnd() * 0.8))
+        parent.add(m)
+      }
+      if (i % 5 === 0) {
+        box(parent, rustBar, cx, 0.04, cz, 0.055, 0.016, 0.65 + rnd() * 0.8, 0.04, rnd() * 1.6, 0.12)
+      }
     }
-    if (i % 5 === 0) {
-      box(parent, rustBar, cx, 0.04, cz, 0.055, 0.016, 0.65 + rnd() * 0.8, 0.04, rnd() * 1.6, 0.12)
-    }
+  }
+
+  // Scattered debris on 1F Concourse (y = -5.4m) near open Skybridge portals
+  for (let i = 0; i < 24; i++) {
+    const cx = i % 2 === 0 ? 4.5 + rnd() * 2.8 : -23.8 + rnd() * 3.0
+    const cz = -48 + rnd() * 96
+    if (cx > -5.5 && cx < -2.1 && Math.abs(cz) > 35 && Math.abs(cz) < 47) continue
+    const r = 0.06 + rnd() * 0.1
+    const m = new T.Mesh(chunkGeos[i % chunkGeos.length], stones[i % stones.length])
+    m.position.set(cx, -5.4 + r * 0.25, cz)
+    m.rotation.set(rnd() * 0.7, rnd() * Math.PI, rnd() * 0.7)
+    m.scale.set(r, r * 0.4, r * 0.8)
+    parent.add(m)
   }
 }
 
 function addDerelictTrain(parent: T.Group, rnd: () => number) {
   const trainGroup = new T.Group()
-  trainGroup.position.set(-6.45, -0.05, 2.0)
+  trainGroup.position.set(-6.05, -0.05, 2.0)
   trainGroup.rotation.z = 0.036
   trainGroup.rotation.y = 0.012
   parent.add(trainGroup)
@@ -149,22 +188,29 @@ function addSubmergedRiverGrass(parent: T.Group, rnd: () => number) {
   })
   grassMat.userData = { organic: true, sway: false, underwater: true, finish: 'riverGrass' }
 
+  const trackXs = [-22.85, -10.75, -6.05, 6.05]
   const verts: number[] = []
   const ix: number[] = []
-  for (let i = 0; i < 90; i++) {
-    const trackX = i % 2 === 0 ? -6.45 : 6.45
-    const x = trackX + (rnd() - 0.5) * 2.5
-    const z = -45 + rnd() * 90
-    if (trackX < 0 && z > -11 && z < 14) continue
+  for (let i = 0; i < 140; i++) {
+    const trackX = trackXs[i % trackXs.length]
+    const x = trackX + (rnd() - 0.5) * 2.3
+    const z = -64 + rnd() * 128
+    if (trackX === -6.05 && z > -11 && z < 14) continue
     const a = rnd() * Math.PI * 2
     const dx = Math.cos(a) * 0.038
     const dz = Math.sin(a) * 0.038
     const h = 0.18 + rnd() * 0.14
     const base = verts.length / 3
     verts.push(
-      x - dx, trackLevel - 0.28, z - dz,
-      x + dx, trackLevel - 0.28, z + dz,
-      x + dx * 0.35 + (rnd() - 0.5) * 0.05, trackLevel - 0.28 + h, z + dz * 0.35
+      x - dx,
+      trackLevel - 0.28,
+      z - dz,
+      x + dx,
+      trackLevel - 0.28,
+      z + dz,
+      x + dx * 0.35 + (rnd() - 0.5) * 0.05,
+      trackLevel - 0.28 + h,
+      z + dz * 0.35
     )
     ix.push(base, base + 1, base + 2)
   }
@@ -192,21 +238,24 @@ export async function transformToFuture(raw: T.Group) {
   tornFabricMat.userData = { organic: false, sway: true, finish: 'tensile' }
 
   raw.traverse(o => {
-    if (o.userData.roofPanel) {
-      const bay = o.userData.bayIndex as number
-      const seg = o.userData.segIndex as number
+    const rp = o.userData.roofPanel as { bayIndex?: number; segIndex?: number; center?: T.Vector3 } | boolean | undefined
+    if (rp) {
+      const bay = (typeof rp === 'object' ? rp.bayIndex : undefined) ?? (o.userData.bayIndex as number)
+      const seg = (typeof rp === 'object' ? rp.segIndex : undefined) ?? (o.userData.segIndex as number)
+      const center = (typeof rp === 'object' ? rp.center : undefined) ?? (o.userData.center as T.Vector3 | undefined)
+      // Tear selected bays across the 17-bay ATAD canopy (matching probes.ts sunlight shafts)
       const tearZone =
-        (bay === 1 || bay === 2 || bay === 5 || bay === 6 || bay === 9 || bay === 10) &&
+        (bay === 3 || bay === 4 || bay === 7 || bay === 8 || bay === 12 || bay === 13) &&
         seg >= 1 &&
-        seg <= 4
+        seg <= 6
       if (tearZone && rnd() < 0.72) {
-        if (o.userData.center) tornCenters.push(o.userData.center as T.Vector3)
+        if (center) tornCenters.push(center)
         toRemove.push(o)
         return
       }
-      if (rnd() < 0.26) {
-        o.rotation.x += (rnd() - 0.5) * 0.06
-        o.rotation.z += (rnd() - 0.5) * 0.08
+      if (rnd() < 0.24) {
+        o.rotation.x += (rnd() - 0.5) * 0.05
+        o.rotation.z += (rnd() - 0.5) * 0.06
         o.position.y -= rnd() * 0.14
       }
     }
@@ -296,10 +345,12 @@ export function createFishShoals(scene: T.Object3D) {
   const geo = makeFishGeometry()
   const shoal: { mesh: T.Mesh; cx: number; cz: number; r: number; speed: number; phase: number }[] = []
   const rnd = random(7741)
+  const trackXs = [-22.85, -10.75, -6.05, 6.05]
 
-  for (let i = 0; i < 30; i++) {
-    const cx = i % 2 === 0 ? -6.45 + (rnd() - 0.5) * 1.4 : 6.45 + (rnd() - 0.5) * 1.4
-    const cz = -38 + rnd() * 76
+  for (let i = 0; i < 48; i++) {
+    const baseTx = trackXs[i % trackXs.length]
+    const cx = baseTx + (rnd() - 0.5) * 1.4
+    const cz = -62 + rnd() * 124
     const mesh = new T.Mesh(geo, fishMat)
     mesh.userData.underwater = true
     mesh.position.set(cx, trackLevel - 0.14 - rnd() * 0.1, cz)
@@ -334,7 +385,7 @@ export function createWindfall(scene: T.Object3D) {
   })
   leafMat.userData = { organic: true, sway: false, finish: 'windfall' }
 
-  const count = 48
+  const count = 72
   const dummy = new T.Object3D()
   const geo = new T.BufferGeometry()
   geo.setAttribute(
@@ -353,9 +404,9 @@ export function createWindfall(scene: T.Object3D) {
 
   const rnd = random(9931)
   const leaves = Array.from({ length: count }, () => ({
-    x: (rnd() - 0.5) * 14,
-    y: 0.4 + rnd() * 4.5,
-    z: (rnd() - 0.5) * 76,
+    x: -24.0 + rnd() * 32.0,
+    y: 0.4 + rnd() * 6.5,
+    z: -64.0 + rnd() * 128.0,
     speed: 0.25 + rnd() * 0.35,
     phase: rnd() * Math.PI * 2
   }))
@@ -363,7 +414,7 @@ export function createWindfall(scene: T.Object3D) {
   return (t: number) => {
     for (let i = 0; i < count; i++) {
       const l = leaves[i]
-      const py = (((l.y - t * l.speed) % 4.5) + 4.5) % 4.5 + 0.15
+      const py = (((l.y - t * l.speed) % 6.5) + 6.5) % 6.5 + 0.15
       dummy.position.set(l.x + Math.sin(t * 0.9 + l.phase) * 0.75, py, l.z + Math.cos(t * 0.7 + l.phase) * 0.9)
       dummy.rotation.set(t * 1.4 + l.phase, t * 0.9, Math.sin(t + l.phase) * 0.8)
       dummy.updateMatrix()

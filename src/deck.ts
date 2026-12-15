@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { addNavZone, blockAt, type NavHole } from './nav'
 import { block, box, label, paint, rod, slab } from './parts'
 import { normalMap, surfaceMap } from './textures'
 
@@ -24,8 +25,27 @@ const steel = paint(0xcdd3d8, 0.34, 0.72)
 const darkSteel = paint(0x373e45, 0.54, 0.6)
 const rubberBlack = paint(0x191d22, 0.72, 0.12)
 const tactileYellow = paint(0xeab308, 0.56, 0.04)
-const glowLED = paint(0xf8fafc, 0.25, 0.05, 1.35)
 const cableSteel = paint(0x7c848c, 0.36, 0.82)
+const metroBlue = paint(0x0077c8, 0.4, 0.2)
+
+const glowLED = new T.MeshStandardMaterial({
+  color: 0xf8fafc,
+  roughness: 0.25,
+  metalness: 0.05,
+  emissive: 0xf8fafc,
+  emissiveIntensity: 1.35
+})
+glowLED.userData = { alwaysLit: true }
+
+const throatGreen = new T.MeshStandardMaterial({
+  color: 0x22c55e,
+  roughness: 0.25,
+  metalness: 0.1,
+  emissive: 0x22c55e,
+  emissiveIntensity: 1.4
+})
+throatGreen.userData = { alwaysLit: true }
+
 const glassBalustrade = new T.MeshStandardMaterial({
   color: 0xa5d8ea,
   roughness: 0.09,
@@ -35,48 +55,18 @@ const glassBalustrade = new T.MeshStandardMaterial({
   depthWrite: false
 })
 
-function tileBox(
-  parent: T.Object3D,
-  mat: T.Material,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  d: number,
-  tilePitch = 3.6
-) {
-  const geo = new T.BoxGeometry(1, 1, 1)
-  const uv = geo.attributes.uv
-  const pos = geo.attributes.position
-  const norm = geo.attributes.normal
-  for (let i = 0; i < uv.count; i++) {
-    const nx = Math.abs(norm.getX(i))
-    const ny = Math.abs(norm.getY(i))
-    const px = pos.getX(i) * w
-    const py = pos.getY(i) * h
-    const pz = pos.getZ(i) * d
-    if (ny > 0.5) uv.setXY(i, px / tilePitch, pz / tilePitch)
-    else if (nx > 0.5) uv.setXY(i, pz / tilePitch, py / tilePitch)
-    else uv.setXY(i, px / tilePitch, py / tilePitch)
-  }
-  const m = new T.Mesh(geo, mat)
-  m.position.set(x, y, z)
-  m.scale.set(w, h, d)
-  m.castShadow = true
-  m.receiveShadow = true
-  parent.add(m)
-  return m
-}
+const floorMat = graniteMat('floor')
+const edgeMat = graniteMat('edge')
+const safetyCopingMat = graniteMat('edge', 0x3b4248)
 
-function graniteMat(finish: 'floor' | 'edge') {
+function graniteMat(finish: 'floor' | 'edge', color = finish === 'edge' ? 0xd9dee2 : 0xe9ecee) {
   const map = surfaceMap('granite')
   const norm = normalMap('granite')
   const m = new T.MeshStandardMaterial({
     map,
     normalMap: norm ?? undefined,
     normalScale: new T.Vector2(0.45, 0.45),
-    color: finish === 'edge' ? 0xd9dee2 : 0xe9ecee,
+    color,
     roughness: finish === 'edge' ? 0.58 : 0.64,
     metalness: 0.04
   })
@@ -84,206 +74,833 @@ function graniteMat(finish: 'floor' | 'edge') {
   return m
 }
 
-function viaductPier(root: T.Group, x: number, z: number) {
-  tileBox(root, darkConcreteMat, x, -1.55, z, 11.4, 0.65, 1.85, 4)
-  tileBox(root, darkConcreteMat, x, -2.55, z, 5.2, 1.5, 1.55, 4)
-  tileBox(root, concreteMat, x, -6.9, z, 2.9, 7.6, 1.45, 4)
-  for (const s of [-1, 1]) {
-    const brace = tileBox(root, darkConcreteMat, x + s * 3.8, -1.9, z, 3.6, 0.55, 1.5, 4)
-    brace.rotation.z = s * 0.24
+function tileBoxWorld(
+  parent: T.Object3D,
+  mat: T.Material,
+  minX: number,
+  maxX: number,
+  yCenter: number,
+  h: number,
+  minZ: number,
+  maxZ: number,
+  tilePitch = 3.6
+) {
+  const w = maxX - minX
+  const d = maxZ - minZ
+  if (w <= 0.005 || d <= 0.005) return null
+  const x = (minX + maxX) * 0.5
+  const z = (minZ + maxZ) * 0.5
+  const geo = new T.BoxGeometry(1, 1, 1)
+  const uv = geo.attributes.uv
+  const pos = geo.attributes.position
+  const norm = geo.attributes.normal
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(norm.getX(i))
+    const ny = Math.abs(norm.getY(i))
+    const wx = x + pos.getX(i) * w
+    const py = yCenter + pos.getY(i) * h
+    const wz = z + pos.getZ(i) * d
+    if (ny > 0.5) uv.setXY(i, wx / tilePitch, wz / tilePitch)
+    else if (nx > 0.5) uv.setXY(i, wz / tilePitch, py / tilePitch)
+    else uv.setXY(i, wx / tilePitch, py / tilePitch)
   }
+  const m = new T.Mesh(geo, mat)
+  m.position.set(x, yCenter, z)
+  m.scale.set(w, h, d)
+  m.castShadow = true
+  m.receiveShadow = true
+  parent.add(m)
+  return m
 }
 
-function stairConcourse(root: T.Group) {
-  block(0, -14, 3.2, 12.6)
-  for (const s of [-1, 1]) {
-    slab(root, concreteMat, s * 1.48, 0.45, -14, 0.14, 0.9, 12.2, 0.03)
-    box(root, glassBalustrade, s * 1.48, 0.66, -14, 0.03, 1.05, 11.8)
-    rod(root, steel, s * 1.48, 1.2, -20.0, s * 1.48, 1.2, -7.9, 0.032, 10)
-    for (let pz = -19.5; pz <= -8.5; pz += 2.2) {
-      rod(root, darkSteel, s * 1.48, 0.45, pz, s * 1.48, 1.2, pz, 0.025, 6)
-      for (const sy of [0.58, 1.02]) {
-        rod(root, steel, s * 1.48 - 0.026, sy, pz, s * 1.48 + 0.026, sy, pz, 0.022, 8)
+function buildSlabWithHoles(
+  parent: T.Object3D,
+  mat: T.Material,
+  minX: number,
+  maxX: number,
+  yCenter: number,
+  h: number,
+  minZ: number,
+  maxZ: number,
+  holes: NavHole[],
+  tilePitch = 3.6
+) {
+  const xs = [minX, maxX]
+  const zs = [minZ, maxZ]
+  for (const hole of holes) {
+    if (hole.minX > minX && hole.minX < maxX) xs.push(hole.minX)
+    if (hole.maxX > minX && hole.maxX < maxX) xs.push(hole.maxX)
+    if (hole.minZ > minZ && hole.minZ < maxZ) zs.push(hole.minZ)
+    if (hole.maxZ > minZ && hole.maxZ < maxZ) zs.push(hole.maxZ)
+  }
+  const ux = [...new Set(xs)].sort((a, b) => a - b)
+  const uz = [...new Set(zs)].sort((a, b) => a - b)
+
+  for (let ix = 0; ix < ux.length - 1; ix++) {
+    const x0 = ux[ix]
+    const x1 = ux[ix + 1]
+    if (x1 - x0 < 0.01) continue
+    const cx = (x0 + x1) * 0.5
+    for (let iz = 0; iz < uz.length - 1; iz++) {
+      const z0 = uz[iz]
+      const z1 = uz[iz + 1]
+      if (z1 - z0 < 0.01) continue
+      const cz = (z0 + z1) * 0.5
+      let inside = false
+      for (const hole of holes) {
+        if (cx > hole.minX && cx < hole.maxX && cz > hole.minZ && cz < hole.maxZ) {
+          inside = true
+          break
+        }
+      }
+      if (!inside) {
+        tileBoxWorld(parent, mat, x0, x1, yCenter, h, z0, z1, tilePitch)
       }
     }
   }
-  // Center divider double-tier stainless handrail separating stairs from escalator
-  for (let pz = -19.5; pz <= -8.2; pz += 1.9) {
-    rod(root, steel, 0.04, 0.0, pz, 0.04, 1.02, pz, 0.022, 8)
-  }
-  rod(root, steel, 0.04, 1.02, -19.8, 0.04, 1.02, -8.1, 0.026, 8)
-  rod(root, steel, 0.04, 0.72, -19.8, 0.04, 0.72, -8.1, 0.02, 8)
-
-  slab(root, concreteMat, 0, 0.52, -20.05, 3.1, 1.04, 0.18, 0.04)
-  rod(root, steel, -1.48, 1.2, -20.05, 1.48, 1.2, -20.05, 0.032, 10)
-
-  for (let i = 0; i < 16; i++) {
-    const sy = -0.18 - i * 0.17
-    const sz = -8.6 - i * 0.45
-    box(root, darkConcreteMat, -0.65, sy, sz, 1.32, 0.18, 0.48)
-    box(root, tactileYellow, -0.65, sy + 0.092, sz + 0.2, 1.3, 0.008, 0.04)
-  }
-
-  // Escalator comb-plate landing, inner brushed steel skirts, safety brush strips & glowing green entry markers
-  const throatGreen = paint(0x22c55e, 0.25, 0.1, 1.4)
-  box(root, steel, 0.72, -0.005, -8.35, 1.18, 0.025, 0.85)
-  box(root, tactileYellow, 0.72, 0.009, -7.95, 1.1, 0.006, 0.14)
-  box(root, throatGreen, 0.72, 0.012, -8.06, 0.18, 0.008, 0.08)
-  box(root, darkSteel, 0.72, -1.45, -12.6, 1.15, 0.35, 8.6, 0.36, 0, 0)
-  for (let i = 0; i < 18; i++) {
-    const ez = -8.9 - i * 0.41
-    const ey = -0.14 - i * 0.155
-    box(root, paint(0x4b5563, 0.5, 0.55), 0.72, ey, ez, 0.94, 0.04, 0.24)
-    box(root, tactileYellow, 0.72, ey + 0.022, ez + 0.1, 0.92, 0.006, 0.028)
-  }
-  for (const bx of [0.18, 1.26]) {
-    const sign = bx < 0.72 ? 1 : -1
-    box(root, steel, bx + sign * 0.03, -1.26, -12.6, 0.035, 0.26, 8.5, 0.36, 0, 0)
-    box(root, rubberBlack, bx + sign * 0.048, -1.16, -12.6, 0.012, 0.035, 8.5, 0.36, 0, 0)
-    box(root, glassBalustrade, bx, -0.92, -12.6, 0.04, 0.85, 8.5, 0.36, 0, 0)
-    box(root, rubberBlack, bx, -0.46, -12.6, 0.09, 0.075, 8.6, 0.36, 0, 0)
-    rod(root, rubberBlack, bx, 0.46, -8.1, bx, 0.46, -7.85, 0.055, 8)
-    rod(root, rubberBlack, bx, 0.04, -7.85, bx, 0.46, -7.85, 0.04, 8)
-    rod(root, steel, bx - 0.022, 0.25, -8.1, bx + 0.022, 0.25, -8.1, 0.022, 8)
-  }
 }
 
-function elevatorShaft(root: T.Group) {
-  const z = 10
-  block(0, z, 2.9, 2.9)
-  slab(root, steel, 0, 0.04, z, 2.75, 0.08, 2.75, 0.02)
-  slab(root, steel, 0, 3.62, z, 2.75, 0.18, 2.75, 0.04)
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      box(root, darkSteel, sx * 1.26, 1.82, z + sz * 1.26, 0.13, 3.55, 0.13)
-    }
-  }
+function makeBoardingDecalMat() {
+  const m = label(256, 128, ctx => {
+    ctx.fillStyle = '#0f172a'
+    ctx.fillRect(0, 0, 256, 128)
+    ctx.fillStyle = '#facc15'
+    ctx.fillRect(6, 6, 244, 116)
+    ctx.fillStyle = '#1e293b'
+    ctx.fillRect(14, 14, 228, 100)
 
-  // Interior glass-walled passenger elevator cabin, stainless frames, LED ceiling diffuser, grab bar, & cables
-  for (const sx of [-1.05, 1.05]) {
-    rod(root, steel, sx, 0.08, z + 0.1, sx, 3.55, z + 0.1, 0.032, 6)
-    rod(root, steel, sx * 0.18, 2.34, z + 0.1, sx * 0.18, 3.55, z + 0.1, 0.012, 6)
-  }
-  box(root, darkSteel, 0, 0.08, z + 0.1, 1.82, 0.06, 1.82)
-  box(root, steel, 0, 2.28, z + 0.1, 1.82, 0.08, 1.82)
-  box(root, glowLED, 0, 2.22, z + 0.1, 1.48, 0.02, 1.48)
-  for (const sx of [-0.88, 0.88]) {
-    for (const sz of [-0.88, 0.88]) {
-      box(root, steel, sx, 1.18, z + 0.1 + sz, 0.055, 2.16, 0.055)
+    // Left / right boarding chevron lanes + center alighting exit zone
+    ctx.fillStyle = '#22c55e'
+    for (const ax of [48, 208]) {
+      ctx.beginPath()
+      ctx.moveTo(ax, 28)
+      ctx.lineTo(ax - 18, 56)
+      ctx.lineTo(ax + 18, 56)
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillRect(ax - 7, 56, 14, 34)
     }
-  }
-  box(root, glassBalustrade, -0.88, 1.18, z + 0.1, 0.02, 2.12, 1.72)
-  box(root, glassBalustrade, 0.88, 1.18, z + 0.1, 0.02, 2.12, 1.72)
-  box(root, glassBalustrade, 0, 1.18, z + 0.98, 1.72, 2.12, 0.02)
-  rod(root, cableSteel, -0.75, 0.94, z + 0.86, 0.75, 0.94, z + 0.86, 0.02, 8)
-  box(root, cableSteel, 0.84, 1.18, z - 0.55, 0.04, 0.95, 0.14)
-
-  // Shaft outer laminated glass walls, stainless spider clamps & sliding stainless door leaves
-  box(root, glassBalustrade, -1.26, 1.82, z, 0.03, 3.45, 2.38)
-  box(root, glassBalustrade, 1.26, 1.82, z, 0.03, 3.45, 2.38)
-  box(root, glassBalustrade, 0, 1.82, z + 1.26, 2.38, 3.45, 0.03)
-  for (const cy of [0.95, 2.55]) {
-    for (const sx of [-1, 1]) {
-      rod(root, steel, sx * 1.24, cy, z - 1.14, sx * 1.29, cy, z - 1.14, 0.026, 8)
-      rod(root, steel, sx * 1.24, cy, z + 1.14, sx * 1.29, cy, z + 1.14, 0.026, 8)
-    }
-  }
-  box(root, steel, -0.34, 1.12, z - 1.26, 0.64, 2.2, 0.05)
-  box(root, steel, 0.34, 1.12, z - 1.26, 0.64, 2.2, 0.05)
-  box(root, darkSteel, 0, 2.86, z - 1.24, 2.42, 1.25, 0.08)
-  box(root, paint(0x0077c8, 0.4, 0.2), 0, 2.32, z - 1.29, 2.52, 0.12, 0.03)
-
-  // Exterior landing hall-call button plate (▲ / ▼) & LED floor readout
-  box(root, steel, 0.88, 1.14, z - 1.3, 0.16, 0.36, 0.02)
-  box(root, glowLED, 0.88, 1.2, z - 1.312, 0.05, 0.05, 0.01)
-  box(root, glowLED, 0.88, 1.08, z - 1.312, 0.05, 0.05, 0.01)
-  const floorLed = label(128, 64, ctx => {
-    ctx.fillStyle = '#090d12'
-    ctx.fillRect(0, 0, 128, 64)
-    ctx.fillStyle = '#fbbf24'
-    ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
+    ctx.fillStyle = '#f8fafc'
+    ctx.fillRect(92, 24, 72, 80)
+    ctx.fillStyle = '#0077c8'
+    ctx.font = 'bold 18px "DejaVu Sans", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText('▲ B1/G', 64, 32)
-  }, 1.2)
-  box(root, floorLed, 0.88, 1.85, z - 1.29, 0.24, 0.12, 0.01)
+    ctx.fillText('LÊN TÀU', 128, 50)
+    ctx.fillStyle = '#ef4444'
+    ctx.font = 'bold 15px "DejaVu Sans", sans-serif'
+    ctx.fillText('NHƯỜNG LỐI', 128, 82)
+  })
+  m.polygonOffset = true
+  m.polygonOffsetUnits = -2
+  return m
 }
 
-function buildIslandSlab(root: T.Group, cx: number, width: number, length: number, main: boolean) {
-  const floorMat = graniteMat('floor')
-  const edgeMat = graniteMat('edge')
-  const halfW = width / 2
+const boardingDecalMat = makeBoardingDecalMat()
 
-  const deck = tileBox(root, floorMat, cx, -0.18, 0, width - 0.8, 0.36, length, 3.2)
-  deck.receiveShadow = true
+function buildFlightStair(
+  root: T.Group,
+  xCenter: number,
+  width: number,
+  zTop: number,
+  yTop: number,
+  zBot: number,
+  yBot: number,
+  steps: number,
+  addCenterRail = false
+) {
+  const dz = zBot - zTop
+  const dy = yBot - yTop
+  const run = Math.abs(dz) / steps
+  const rise = Math.abs(dy) / steps
+  const dir = Math.sign(dz)
+  const len = Math.hypot(dz, dy)
+  const angle = Math.atan2(Math.abs(dy), Math.abs(dz)) * dir
+
+  // Sloped structural concrete waist slab beneath treads
+  box(root, concreteMat, xCenter, (yTop + yBot) * 0.5 - 0.19, (zTop + zBot) * 0.5, width + 0.08, 0.24, len, angle, 0, 0)
+
+  for (let i = 0; i < steps; i++) {
+    const sy = yTop - (i + 0.5) * rise
+    const sz = zTop + dir * (i + 0.5) * run
+    box(root, darkConcreteMat, xCenter, sy, sz, width, rise + 0.02, run + 0.03)
+    box(root, tactileYellow, xCenter, sy + rise * 0.5 + 0.004, sz + dir * (run * 0.42), width - 0.04, 0.008, 0.045)
+  }
+
+  // Side glass balustrades & brushed steel handrails
+  for (const s of [-1, 1]) {
+    const rx = xCenter + s * (width * 0.5 + 0.04)
+    box(root, glassBalustrade, rx, (yTop + yBot) * 0.5 + 0.52, (zTop + zBot) * 0.5, 0.03, 0.96, len, angle, 0, 0)
+    rod(root, steel, rx, yTop + 1.02, zTop, rx, yBot + 1.02, zBot, 0.028, 8)
+    for (let p = 0; p <= 4; p++) {
+      const t = p / 4
+      const py = T.MathUtils.lerp(yTop, yBot, t)
+      const pz = T.MathUtils.lerp(zTop, zBot, t)
+      rod(root, darkSteel, rx, py, pz, rx, py + 1.02, pz, 0.022, 6)
+    }
+  }
+
+  if (addCenterRail) {
+    rod(root, steel, xCenter, yTop + 0.98, zTop, xCenter, yBot + 0.98, zBot, 0.026, 8)
+    for (let p = 0; p <= 4; p++) {
+      const t = p / 4
+      const py = T.MathUtils.lerp(yTop, yBot, t)
+      const pz = T.MathUtils.lerp(zTop, zBot, t)
+      rod(root, steel, xCenter, py, pz, xCenter, py + 0.98, pz, 0.02, 6)
+    }
+  }
+}
+
+function buildEscalator(
+  root: T.Group,
+  xCenter: number,
+  width: number,
+  zTop: number,
+  yTop: number,
+  zBot: number,
+  yBot: number
+) {
+  const dz = zBot - zTop
+  const dy = yBot - yTop
+  const dir = Math.sign(dz)
+  const len = Math.hypot(dz, dy)
+  const angle = Math.atan2(Math.abs(dy), Math.abs(dz)) * dir
+  const halfW = width * 0.5
+
+  // Top & bottom brushed-steel comb-plate landings + green throat marker
+  for (const [lz, ly, endDir] of [
+    [zTop, yTop, -dir],
+    [zBot, yBot, dir]
+  ] as [number, number, number][]) {
+    box(root, steel, xCenter, ly - 0.005, lz + endDir * 0.35, width, 0.025, 0.72)
+    box(root, tactileYellow, xCenter, ly + 0.009, lz + endDir * 0.08, width - 0.08, 0.006, 0.14)
+    box(root, throatGreen, xCenter, ly + 0.012, lz + endDir * 0.2, 0.22, 0.008, 0.08)
+  }
+
+  // Structural truss box & stepped escalator treads
+  box(root, darkSteel, xCenter, (yTop + yBot) * 0.5 - 0.28, (zTop + zBot) * 0.5, width, 0.42, len, angle, 0, 0)
+  const steps = 26
+  const stepColor = paint(0x4b5563, 0.5, 0.55)
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps
+    const ey = T.MathUtils.lerp(yTop, yBot, t) - 0.04
+    const ez = T.MathUtils.lerp(zTop, zBot, t)
+    box(root, stepColor, xCenter, ey, ez, width - 0.34, 0.05, 0.26)
+    box(root, tactileYellow, xCenter, ey + 0.027, ez + dir * 0.1, width - 0.38, 0.006, 0.025)
+  }
+
+  // Glass balustrades & moving black rubber handrails
+  for (const s of [-1, 1]) {
+    const bx = xCenter + s * (halfW - 0.1)
+    box(root, steel, bx - s * 0.03, (yTop + yBot) * 0.5 - 0.02, (zTop + zBot) * 0.5, 0.035, 0.28, len, angle, 0, 0)
+    box(root, glassBalustrade, bx, (yTop + yBot) * 0.5 + 0.48, (zTop + zBot) * 0.5, 0.035, 0.88, len, angle, 0, 0)
+    box(root, rubberBlack, bx, (yTop + yBot) * 0.5 + 0.94, (zTop + zBot) * 0.5, 0.085, 0.07, len + 0.1, angle, 0, 0)
+    for (const [lz, ly, endDir] of [
+      [zTop, yTop, -dir],
+      [zBot, yBot, dir]
+    ] as [number, number, number][]) {
+      rod(root, rubberBlack, bx, ly + 0.94, lz, bx, ly + 0.94, lz + endDir * 0.42, 0.045, 8)
+      rod(root, rubberBlack, bx, ly + 0.04, lz + endDir * 0.42, bx, ly + 0.94, lz + endDir * 0.42, 0.038, 8)
+    }
+  }
+}
+
+function buildElevatorShaft(
+  root: T.Group,
+  wx: number,
+  wz: number,
+  yBot: number,
+  yTop: number,
+  floorLabels: [string, string],
+  renderParent: T.Group = root,
+  localX = wx,
+  localZ = wz
+) {
+  const shaftH = yTop + 3.6 - yBot
+  const midY = yBot + shaftH * 0.5
+  slab(renderParent, steel, localX, yBot + 0.04, localZ, 2.75, 0.08, 2.75, 0.02)
+  slab(renderParent, steel, localX, yTop + 3.62, localZ, 2.75, 0.18, 2.75, 0.04)
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      box(renderParent, darkSteel, localX + sx * 1.26, midY, localZ + sz * 1.26, 0.13, shaftH, 0.13)
+    }
+  }
+
+  // Outer laminated glass enclosure & stainless spider clamps
+  box(renderParent, glassBalustrade, localX - 1.26, midY, localZ, 0.03, shaftH - 0.15, 2.38)
+  box(renderParent, glassBalustrade, localX + 1.26, midY, localZ, 0.03, shaftH - 0.15, 2.38)
+  box(renderParent, glassBalustrade, localX, midY, localZ + 1.26, 2.38, shaftH - 0.15, 0.03)
+  box(renderParent, glassBalustrade, localX, midY, localZ - 1.26, 2.38, shaftH - 0.15, 0.03)
+
+  // Panoramic passenger elevator cabin positioned near upper landing
+  const cabY = yTop + 0.08
+  for (const sx of [-1.05, 1.05]) {
+    rod(renderParent, steel, localX + sx, yBot + 0.08, localZ + 0.1, localX + sx, yTop + 3.55, localZ + 0.1, 0.032, 6)
+  }
+  box(renderParent, darkSteel, localX, cabY, localZ + 0.1, 1.82, 0.06, 1.82)
+  box(renderParent, steel, localX, cabY + 2.2, localZ + 0.1, 1.82, 0.08, 1.82)
+  box(renderParent, glowLED, localX, cabY + 2.14, localZ + 0.1, 1.48, 0.02, 1.48)
+  for (const sx of [-0.88, 0.88]) {
+    for (const sz of [-0.88, 0.88]) {
+      box(renderParent, steel, localX + sx, cabY + 1.1, localZ + 0.1 + sz, 0.055, 2.16, 0.055)
+    }
+  }
+  rod(renderParent, cableSteel, localX - 0.75, cabY + 0.86, localZ + 0.86, localX + 0.75, cabY + 0.86, localZ + 0.86, 0.02, 8)
+
+  // Landing doors & call plates at both bottom & top levels
+  const levels: [number, string][] = [
+    [yTop, floorLabels[0]],
+    [yBot, floorLabels[1]]
+  ]
+  for (const [ly, txt] of levels) {
+    box(renderParent, steel, localX - 0.34, ly + 1.12, localZ - 1.26, 0.64, 2.2, 0.05)
+    box(renderParent, steel, localX + 0.34, ly + 1.12, localZ - 1.26, 0.64, 2.2, 0.05)
+    box(renderParent, darkSteel, localX, ly + 2.58, localZ - 1.24, 2.42, 0.68, 0.08)
+    box(renderParent, metroBlue, localX, ly + 2.28, localZ - 1.29, 2.52, 0.12, 0.03)
+
+    box(renderParent, steel, localX + 0.88, ly + 1.14, localZ - 1.3, 0.16, 0.36, 0.02)
+    box(renderParent, glowLED, localX + 0.88, ly + 1.2, localZ - 1.312, 0.05, 0.05, 0.01)
+    box(renderParent, glowLED, localX + 0.88, ly + 1.08, localZ - 1.312, 0.05, 0.05, 0.01)
+    const floorLed = label(128, 64, ctx => {
+      ctx.fillStyle = '#090d12'
+      ctx.fillRect(0, 0, 128, 64)
+      ctx.fillStyle = '#fbbf24'
+      ctx.font = 'bold 30px "DejaVu Sans", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(txt, 64, 32)
+    }, 1.2)
+    floorLed.userData.screen = true
+    floorLed.userData.noAtlas = true
+    box(renderParent, floorLed, localX + 0.88, ly + 1.85, localZ - 1.29, 0.24, 0.12, 0.01)
+  }
+
+  // Register shaft obstacle on both connected floors
+  blockAt(wx, wz, 2.85, 2.85, yTop - 0.5, yTop + 2.6)
+  blockAt(wx, wz, 2.85, 2.85, yBot - 0.5, yBot + 2.6)
+}
+
+function buildWellGuardrail(
+  renderParent: T.Group,
+  wx: number,
+  wz: number,
+  yBase: number,
+  w: number,
+  d: number,
+  openSide: 'north' | 'south',
+  registerCollision: boolean,
+  localX = wx,
+  localZ = wz
+) {
+  const halfW = w * 0.5
+  const halfD = d * 0.5
+  for (const s of [-1, 1]) {
+    const rx = localX + s * halfW
+    slab(renderParent, concreteMat, rx, yBase + 0.25, localZ, 0.14, 0.5, d, 0.02)
+    box(renderParent, glassBalustrade, rx, yBase + 0.68, localZ, 0.03, 0.96, d - 0.1)
+    rod(renderParent, steel, rx, yBase + 1.16, localZ - halfD, rx, yBase + 1.16, localZ + halfD, 0.03, 8)
+    for (let pz = localZ - halfD + 0.4; pz <= localZ + halfD - 0.4; pz += 2.0) {
+      rod(renderParent, darkSteel, rx, yBase + 0.4, pz, rx, yBase + 1.16, pz, 0.022, 6)
+    }
+    if (registerCollision) {
+      blockAt(wx + s * halfW, wz, 0.18, d + 0.1, yBase - 0.5, yBase + 2.6)
+    }
+  }
+  const backZ = openSide === 'north' ? localZ - halfD : localZ + halfD
+  const wBackZ = openSide === 'north' ? wz - halfD : wz + halfD
+  slab(renderParent, concreteMat, localX, yBase + 0.5, backZ, w + 0.14, 1.0, 0.16, 0.03)
+  rod(renderParent, steel, localX - halfW, yBase + 1.16, backZ, localX + halfW, yBase + 1.16, backZ, 0.03, 8)
+  if (registerCollision) {
+    blockAt(wx, wBackZ, w + 0.2, 0.2, yBase - 0.5, yBase + 2.6)
+  }
+}
+
+function buildIslandSlab(
+  renderParent: T.Group,
+  worldCX: number,
+  width: number,
+  length: number,
+  holes: NavHole[],
+  localCX = worldCX
+) {
+  const halfW = width * 0.5
+  const halfL = length * 0.5
+
+  // Convert world holes to local space relative to renderParent if offset
+  const dx = localCX - worldCX
+  const localHoles: NavHole[] = holes.map(h => ({
+    minX: h.minX + dx,
+    maxX: h.maxX + dx,
+    minZ: h.minZ,
+    maxZ: h.maxZ
+  }))
+
+  // Granite interior deck + dark safety coping edges + under-platform plinth (punched around stair/elevator wells!)
+  buildSlabWithHoles(renderParent, floorMat, localCX - (halfW - 0.4), localCX + (halfW - 0.4), -0.18, 0.36, -halfL, halfL, localHoles, 3.2)
+  buildSlabWithHoles(renderParent, concreteMat, localCX - (halfW - 0.45), localCX + (halfW - 0.45), -0.82, 0.92, -halfL, halfL, localHoles, 4.5)
 
   for (const s of [-1, 1]) {
-    const edge = tileBox(root, edgeMat, cx + s * (halfW - 0.2), -0.18, 0, 0.4, 0.36, length, 2.4)
-    edge.receiveShadow = true
-    // Tactile warning strip with directional rib bars + PSD entrance blister studs + slotted drainage channel
-    const tacX = cx + s * (halfW - 0.72)
-    box(root, tactileYellow, tacX, 0.005, 0, 0.38, 0.012, length - 1.2)
-    for (const cOff of [-0.11, -0.036, 0.036, 0.11]) {
-      box(root, tactileYellow, tacX + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
+    // Dark granite safety coping edge (0.40m wide)
+    const edgeMinX = s > 0 ? localCX + halfW - 0.4 : localCX - halfW
+    const edgeMaxX = s > 0 ? localCX + halfW : localCX - halfW + 0.4
+    tileBoxWorld(renderParent, safetyCopingMat, edgeMinX, edgeMaxX, -0.18, 0.36, -halfL, halfL, 2.4)
+    tileBoxWorld(renderParent, edgeMat, edgeMinX, edgeMaxX, -0.45, 0.24, -halfL, halfL, 3.2)
+
+    // Yellow tactile warning strip inboard of PSD line (x_edge ± 0.72m -> PSD at ±0.12m, tactile at ±0.72m)
+    const tacX = localCX + s * (halfW - 0.72)
+    box(renderParent, tactileYellow, tacX, 0.005, 0, 0.36, 0.012, length - 1.2)
+    for (const cOff of [-0.1, -0.034, 0.034, 0.1]) {
+      box(renderParent, tactileYellow, tacX + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
     }
-    for (let i = 0; i < 18; i++) {
-      const bz = -42.5 + i * 5
-      for (const sd of [-0.45, 0, 0.45]) {
-        box(root, tactileYellow, tacX, 0.014, bz + sd, 0.32, 0.006, 0.12)
+
+    // 28 PSD boarding/alighting floor decals at z = -60.75 + i * 4.5
+    const decalX = localCX + s * (halfW - 0.56)
+    for (let i = 0; i < 28; i++) {
+      const bz = -60.75 + i * 4.5
+      box(renderParent, boardingDecalMat, decalX, 0.004, bz, 0.62, 0.004, 1.55, 0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0)
+    }
+
+    // Slotted rainwater drainage channel inboard of tactile strip
+    const drainX = localCX + s * (halfW - 1.08)
+    box(renderParent, darkSteel, drainX, 0.002, 0, 0.12, 0.005, length - 2)
+    for (const rs of [-0.055, 0.055]) {
+      box(renderParent, steel, drainX + rs, 0.005, 0, 0.014, 0.008, length - 2)
+    }
+    for (let dz = -64; dz <= 64; dz += 1.0) {
+      box(renderParent, steel, drainX, 0.005, dz, 0.11, 0.006, 0.025)
+    }
+    box(renderParent, darkSteel, localCX + s * (halfW + 0.02), -0.14, 0, 0.04, 0.08, length)
+  }
+
+  // Brushed-aluminum floor expansion joint strips every 8m (skipping holes)
+  for (let z = -64; z <= 64; z += 8) {
+    if (localHoles.some(h => z > h.minZ && z < h.maxZ)) continue
+    box(renderParent, steel, localCX, 0.003, z, width - 0.85, 0.005, 0.048)
+  }
+
+  // Platform North & South end stainless guardrails (z = ±67.6)
+  for (const sz of [-1, 1]) {
+    const ez = sz * (halfL - 0.38)
+    for (let x = localCX - halfW + 0.45; x <= localCX + halfW - 0.45; x += 0.9) {
+      rod(renderParent, steel, x, 0, ez, x, 1.12, ez, 0.024, 6)
+    }
+    rod(renderParent, steel, localCX - halfW + 0.3, 1.12, ez, localCX + halfW - 0.3, 1.12, ez, 0.032, 8)
+    rod(renderParent, steel, localCX - halfW + 0.3, 0.58, ez, localCX + halfW - 0.3, 0.58, ez, 0.024, 8)
+  }
+}
+
+function buildViaductBoxGirder(root: T.Group, all2FHoles: NavHole[]) {
+  // Continuous y = -1.28m prestressed concrete viaduct box-girder deck (x in [-27.0, +10.2], z in [-68, +68])
+  buildSlabWithHoles(root, darkConcreteMat, -27.0, 10.2, -1.73, 0.9, -68.0, 68.0, all2FHoles, 6.0)
+
+  // Trapezoidal concrete box-girder spine ribs under each track/platform corridor
+  for (const rx of [-22.85, -10.75, -6.05, 6.05]) {
+    tileBoxWorld(root, concreteMat, rx - 1.35, rx + 1.35, -2.38, 0.42, -68.0, 68.0, 6.0)
+  }
+
+  // Framing shaft collars around 2F <-> 1F stair/escalator/elevator openings through the viaduct deck
+  for (const h of all2FHoles) {
+    const cx = (h.minX + h.maxX) * 0.5
+    const cz = (h.minZ + h.maxZ) * 0.5
+    const hw = (h.maxX - h.minX) * 0.5
+    const hd = (h.maxZ - h.minZ) * 0.5
+    for (const s of [-1, 1]) {
+      box(root, concreteMat, cx + s * (hw + 0.09), -1.1, cz, 0.18, 2.2, hd * 2 + 0.36)
+    }
+  }
+}
+
+function build1FConcourseAndGPlaza(root: T.Group) {
+  // 1F Concourse Slab: y = -5.4m (soffit -6.05m), x in [-24.5, +7.8], z in [-56.0, +56.0]
+  const concourseHoles: NavHole[] = [
+    { minX: -5.32, maxX: -2.28, minZ: -46.25, maxZ: -36.0 }, // Stair #5 South (1F <-> G)
+    { minX: -5.32, maxX: -2.28, minZ: 36.0, maxZ: 46.25 }, // Stair #6 North (1F <-> G)
+    { minX: -10.6, maxX: -7.8, minZ: -39.4, maxZ: -36.6 } // Elevator #3 (1F <-> G)
+  ]
+  buildSlabWithHoles(root, floorMat, -24.5, 7.8, -5.52, 0.24, -56.0, 56.0, concourseHoles, 3.2)
+  buildSlabWithHoles(root, concreteMat, -24.5, 7.8, -5.845, 0.41, -56.0, 56.0, concourseHoles, 5.0)
+
+  // Brushed steel expansion strips on 1F concourse
+  for (let z = -48; z <= 48; z += 16) {
+    box(root, steel, -8.35, -5.397, z, 32.0, 0.005, 0.05)
+  }
+
+  // 1F Perimeter safety glass/louver railings with OPEN 3.6m portals at z in [-16.0, -12.4] on BOTH East & West sides
+  for (const [edgeX, outward] of [
+    [7.72, 1],
+    [-24.42, -1]
+  ] as [number, number][]) {
+    for (const [z0, z1] of [
+      [-56.0, -16.0],
+      [-12.4, 56.0]
+    ] as [number, number][]) {
+      const len = z1 - z0
+      const zMid = (z0 + z1) * 0.5
+      slab(root, concreteMat, edgeX, -5.22, zMid, 0.16, 0.36, len, 0.02)
+      box(root, glassBalustrade, edgeX, -4.6, zMid, 0.03, 0.92, len - 0.1)
+      rod(root, steel, edgeX, -4.14, z0, edgeX, -4.14, z1, 0.03, 8)
+      for (let pz = z0 + 0.5; pz <= z1 - 0.5; pz += 2.4) {
+        rod(root, darkSteel, edgeX, -5.05, pz, edgeX, -4.14, pz, 0.022, 6)
+      }
+      // Architectural aluminum louver fascia along concourse edge
+      box(root, steel, edgeX + outward * 0.12, -5.72, zMid, 0.08, 0.66, len)
+      blockAt(edgeX, zMid, 0.25, len, -5.9, -2.8)
+    }
+
+    // Open 3.6m Skybridge Portal Arch Frame (z in [-16.0, -12.4])
+    for (const pz of [-16.05, -12.35]) {
+      box(root, darkSteel, edgeX, -3.9, pz, 0.24, 3.0, 0.18)
+    }
+    box(root, metroBlue, edgeX, -2.55, -14.2, 0.26, 0.42, 3.9)
+  }
+
+  // 1F North & South perimeter railings (z = -55.92 and +55.92)
+  for (const [ez, zBlock] of [
+    [-55.92, -55.92],
+    [55.92, 55.92]
+  ]) {
+    slab(root, concreteMat, -8.35, -5.22, ez, 32.3, 0.36, 0.16, 0.02)
+    box(root, glassBalustrade, -8.35, -4.6, ez, 32.1, 0.92, 0.03)
+    rod(root, steel, -24.45, -4.14, ez, 7.75, -4.14, ez, 0.03, 8)
+    box(root, steel, -8.35, -5.72, ez + Math.sign(ez) * 0.12, 32.3, 0.66, 0.08)
+    blockAt(-8.35, zBlock, 32.3, 0.25, -5.9, -2.8)
+  }
+
+  // Upper 1F -> 2F portal columns (x in [-21.8, -11.8, -5.8, +4.8]) & Ground G viaduct piers (x = 0, -16.8 matching cityStreet.ts cutouts)
+  const upperColXs = [-21.8, -11.8, -5.8, 4.8]
+  const groundPierXs = [-16.8, 0.0]
+  for (let pz = -64; pz <= 64; pz += 16) {
+    const inConcourse = Math.abs(pz) <= 56
+    tileBoxWorld(root, concreteMat, -25.8, 9.0, -2.45, 0.55, pz - 0.65, pz + 0.65, 5.0)
+    if (inConcourse) {
+      for (const px of upperColXs) {
+        rod(root, concreteMat, px, -5.4, pz, px, -2.18, pz, 0.42, 12)
+        box(root, darkSteel, px, -5.32, pz, 0.96, 0.16, 0.96)
+        blockAt(px, pz, 1.0, 1.0, -5.9, -2.0)
+      }
+      tileBoxWorld(root, darkConcreteMat, -23.2, 6.2, -6.38, 0.66, pz - 0.55, pz + 0.55, 5.0)
+      for (const gx of groundPierXs) {
+        rod(root, concreteMat, gx, -11.2, pz, gx, -6.05, pz, 0.56, 12)
+        box(root, darkConcreteMat, gx, -11.05, pz, 1.4, 0.3, 1.4)
+        blockAt(gx, pz, 1.45, 1.45, -11.5, -8.5)
+      }
+    } else {
+      for (const gx of groundPierXs) {
+        rod(root, concreteMat, gx, -11.2, pz, gx, -2.18, pz, 0.58, 12)
+        box(root, darkConcreteMat, gx, -11.05, pz, 1.45, 0.3, 1.45)
+        blockAt(gx, pz, 1.5, 1.5, -11.5, -8.5)
       }
     }
-
-    // Continuous brushed-steel slotted rainwater drainage channel inboard of tactile tiles
-    const drainX = cx + s * (halfW - 1.06)
-    box(root, darkSteel, drainX, 0.002, 0, 0.12, 0.005, length - 2)
-    for (const rs of [-0.055, 0.055]) {
-      box(root, steel, drainX + rs, 0.005, 0, 0.014, 0.008, length - 2)
-    }
-    for (let dz = -52; dz <= 52; dz += 1.0) {
-      box(root, steel, drainX, 0.005, dz, 0.11, 0.006, 0.025)
-    }
-
-    tileBox(root, concreteMat, cx + s * (halfW - 0.12), -0.45, 0, 0.26, 0.28, length, 4.0)
-    box(root, darkSteel, cx + s * (halfW + 0.02), -0.14, 0, 0.04, 0.08, length)
   }
 
-  tileBox(root, concreteMat, cx, -0.98, 0, width + 1.8, 1.24, length + 2, 5.0)
+  // Ground G Under-Station Plaza sub-base apron (top at -11.205m, cleanly beneath cityStreet.ts parking paving)
+  tileBoxWorld(root, floorMat, -27.5, 10.5, -11.345, 0.28, -68.0, 68.0, 4.0)
 
-  // Brushed-aluminum floor expansion joint cover strips every 8m
-  for (let z = -48; z <= 48; z += 8) {
-    box(root, steel, cx, 0.003, z, width - 0.85, 0.005, 0.048)
-  }
-  for (let z = -48; z <= 48; z += 16) {
-    viaductPier(root, cx, z)
-  }
+  // 1F <-> G Staircase #5 (South: x in [-5.2, -2.4], z in [-46.0, -36.0])
+  buildFlightStair(root, -3.8, 2.8, -36.0, -5.4, -46.0, -11.2, 28, true)
+  buildWellGuardrail(root, -3.8, -41.2, -5.4, 3.04, 10.4, 'north', false)
+  blockAt(-5.32, -41.2, 0.2, 10.4, -5.9, -2.8)
+  blockAt(-2.28, -41.2, 0.2, 10.4, -5.9, -2.8)
+  blockAt(-3.8, -46.3, 3.1, 0.22, -5.9, -2.8)
+  // Guard low-headroom under-stair zone on Ground G (keep z = -46.0 exit open to plaza)
+  blockAt(-3.8, -38.75, 2.95, 5.5, -11.5, -8.6)
 
-  for (const sz of [-1, 1]) {
-    const ez = sz * (length / 2 - 0.4)
-    for (let x = cx - halfW + 0.5; x <= cx + halfW - 0.5; x += 0.9) {
-      rod(root, steel, x, 0, ez, x, 1.12, ez, 0.024, 6)
-    }
-    rod(root, steel, cx - halfW + 0.3, 1.12, ez, cx + halfW - 0.3, 1.12, ez, 0.032, 8)
-    rod(root, steel, cx - halfW + 0.3, 0.58, ez, cx + halfW - 0.3, 0.58, ez, 0.024, 8)
-  }
+  // 1F <-> G Staircase #6 (North: x in [-5.2, -2.4], z in [+36.0, +46.0])
+  buildFlightStair(root, -3.8, 2.8, 36.0, -5.4, 46.0, -11.2, 28, true)
+  buildWellGuardrail(root, -3.8, 41.2, -5.4, 3.04, 10.4, 'south', false)
+  blockAt(-5.32, 41.2, 0.2, 10.4, -5.9, -2.8)
+  blockAt(-2.28, 41.2, 0.2, 10.4, -5.9, -2.8)
+  blockAt(-3.8, 46.3, 3.1, 0.22, -5.9, -2.8)
+  blockAt(-3.8, 38.75, 2.95, 5.5, -11.5, -8.6)
 
-  if (main) {
-    stairConcourse(root)
-    elevatorShaft(root)
-  }
+  // Glass Elevator #3 connecting 1F <-> G (at x = -9.2, z = -38.0)
+  buildElevatorShaft(root, -9.2, -38.0, -11.2, -5.4, ['1F', 'G'])
+
+  // Register 1F Concourse & G Plaza NavZones + Stair #5 & #6 NavZones
+  addNavZone({
+    id: '1f-concourse',
+    labelVi: 'Sảnh vé 1F · Ga Tân Cảng',
+    labelEn: '1F Ticket Concourse',
+    minX: -24.3,
+    maxX: 7.6,
+    minZ: -55.8,
+    maxZ: 55.8,
+    y0: -5.4,
+    y1: -5.4,
+    holes: [
+      { minX: -1.92, maxX: 1.92, minZ: -20.45, maxZ: -15.6 },
+      { minX: -1.92, maxX: 1.92, minZ: 15.6, maxZ: 20.45 },
+      { minX: -18.72, maxX: -14.88, minZ: -20.45, maxZ: -15.6 },
+      { minX: -17.72, maxX: -15.88, minZ: 15.6, maxZ: 20.45 },
+      { minX: -1.42, maxX: 1.42, minZ: -1.42, maxZ: 1.42 },
+      { minX: -18.22, maxX: -15.38, minZ: -1.42, maxZ: 1.42 },
+      { minX: -10.6, maxX: -7.8, minZ: -39.4, maxZ: -36.6 },
+      { minX: -5.32, maxX: -2.28, minZ: -46.25, maxZ: -36.05 },
+      { minX: -5.32, maxX: -2.28, minZ: 36.05, maxZ: 46.25 }
+    ]
+  })
+
+  // Threshold bridges linking 1F Concourse cleanly to East & West Skybridge portals
+  addNavZone({
+    id: '1f-skybridge-portal-east',
+    labelVi: 'Cửa Cầu bộ hành Đông',
+    labelEn: 'East Skybridge Portal',
+    minX: 7.4,
+    maxX: 8.1,
+    minZ: -15.9,
+    maxZ: -12.5,
+    y0: -5.4,
+    y1: -5.4
+  })
+  addNavZone({
+    id: '1f-skybridge-portal-west',
+    labelVi: 'Cửa Cầu bộ hành Tây',
+    labelEn: 'West Skybridge Portal',
+    minX: -24.8,
+    maxX: -24.1,
+    minZ: -15.9,
+    maxZ: -12.5,
+    y0: -5.4,
+    y1: -5.4
+  })
+
+  addNavZone({
+    id: 'stair-5-south',
+    labelVi: 'Thang bộ #5 (1F ⇄ G)',
+    labelEn: 'Staircase #5 (1F ⇄ G)',
+    minX: -5.2,
+    maxX: -2.4,
+    minZ: -46.1,
+    maxZ: -35.95,
+    y0: -11.2,
+    y1: -5.4,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'stair-6-north',
+    labelVi: 'Thang bộ #6 (1F ⇄ G)',
+    labelEn: 'Staircase #6 (1F ⇄ G)',
+    minX: -5.2,
+    maxX: -2.4,
+    minZ: 35.95,
+    maxZ: 46.1,
+    y0: -5.4,
+    y1: -11.2,
+    slopeAxis: 'z'
+  })
+
+  addNavZone({
+    id: 'g-station-plaza',
+    labelVi: 'Quảng trường G · Ga Tân Cảng',
+    labelEn: 'Ground G Station Plaza',
+    minX: -27.5,
+    maxX: 10.5,
+    minZ: -66.0,
+    maxZ: 66.0,
+    y0: -11.2,
+    y1: -11.2,
+    holes: [
+      { minX: -5.32, maxX: -2.28, minZ: -41.5, maxZ: -36.0 },
+      { minX: -5.32, maxX: -2.28, minZ: 36.0, maxZ: 41.5 },
+      { minX: -10.6, maxX: -7.8, minZ: -39.4, maxZ: -36.6 }
+    ]
+  })
 }
 
 export function buildDeck(root: T.Group) {
-  buildIslandSlab(root, 0, 8.4, 112, true)
-  tileBox(root, darkConcreteMat, -6.2, -1.28, 0, 34.5, 0.52, 116, 6.0)
+  const platAHoles: NavHole[] = [
+    { minX: -1.92, maxX: 1.92, minZ: -20.5, maxZ: -8.55 },
+    { minX: -1.92, maxX: 1.92, minZ: 8.55, maxZ: 20.5 },
+    { minX: -1.42, maxX: 1.42, minZ: -1.42, maxZ: 1.42 }
+  ]
+  const platBHoles: NavHole[] = [
+    { minX: -18.72, maxX: -14.88, minZ: -20.5, maxZ: -8.55 },
+    { minX: -17.72, maxX: -15.88, minZ: 8.55, maxZ: 20.5 },
+    { minX: -18.22, maxX: -15.38, minZ: -1.42, maxZ: 1.42 }
+  ]
+
+  // 2F Platform A (East Island: x = 0, w = 8.7m, l = 136m)
+  buildIslandSlab(root, 0, 8.7, 136.0, platAHoles)
+
+  // Continuous y = -1.28m prestressed concrete viaduct box-girder deck across all 4 tracks & both islands
+  buildViaductBoxGirder(root, [...platAHoles, ...platBHoles])
+
+  // Platform A Vertical Circulation (2F <-> 1F): Stair #1 & #2, Escalator #1 & #2, Elevator #1
+  buildFlightStair(root, -0.95, 1.56, -8.5, 0.0, -20.5, -5.4, 26)
+  buildEscalator(root, 0.95, 1.56, -8.5, 0.0, -20.5, -5.4)
+  buildWellGuardrail(root, 0, -14.55, 0.0, 3.74, 12.1, 'north', true)
+  rod(root, steel, 0, 1.05, -20.5, 0, 1.05, -8.5, 0.026, 8)
+  blockAt(0, -14.5, 0.14, 12.0, -0.5, 2.6)
+  // Low-headroom 1F barrier under Platform A South stair flight
+  buildWellGuardrail(root, 0, -18.0, -5.4, 3.74, 4.9, 'south', false)
+  blockAt(-1.87, -18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(1.87, -18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(0, -15.55, 3.85, 0.2, -5.9, -3.0)
+
+  buildFlightStair(root, 0.95, 1.56, 8.5, 0.0, 20.5, -5.4, 26)
+  buildEscalator(root, -0.95, 1.56, 8.5, 0.0, 20.5, -5.4)
+  buildWellGuardrail(root, 0, 14.55, 0.0, 3.74, 12.1, 'south', true)
+  rod(root, steel, 0, 1.05, 8.5, 0, 1.05, 20.5, 0.026, 8)
+  blockAt(0, 14.5, 0.14, 12.0, -0.5, 2.6)
+  buildWellGuardrail(root, 0, 18.0, -5.4, 3.74, 4.9, 'north', false)
+  blockAt(-1.87, 18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(1.87, 18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(0, 15.55, 3.85, 0.2, -5.9, -3.0)
+
+  buildElevatorShaft(root, 0, 0, -5.4, 0.0, ['2F', '1F'])
+
+  // 1F Concourse & Ground G Plaza + Stairs #5/#6 + Elevator #3
+  build1FConcourseAndGPlaza(root)
+
+  // Register 2F Platform A & Platform A <-> 1F Stair/Escalator NavZones
+  addNavZone({
+    id: '2f-platform-a',
+    labelVi: 'Ke ga 2F · Sân ga A',
+    labelEn: '2F Platform A',
+    minX: -4.16,
+    maxX: 4.16,
+    minZ: -67.4,
+    maxZ: 67.4,
+    y0: 0,
+    y1: 0,
+    holes: platAHoles
+  })
+  addNavZone({
+    id: 'stair-1-a-south',
+    labelVi: 'Thang bộ #1 (2F ⇄ 1F)',
+    labelEn: 'Staircase #1 (2F ⇄ 1F)',
+    minX: -1.78,
+    maxX: -0.08,
+    minZ: -20.55,
+    maxZ: -8.45,
+    y0: -5.4,
+    y1: 0.0,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'esc-1-a-south',
+    labelVi: 'Thang cuốn #1 (2F ⇄ 1F)',
+    labelEn: 'Escalator #1 (2F ⇄ 1F)',
+    minX: 0.08,
+    maxX: 1.78,
+    minZ: -20.55,
+    maxZ: -8.45,
+    y0: -5.4,
+    y1: 0.0,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'stair-2-a-north',
+    labelVi: 'Thang bộ #2 (2F ⇄ 1F)',
+    labelEn: 'Staircase #2 (2F ⇄ 1F)',
+    minX: 0.08,
+    maxX: 1.78,
+    minZ: 8.45,
+    maxZ: 20.55,
+    y0: 0.0,
+    y1: -5.4,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'esc-2-a-north',
+    labelVi: 'Thang cuốn #2 (2F ⇄ 1F)',
+    labelEn: 'Escalator #2 (2F ⇄ 1F)',
+    minX: -1.78,
+    maxX: -0.08,
+    minZ: 8.45,
+    maxZ: 20.55,
+    y0: 0.0,
+    y1: -5.4,
+    slopeAxis: 'z'
+  })
+  // Keep legacy block list synced with elevator shaft on Platform A
+  block(0, 0, 2.85, 2.85)
 }
 
 export function opposite(root: T.Group) {
   const opp = new T.Group()
   opp.position.set(-16.8, 0, 0)
   root.add(opp)
-  buildIslandSlab(opp, 0, 7.6, 112, false)
-  slab(opp, concreteMat, 0, 0.55, -14, 2.8, 1.1, 11.6, 0.04)
-  box(opp, glassBalustrade, 1.38, 0.85, -14, 0.03, 1.1, 11.4)
-  box(opp, glassBalustrade, -1.38, 0.85, -14, 0.03, 1.1, 11.4)
+
+  const platBHoles: NavHole[] = [
+    { minX: -18.72, maxX: -14.88, minZ: -20.5, maxZ: -8.55 },
+    { minX: -17.72, maxX: -15.88, minZ: 8.55, maxZ: 20.5 },
+    { minX: -18.22, maxX: -15.38, minZ: -1.42, maxZ: 1.42 }
+  ]
+
+  // 2F Platform B (West Island: x = -16.8, w = 8.7m, l = 136m)
+  buildIslandSlab(opp, -16.8, 8.7, 136.0, platBHoles, 0)
+
+  // Platform B Vertical Circulation (2F <-> 1F): Stair #3 & #4, Escalator #3, Elevator #2
+  buildFlightStair(opp, -0.95, 1.56, -8.5, 0.0, -20.5, -5.4, 26)
+  buildEscalator(opp, 0.95, 1.56, -8.5, 0.0, -20.5, -5.4)
+  buildWellGuardrail(opp, -16.8, -14.55, 0.0, 3.74, 12.1, 'north', true, 0, -14.55)
+  rod(opp, steel, 0, 1.05, -20.5, 0, 1.05, -8.5, 0.026, 8)
+  blockAt(-16.8, -14.5, 0.14, 12.0, -0.5, 2.6)
+  buildWellGuardrail(opp, -16.8, -18.0, -5.4, 3.74, 4.9, 'south', false, 0, -18.0)
+  blockAt(-18.67, -18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(-14.93, -18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(-16.8, -15.55, 3.85, 0.2, -5.9, -3.0)
+
+  buildFlightStair(opp, 0, 1.72, 8.5, 0.0, 20.5, -5.4, 26)
+  buildWellGuardrail(opp, -16.8, 14.55, 0.0, 1.9, 12.1, 'south', true, 0, 14.55)
+  buildWellGuardrail(opp, -16.8, 18.0, -5.4, 1.9, 4.9, 'north', false, 0, 18.0)
+  blockAt(-17.75, 18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(-15.85, 18.0, 0.18, 4.9, -5.9, -3.0)
+  blockAt(-16.8, 15.55, 2.0, 0.2, -5.9, -3.0)
+
+  buildElevatorShaft(root, -16.8, 0, -5.4, 0.0, ['2F', '1F'], opp, 0, 0)
+
+  // Register 2F Platform B & Platform B <-> 1F Stair/Escalator NavZones
+  addNavZone({
+    id: '2f-platform-b',
+    labelVi: 'Ke ga 2F · Sân ga B',
+    labelEn: '2F Platform B',
+    minX: -20.96,
+    maxX: -12.64,
+    minZ: -67.4,
+    maxZ: 67.4,
+    y0: 0,
+    y1: 0,
+    holes: platBHoles
+  })
+  addNavZone({
+    id: 'stair-3-b-south',
+    labelVi: 'Thang bộ #3 (2F ⇄ 1F)',
+    labelEn: 'Staircase #3 (2F ⇄ 1F)',
+    minX: -18.58,
+    maxX: -16.88,
+    minZ: -20.55,
+    maxZ: -8.45,
+    y0: -5.4,
+    y1: 0.0,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'esc-3-b-south',
+    labelVi: 'Thang cuốn #3 (2F ⇄ 1F)',
+    labelEn: 'Escalator #3 (2F ⇄ 1F)',
+    minX: -16.72,
+    maxX: -15.02,
+    minZ: -20.55,
+    maxZ: -8.45,
+    y0: -5.4,
+    y1: 0.0,
+    slopeAxis: 'z'
+  })
+  addNavZone({
+    id: 'stair-4-b-north',
+    labelVi: 'Thang bộ #4 (2F ⇄ 1F)',
+    labelEn: 'Staircase #4 (2F ⇄ 1F)',
+    minX: -17.65,
+    maxX: -15.95,
+    minZ: 8.45,
+    maxZ: 20.55,
+    y0: 0.0,
+    y1: -5.4,
+    slopeAxis: 'z'
+  })
+
   return opp
 }

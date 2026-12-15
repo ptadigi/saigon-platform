@@ -11,7 +11,7 @@ function isBelowViaduct(mesh: T.Mesh): number {
   const bb = mesh.geometry.boundingBox
   if (!bb) return 0
   tempBox.copy(bb).applyMatrix4(mesh.matrixWorld)
-  return tempBox.max.y <= -3.8 ? 1 : 0
+  return tempBox.max.y <= -6.0 ? 2 : tempBox.max.y <= -0.3 ? 1 : 0
 }
 
 export function setMaxAtlasSize(size: number) {
@@ -222,17 +222,19 @@ export async function batchScene(root: T.Group) {
     if (o instanceof T.InstancedMesh) {
       const clone = o.clone()
       clone.applyMatrix4(o.matrixWorld)
+      clone.userData = { ...o.userData }
       passthrough.push(clone)
       return
     }
     if (!(o instanceof T.Mesh)) return
     const mat = o.material
-    if (!(mat instanceof T.MeshStandardMaterial) || Array.isArray(mat) || mat.userData.noBatch) {
+    if (!(mat instanceof T.MeshStandardMaterial) || Array.isArray(mat) || mat.userData.noBatch || o.userData.noBatch) {
       const clone = new T.Mesh(o.geometry, o.material)
       clone.applyMatrix4(o.matrixWorld)
       clone.castShadow = o.castShadow
       clone.receiveShadow = o.receiveShadow
       clone.renderOrder = o.renderOrder
+      clone.userData = { ...o.userData }
       passthrough.push(clone)
       return
     }
@@ -267,6 +269,7 @@ export async function batchScene(root: T.Group) {
       continue
     }
     const hasEm = !!(mat.emissive && mat.emissive.getHex() && mat.emissiveIntensity > 0)
+    const isExt = mat.userData.exteriorEmissive || mat.userData.cityFacade || mat.userData.billboardFace ? 1 : 0
     const key = [
       slot.atlas.uuid,
       mat.polygonOffset ? mat.polygonOffsetUnits : 0,
@@ -274,6 +277,8 @@ export async function batchScene(root: T.Group) {
       mat.userData.finish || '',
       m.castShadow ? 1 : 0,
       hasEm ? 1 : 0,
+      isExt,
+      mat.userData.screen ? 1 : 0,
       isBelowViaduct(m)
     ].join('|')
     let grp = atlasGroups.get(key)
