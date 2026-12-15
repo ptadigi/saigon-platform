@@ -102,6 +102,9 @@ function stairConcourse(root: T.Group) {
     rod(root, steel, s * 1.48, 1.2, -20.0, s * 1.48, 1.2, -7.9, 0.032, 10)
     for (let pz = -19.5; pz <= -8.5; pz += 2.2) {
       rod(root, darkSteel, s * 1.48, 0.45, pz, s * 1.48, 1.2, pz, 0.025, 6)
+      for (const sy of [0.58, 1.02]) {
+        rod(root, steel, s * 1.48 - 0.026, sy, pz, s * 1.48 + 0.026, sy, pz, 0.022, 8)
+      }
     }
   }
   // Center divider double-tier stainless handrail separating stairs from escalator
@@ -121,9 +124,11 @@ function stairConcourse(root: T.Group) {
     box(root, tactileYellow, -0.65, sy + 0.092, sz + 0.2, 1.3, 0.008, 0.04)
   }
 
-  // Escalator comb-plate landing + grooved steps with yellow border strips + curved rubber handrail return loops
+  // Escalator comb-plate landing, inner brushed steel skirts, safety brush strips & glowing green entry markers
+  const throatGreen = paint(0x22c55e, 0.25, 0.1, 1.4)
   box(root, steel, 0.72, -0.005, -8.35, 1.18, 0.025, 0.85)
   box(root, tactileYellow, 0.72, 0.009, -7.95, 1.1, 0.006, 0.14)
+  box(root, throatGreen, 0.72, 0.012, -8.06, 0.18, 0.008, 0.08)
   box(root, darkSteel, 0.72, -1.45, -12.6, 1.15, 0.35, 8.6, 0.36, 0, 0)
   for (let i = 0; i < 18; i++) {
     const ez = -8.9 - i * 0.41
@@ -132,11 +137,14 @@ function stairConcourse(root: T.Group) {
     box(root, tactileYellow, 0.72, ey + 0.022, ez + 0.1, 0.92, 0.006, 0.028)
   }
   for (const bx of [0.18, 1.26]) {
+    const sign = bx < 0.72 ? 1 : -1
+    box(root, steel, bx + sign * 0.03, -1.26, -12.6, 0.035, 0.26, 8.5, 0.36, 0, 0)
+    box(root, rubberBlack, bx + sign * 0.048, -1.16, -12.6, 0.012, 0.035, 8.5, 0.36, 0, 0)
     box(root, glassBalustrade, bx, -0.92, -12.6, 0.04, 0.85, 8.5, 0.36, 0, 0)
     box(root, rubberBlack, bx, -0.46, -12.6, 0.09, 0.075, 8.6, 0.36, 0, 0)
-    // Semi-circular newel rubber loop returning smoothly at landing (z = -8.25)
     rod(root, rubberBlack, bx, 0.46, -8.1, bx, 0.46, -7.85, 0.055, 8)
     rod(root, rubberBlack, bx, 0.04, -7.85, bx, 0.46, -7.85, 0.04, 8)
+    rod(root, steel, bx - 0.022, 0.25, -8.1, bx + 0.022, 0.25, -8.1, 0.022, 8)
   }
 }
 
@@ -170,10 +178,16 @@ function elevatorShaft(root: T.Group) {
   rod(root, cableSteel, -0.75, 0.94, z + 0.86, 0.75, 0.94, z + 0.86, 0.02, 8)
   box(root, cableSteel, 0.84, 1.18, z - 0.55, 0.04, 0.95, 0.14)
 
-  // Shaft outer laminated glass walls & sliding stainless door leaves
+  // Shaft outer laminated glass walls, stainless spider clamps & sliding stainless door leaves
   box(root, glassBalustrade, -1.26, 1.82, z, 0.03, 3.45, 2.38)
   box(root, glassBalustrade, 1.26, 1.82, z, 0.03, 3.45, 2.38)
   box(root, glassBalustrade, 0, 1.82, z + 1.26, 2.38, 3.45, 0.03)
+  for (const cy of [0.95, 2.55]) {
+    for (const sx of [-1, 1]) {
+      rod(root, steel, sx * 1.24, cy, z - 1.14, sx * 1.29, cy, z - 1.14, 0.026, 8)
+      rod(root, steel, sx * 1.24, cy, z + 1.14, sx * 1.29, cy, z + 1.14, 0.026, 8)
+    }
+  }
   box(root, steel, -0.34, 1.12, z - 1.26, 0.64, 2.2, 0.05)
   box(root, steel, 0.34, 1.12, z - 1.26, 0.64, 2.2, 0.05)
   box(root, darkSteel, 0, 2.86, z - 1.24, 2.42, 1.25, 0.08)
@@ -206,19 +220,38 @@ function buildIslandSlab(root: T.Group, cx: number, width: number, length: numbe
   for (const s of [-1, 1]) {
     const edge = tileBox(root, edgeMat, cx + s * (halfW - 0.2), -0.18, 0, 0.4, 0.36, length, 2.4)
     edge.receiveShadow = true
-    // Tactile warning strip with modular tile seams + directional rib bars + under-platform refuge notch
-    box(root, tactileYellow, cx + s * (halfW - 0.72), 0.005, 0, 0.38, 0.012, length - 1.2)
+    // Tactile warning strip with directional rib bars + PSD entrance blister studs + slotted drainage channel
+    const tacX = cx + s * (halfW - 0.72)
+    box(root, tactileYellow, tacX, 0.005, 0, 0.38, 0.012, length - 1.2)
     for (const cOff of [-0.11, -0.036, 0.036, 0.11]) {
-      box(root, tactileYellow, cx + s * (halfW - 0.72) + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
+      box(root, tactileYellow, tacX + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
     }
+    for (let i = 0; i < 18; i++) {
+      const bz = -42.5 + i * 5
+      for (const sd of [-0.45, 0, 0.45]) {
+        box(root, tactileYellow, tacX, 0.014, bz + sd, 0.32, 0.006, 0.12)
+      }
+    }
+
+    // Continuous brushed-steel slotted rainwater drainage channel inboard of tactile tiles
+    const drainX = cx + s * (halfW - 1.06)
+    box(root, darkSteel, drainX, 0.002, 0, 0.12, 0.005, length - 2)
+    for (const rs of [-0.055, 0.055]) {
+      box(root, steel, drainX + rs, 0.005, 0, 0.014, 0.008, length - 2)
+    }
+    for (let dz = -52; dz <= 52; dz += 1.0) {
+      box(root, steel, drainX, 0.005, dz, 0.11, 0.006, 0.025)
+    }
+
     tileBox(root, concreteMat, cx + s * (halfW - 0.12), -0.45, 0, 0.26, 0.28, length, 4.0)
     box(root, darkSteel, cx + s * (halfW + 0.02), -0.14, 0, 0.04, 0.08, length)
   }
 
   tileBox(root, concreteMat, cx, -0.98, 0, width + 1.8, 1.24, length + 2, 5.0)
 
+  // Brushed-aluminum floor expansion joint cover strips every 8m
   for (let z = -48; z <= 48; z += 8) {
-    box(root, darkSteel, cx, 0.002, z, width - 0.4, 0.004, 0.035)
+    box(root, steel, cx, 0.003, z, width - 0.85, 0.005, 0.048)
   }
   for (let z = -48; z <= 48; z += 16) {
     viaductPier(root, cx, z)

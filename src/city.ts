@@ -626,10 +626,32 @@ export async function buildCity(root: T.Group) {
         }
       }
       if (hasBalcony) {
-        box(bg, concreteMat, 0, fl * storyH + 0.08, 0.58, w - 0.12, 0.18, 1.1)
-        box(bg, glassRail, 0, fl * storyH + 0.62, 1.1, w - 0.16, 0.9, 0.06)
-        box(bg, silver, 0, fl * storyH + 1.08, 1.1, w - 0.1, 0.05, 0.07)
+        const yB = fl * storyH
+        box(bg, concreteMat, 0, yB + 0.08, 0.58, w - 0.12, 0.16, 1.1)
+        box(bg, darkSteel, 0, yB + 0.165, 1.1, w - 0.12, 0.03, 0.08)
+        rod(bg, silver, -w / 2 + 0.08, yB + 1.06, 1.1, w / 2 - 0.08, yB + 1.06, 1.1, 0.025, 6)
+        rod(bg, darkSteel, -w / 2 + 0.08, yB + 0.58, 1.1, w / 2 - 0.08, yB + 0.58, 1.1, 0.016, 5)
+        for (let rx = -w / 2 + 0.12; rx <= w / 2 - 0.12; rx += 0.45) {
+          rod(bg, darkSteel, rx, yB + 0.16, 1.1, rx, yB + 1.06, 1.1, 0.014, 5)
+        }
+        for (const sx of [-w / 2 + 0.08, w / 2 - 0.08]) {
+          rod(bg, silver, sx, yB + 1.06, 0.04, sx, yB + 1.06, 1.1, 0.024, 6)
+        }
+        if (rnd() < 0.65) {
+          box(bg, paint(0x7c2d12, 0.85, 0.05), -w * 0.25, yB + 0.28, 0.82, 0.72, 0.22, 0.28)
+          box(bg, paint(0x15803d, 0.82, 0.02), -w * 0.25, yB + 0.46, 0.82, 0.78, 0.28, 0.34)
+        }
+      } else if (fl > 0 && style !== 3 && style !== 4) {
+        // Projecting concrete window sun-hoods (Ô văng) above shophouse windows
+        box(bg, concreteMat, 0, fl * storyH + 2.72, 0.24, w - 0.16, 0.1, 0.48)
       }
+    }
+
+    // Continuous vertical rainwater downpipe & mounting brackets on corner edge
+    const pipeX = w / 2 - 0.14
+    rod(bg, silver, pipeX, 0.1, 0.08, pipeX, h + 0.05, 0.08, 0.045, 6)
+    for (let py = 1.6; py < h; py += storyH) {
+      box(bg, darkSteel, pipeX, py, 0.08, 0.12, 0.05, 0.12)
     }
 
     // Ground-floor striped Vietnamese shopfront awnings (mai hien di dong) & projecting blade signs

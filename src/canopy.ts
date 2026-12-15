@@ -107,6 +107,19 @@ function buildCurvedArchBay(
         rod(root, darkIron, pipeX, cy, z, pipeX, cy + 0.04, z, 0.052, 8)
       }
     }
+
+    // Column-mounted weatherproof electrical junction box (Tủ điện kỹ thuật) on main bays
+    if (isMainPlatform && bayIndex % 2 === 0 && !isStairZone && Math.abs(z - 10) > 3 && ox < 0) {
+      const bx = colX(ox, 1.02)
+      const bz = z - 0.22
+      slab(root, trimSteel, bx, 1.02, bz, 0.3, 0.44, 0.16, 0.02)
+      box(root, darkIron, bx, 1.02, bz - 0.082, 0.26, 0.39, 0.008)
+      box(root, archWhite, bx, 1.02, bz - 0.088, 0.24, 0.36, 0.01)
+      box(root, darkIron, bx + 0.09, 1.02, bz - 0.096, 0.02, 0.1, 0.015)
+      box(root, paint(0xeab308, 0.4, 0.1), bx, 1.1, bz - 0.095, 0.075, 0.075, 0.006)
+      rod(root, darkIron, bx - 0.05, 0.55, bz, bx - 0.05, 0.82, bz, 0.015, 6)
+      rod(root, darkIron, bx + 0.05, 0.55, bz, bx + 0.05, 0.82, bz, 0.015, 6)
+    }
   }
 
   // Centered L1-05 station column plaque mounted cleanly with exact V-leg pipe-clamp collars
@@ -142,6 +155,14 @@ function buildCurvedArchBay(
   ]
   const mainRib = tube(root, archWhite, archPts, 0.115, 24, 10)
   mainRib.castShadow = true
+
+  // Bolted circular steel arch splice flange collars & membrane clamp shoes
+  for (const s of [-1, 1]) {
+    const fx = cx + s * spanHalf * 0.4
+    const fy = 5.95
+    rod(root, darkIron, fx - s * 0.06, fy + 0.02, z, fx + s * 0.06, fy - 0.02, z, 0.148, 10)
+    rod(root, trimSteel, fx - s * 0.075, fy + 0.025, z, fx - s * 0.04, fy + 0.013, z, 0.132, 10)
+  }
 
   const lowerPts = [
     new T.Vector3(cx - spanHalf * 0.92, 4.08, z),
@@ -220,14 +241,21 @@ function buildCurvedArchBay(
       root.add(panel)
     }
 
+    // Stainless wind-bracing X-cables & central turnbuckle sleeves between arches
     for (const s of [-1, 1]) {
-      rod(root, trimSteel, cx + s * 1.4, 5.42, z0, cx + s * 4.4, 4.95, z1, 0.016, 6)
-      rod(root, trimSteel, cx + s * 4.4, 4.95, z0, cx + s * 1.4, 5.42, z1, 0.016, 6)
+      const xa = cx + s * 1.4
+      const xb = cx + s * 4.4
+      rod(root, trimSteel, xa, 5.42, z0, xb, 4.95, z1, 0.016, 6)
+      rod(root, trimSteel, xb, 4.95, z0, xa, 5.42, z1, 0.016, 6)
+      rod(root, darkIron, (xa + xb) * 0.5 - s * 0.12, 5.2, zMid - 0.35, (xa + xb) * 0.5 + s * 0.12, 5.16, zMid + 0.35, 0.032, 6)
     }
   }
 }
 
 function lightingAndServices(root: T.Group, cx: number) {
+  const firePipe = paint(0xb91c1c, 0.52, 0.34)
+  const dimTube = paint(0xd4dae0, 0.5, 0.1)
+
   for (const ox of [-5.8, -3.9, -2.0, 0, 2.0, 3.9, 5.8]) {
     const f = ox / 5.8
     const py = 6.38 - f * f * 1.98
@@ -238,15 +266,50 @@ function lightingAndServices(root: T.Group, cx: number) {
   }
 
   for (const s of [-1, 1]) {
+    // Perforated galvanized overhead cable trays, cross-rungs & 4 color-coded conduits
+    const tx = cx + s * 1.66
+    const ty = 4.14
+    for (const rOff of [-0.18, 0.18]) {
+      box(root, darkIron, tx + rOff, ty, 0, 0.02, 0.09, 96)
+    }
+    rod(root, darkIron, tx - 0.1, ty, -48, tx - 0.1, ty, 48, 0.022, 6)
+    rod(root, trimSteel, tx - 0.03, ty, -48, tx - 0.03, ty, 48, 0.018, 6)
+    rod(root, cableMat, tx + 0.04, ty, -48, tx + 0.04, ty, 48, 0.016, 6)
+    rod(root, firePipe, tx + 0.11, ty, -48, tx + 0.11, ty, 48, 0.024, 6)
+    for (let z = -47.2; z <= 47.2; z += 0.8) {
+      box(root, trimSteel, tx, ty - 0.032, z, 0.38, 0.016, 0.032)
+    }
+    for (let z = -46; z <= 46; z += 4) {
+      box(root, trimSteel, tx, ty - 0.045, z, 0.44, 0.02, 0.04)
+      rod(root, darkIron, tx - 0.18, ty - 0.04, z, tx - 0.18, 5.5, z, 0.012, 5)
+      rod(root, darkIron, tx + 0.18, ty - 0.04, z, tx + 0.18, 5.5, z, 0.012, 5)
+    }
+
     const lx = cx + s * 2.55
     rod(root, cableMat, lx, 3.88, -46, lx, 3.88, 46, 0.022, 6)
-    for (let z = -44; z <= 44; z += 8) {
+    for (let idx = 0, z = -44; z <= 44; z += 8, idx++) {
+      // Twin-tube reflector LED battens with angled side wings, end-caps & armored flex conduits
       rod(root, darkIron, lx, 3.88, z - 2.6, lx, 5.35, z - 2.6, 0.014, 6)
       rod(root, darkIron, lx, 3.88, z + 2.6, lx, 5.35, z + 2.6, 0.014, 6)
-      box(root, darkIron, lx, 3.87, z, 0.16, 0.07, 5.6)
-      box(root, trimSteel, lx, 3.87, z - 2.8, 0.18, 0.08, 0.05)
-      box(root, trimSteel, lx, 3.87, z + 2.8, 0.18, 0.08, 0.05)
-      box(root, warmLamp, lx, 3.825, z, 0.11, 0.028, 5.45)
+      box(root, darkIron, lx, 3.88, z, 0.18, 0.065, 5.6)
+      box(root, archWhite, lx, 3.845, z, 0.22, 0.024, 5.56)
+      for (const ws of [-1, 1]) {
+        box(root, archWhite, lx + ws * 0.11, 3.82, z, 0.014, 0.058, 5.56, 0, 0, ws * 0.34)
+        const tubeMat = ws < 0 && (idx === 2 || idx === 9) ? dimTube : warmLamp
+        rod(root, tubeMat, lx + ws * 0.042, 3.81, z - 2.7, lx + ws * 0.042, 3.81, z + 2.7, 0.018, 8)
+      }
+      box(root, trimSteel, lx, 3.83, z - 2.76, 0.21, 0.08, 0.05)
+      box(root, trimSteel, lx, 3.83, z + 2.76, 0.21, 0.08, 0.05)
+
+      if (idx % 2 === 0) {
+        const dropCurve = new T.CatmullRomCurve3([
+          new T.Vector3(tx, ty - 0.02, z - 1.2),
+          new T.Vector3(tx + s * 0.35, ty - 0.08, z - 0.9),
+          new T.Vector3(lx - s * 0.2, 3.84, z - 0.6),
+          new T.Vector3(lx, 3.9, z - 0.4)
+        ])
+        tube(root, cableMat, dropCurve.getPoints(8), 0.012, 10, 5)
+      }
     }
     // CCTV domes with J-bracket & PA loudspeaker horn pairs
     for (let z = -36; z <= 36; z += 24) {

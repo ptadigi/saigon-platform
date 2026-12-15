@@ -10,6 +10,9 @@ import {
   cameraWorldMatrix,
   clamp,
   cos,
+  cross,
+  dFdx,
+  dFdy,
   diffuseColor,
   dot,
   exp,
@@ -26,12 +29,14 @@ import {
   max,
   min,
   mix,
+  mod,
   normalView,
   normalWorld,
   normalWorldGeometry,
   normalize,
   pmremTexture,
   positionLocal,
+  positionView,
   positionViewDirection,
   positionWorld,
   pow4,
@@ -56,6 +61,17 @@ import { puddleLevel, trackLevel, waterMargin, waterMarginTSL } from './waterlin
 
 export const reflectionFloor = uniform(-1000).setGroup(renderGroup)
 export const breeze = uniform(0).setGroup(renderGroup)
+
+function applyReliefNormalTSL(normalIn: any, relief: any) {
+  const sx = dFdx(positionView)
+  const sy = dFdy(positionView)
+  const rx = cross(sy, normalIn)
+  const ry = cross(normalIn, sx)
+  const det = dot(sx, rx)
+  const invDet = sign(det).div(max(abs(det), 0.00005))
+  const grad = clamp(rx.mul(dFdx(relief)).add(ry.mul(dFdy(relief))).mul(invDet), vec3(-0.35), vec3(0.35))
+  return normalize(normalIn.sub(grad))
+}
 
 class RadianceOnlyEnvironmentNode extends EnvironmentNode {
   setup(builder: any): any {
@@ -220,6 +236,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
   private refl: StationNodeMaterial | null = null
   private reflClipped: StationNodeMaterial | null = null
   private pavingSlope: any = null
+  private surfaceRelief: any = null
 
   constructor(source: T.MeshStandardMaterial, opts: StationMaterialOptions) {
     super()
@@ -354,45 +371,70 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     const roughVar = materialRoughness.toVar()
     const metalVar = materialMetalness.toVar()
     this.pavingSlope = null
+    this.surfaceRelief = null
 
     if (isFloor) {
       const st = positionWorld.xz
-      const tiles = st.div(finish === 'edge' ? vec2(0.32, 0.45) : vec2(0.6, 0.6))
+      const tiles = st.div(finish === 'edge' ? vec2(0.32, 0.45) : vec2(0.59, 0.59)).toVar()
+      if (finish !== 'edge') {
+        tiles.x.addAssign(mod(floor(tiles.y), 2).mul(0.5))
+      }
       const square = floor(tiles)
       const g = fract(tiles).sub(0.5)
       const dist = float(0.5).sub(abs(g))
       const width = min(fwidth(tiles), vec2(0.28))
       const t = fract(fract(dot(square, vec2(0.06711, 0.5306))).mul(52.982))
-      const grout = smoothstep(vec2(0.004).sub(width.mul(0.5)), vec2(0.011).add(width.mul(0.5)), dist).oneMinus()
-      const bevel = smoothstep(vec2(0.002), vec2(0.018).add(width.mul(0.45)), dist)
+      const grout = smoothstep(vec2(0.0035).sub(width.mul(0.5)), vec2(0.0095).add(width.mul(0.5)), dist).oneMinus()
+      const bevel = smoothstep(vec2(0.002), vec2(0.019).add(width.mul(0.45)), dist)
         .oneMinus()
         .mul(smoothstep(vec2(0.024), vec2(0.097), width).oneMinus())
       const groove = max(grout.x, grout.y)
       const scuffs = texture(abrasions, st.mul(0.13)).r
+      const pits = texture(aggregate, st.mul(0.52)).g
       const dirt = texture(aggregate, st.mul(0.085)).g
       const edgeDirt = smoothstep(0, 0.44, abs(abs(st.x).sub(3.3))).oneMinus()
+      const walkWear = smoothstep(0.15, 1.35, abs(abs(st.x).sub(2.3))).oneMinus()
+      const grain = float(0.97).add(clamp(pits.sub(0.5).mul(0.24), -0.1, 0.12))
       diffuseColor.rgb.mulAssign(
         vec3(0.97, 0.99, 1.0)
-          .mul(float(0.93).add(t.mul(0.11)))
-          .mul(clamp(scuffs.mul(0.55).add(0.55), 0.55, 1.04))
+          .mul(float(0.9).add(t.mul(0.15)))
+          .mul(grain)
+          .mul(clamp(scuffs.mul(0.58).add(0.54), 0.54, 1.05))
       )
-      diffuseColor.rgb.mulAssign(mix(0.95, 1.05, smoothstep(0.18, 0.72, dirt)))
-      diffuseColor.rgb.mulAssign(float(1).sub(edgeDirt.mul(0.14)))
-      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.55)))
-      roughVar.assign(clamp(roughVar.add(t.mul(0.05)).add(groove.mul(0.28)).add(scuffs.oneMinus().mul(0.22)), 0.34, 0.94))
+      diffuseColor.rgb.mulAssign(mix(0.94, 1.06, smoothstep(0.18, 0.72, dirt)))
+      diffuseColor.rgb.mulAssign(float(1).sub(edgeDirt.mul(0.16)))
+      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.68)))
+      roughVar.assign(
+        clamp(
+          roughVar
+            .sub(0.08)
+            .add(t.mul(0.07))
+            .sub(walkWear.mul(0.14))
+            .add(groove.mul(0.34))
+            .add(scuffs.oneMinus().mul(0.26)),
+          0.28,
+          0.94
+        )
+      )
       this.pavingSlope = vec3(sign(g.x).mul(bevel.x), 0, sign(g.y).mul(bevel.y)).toVar()
+      this.surfaceRelief = pits.mul(0.0014).sub(groove.mul(0.0032)).toVar()
     } else if (aged) {
       const absN = abs(normalWorldGeometry)
       const az = moving ? positionWorld.z.sub(nose) : positionWorld.z
       const sideUV = select(absN.x.greaterThan(0.7), vec2(az, positionWorld.y), vec2(positionWorld.x, positionWorld.y))
       const uvPaint = select(absN.y.greaterThan(0.62), vec2(positionWorld.x, az), sideUV).toVar()
-      const fine = texture(aggregate, uvPaint.mul(0.62)).g
-      const stains = texture(aggregate, uvPaint.mul(vec2(0.18, 0.09))).g
-      const cracks = texture(abrasions, uvPaint.mul(0.32)).r
+      const fine = texture(aggregate, uvPaint.mul(0.72)).g
+      const stains = texture(aggregate, uvPaint.mul(vec2(0.18, 0.085))).g
+      const cracks = texture(abrasions, uvPaint.mul(0.36)).r
       const baseGrime = smoothstep(0.02, 0.48, abs(positionWorld.y)).oneMinus()
-      diffuseColor.rgb.mulAssign(clamp(float(0.92).add(fine.sub(0.5).mul(0.14)).add(stains.sub(0.5).mul(0.14)), 0.72, 1.1))
-      diffuseColor.rgb.mulAssign(float(1).sub(baseGrime.mul(0.1).mul(stains)))
-      roughVar.assign(clamp(roughVar.add(cracks.oneMinus().mul(0.1)), 0.08, 0.96))
+      diffuseColor.rgb.mulAssign(
+        clamp(float(0.91).add(fine.sub(0.5).mul(0.18)).add(stains.sub(0.5).mul(0.18)), 0.7, 1.12)
+      )
+      diffuseColor.rgb.mulAssign(float(1).sub(baseGrime.mul(0.14).mul(stains)))
+      roughVar.assign(
+        clamp(roughVar.add(fine.sub(0.5).mul(0.14)).add(cracks.oneMinus().mul(0.16)), 0.08, 0.96)
+      )
+      this.surfaceRelief = fine.mul(0.0014).add(cracks.mul(0.0012)).toVar()
     }
 
     // 2126 tropical moss, oxidation, rainwater drips, and wet rims matching waterline SDF
@@ -428,6 +470,11 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.88), dryMoss.mul(0.65)))
         diffuseColor.rgb.mulAssign(mix(1.0, 0.54, wetEdge.mul(0.82)))
         roughVar.assign(mix(roughVar, float(0.15), wetEdge.mul(0.85)))
+        this.surfaceRelief = eFine
+          .mul(0.0018)
+          .add(dryMoss.mul(0.0042))
+          .mul(float(1).sub(wetEdge.mul(0.75)))
+          .toVar()
       } else if (isGraphic) {
         // Preserve readable Vietnamese signs, posters, and building facades with subtle sun fade & rain streaks
         const luma = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))
@@ -435,6 +482,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         diffuseColor.rgb.mulAssign(mix(1.0, 0.76, rainStreak.mul(0.75)))
         diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.82), mossMask.mul(0.24)))
         roughVar.assign(clamp(roughVar.add(rainStreak.mul(0.22)).add(mossMask.mul(0.28)), 0.12, 0.96))
+        this.surfaceRelief = mossMask.mul(0.0022).add(rainStreak.mul(0.0008)).toVar()
       } else {
         diffuseColor.rgb.mulAssign(0.88)
         diffuseColor.rgb.mulAssign(mix(1.0, 0.78, rainStreak.mul(0.55)))
@@ -442,6 +490,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         diffuseColor.rgb.assign(mix(diffuseColor.rgb, mossTexSample.mul(0.85), mossMask.mul(0.68)))
         roughVar.assign(clamp(roughVar.add(mossMask.mul(0.32)).add(rustMask.mul(0.24)), 0.14, 0.98))
         metalVar.mulAssign(float(1).sub(rustMask.mul(0.68)).sub(mossMask.mul(0.58)))
+        this.surfaceRelief = eFine.mul(0.0016).add(mossMask.mul(0.0045)).add(rustMask.mul(0.0024)).toVar()
       }
     }
 
@@ -454,7 +503,10 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     let n: any = super.setupNormal()
     if (this.pavingSlope) {
       const viewRot: any = mat3(cameraViewMatrix)
-      n = normalize(n.add(viewRot.mul(this.pavingSlope).mul(0.16)))
+      n = normalize(n.add(viewRot.mul(this.pavingSlope).mul(0.19)))
+    }
+    if (this.surfaceRelief && !this.opts.reflection) {
+      n = applyReliefNormalTSL(n, this.surfaceRelief)
     }
     return n
   }

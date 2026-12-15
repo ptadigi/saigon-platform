@@ -9,7 +9,7 @@ let browser
 
 async function waitReady(page, label) {
   const t0 = Date.now()
-  const deadline = t0 + 110000
+  const deadline = t0 + 150000
   let lastProgress = ''
   while (Date.now() < deadline) {
     const state = await page.evaluate(() => ({
@@ -48,14 +48,14 @@ async function waitFrames(page, n) {
   )
 }
 
-async function capturePose(page, x, z, yaw, pitch, outPath) {
+async function capturePose(page, x, z, yaw, pitch, outPath, frames = 3) {
   await page.evaluate(
     ([px, pz, pyaw, ppitch]) => {
       window.__setPose?.(px, pz, pyaw, ppitch)
     },
     [x, z, yaw, pitch]
   )
-  await waitFrames(page, 1)
+  await waitFrames(page, frames)
   await page.screenshot({ path: outPath, timeout: 90000 })
   console.log('Saved', outPath)
 }
@@ -88,7 +88,7 @@ try {
 
   await page.goto('http://127.0.0.1:5374/?perf=1')
   await waitReady(page, '2026+2126')
-  await waitFrames(page, 2)
+  await waitFrames(page, 1)
 
   console.log(
     '2026 title:',
@@ -100,19 +100,18 @@ try {
   )
 
   await page.mouse.click(640, 360)
-  await waitFrames(page, 2)
+  await waitFrames(page, 3)
   await page.screenshot({ path: 'previews/qa-1-2026-platform-overview.png', timeout: 90000 })
   console.log('Saved previews/qa-1-2026-platform-overview.png')
 
-  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png')
-  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png')
-  await capturePose(page, 3.75, 48.0, -2.28, -0.18, 'previews/qa-4-2026-city-boulevard-bridge.png')
-  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png')
+  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png', 3)
+  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png', 3)
+  await capturePose(page, 3.75, 48.0, -2.28, -0.18, 'previews/qa-4-2026-city-boulevard-bridge.png', 3)
+  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png', 3)
 
   // Switch instantaneously to 2126 on the same compiled WebGL 2 session
   await page.evaluate(() => window.__setEra?.(true))
-  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png')
-  await waitFrames(page, 1)
+  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png', 3)
 
   const yearText = (await page.locator('#year').textContent())?.trim()
   const ssrPressed = await page.locator('#ssr').getAttribute('aria-pressed')
@@ -131,7 +130,7 @@ try {
 
   // Switch reflection mode from SSR to Planar
   await page.keyboard.press('KeyF')
-  await waitFrames(page, 2)
+  await waitFrames(page, 1)
   const ssrAfterToggle = await page.locator('#ssr').getAttribute('aria-pressed')
   const planarAfterToggle = await page.locator('#planar').getAttribute('aria-pressed')
   console.log('After KeyF -> SSR:', ssrAfterToggle, '| Planar:', planarAfterToggle, '| mode:', await page.locator('#perfMode').textContent())
@@ -139,8 +138,8 @@ try {
     throw new Error('Expected KeyF to switch water reflection to Planar')
   }
 
-  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png')
-  await capturePose(page, 3.75, 48.0, -2.28, -0.17, 'previews/qa-8-2126-overgrown-city.png')
+  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png', 2)
+  await capturePose(page, 3.75, 48.0, -2.28, -0.17, 'previews/qa-8-2126-overgrown-city.png', 2)
   await page.close()
 
   if (warnings.length) {

@@ -3,24 +3,33 @@ import { NodeMaterial, QuadMesh, type WebGPURenderer } from 'three/webgpu'
 import {
   Fn,
   If,
+  Loop,
   abs,
   atan,
   clamp,
   cos,
+  cross,
   dot,
   exp,
   float,
+  floor,
   fract,
+  inverseSqrt,
   length,
+  mat2,
   max,
   min,
   mix,
+  normalize,
   perspectiveDepthToViewZ,
   pow,
+  round,
   sRGBTransferOETF,
   screenCoordinate,
   select,
+  sin,
   smoothstep,
+  sqrt,
   step,
   texture,
   uniform,
@@ -31,12 +40,23 @@ import {
   viewportSize
 } from 'three/tsl'
 import { createTimeFrontTSL } from './chronology'
-import { summerSun, sunDir } from './daylight'
+import { nose, summerSun, sunDir, trainLength } from './daylight'
 import { gpuReady, uploadCanvases } from './startup'
 import { type AgeMaps } from './textures'
 import { transit } from './transit'
 import { createShallowsTSL, reflectionView } from './water'
 import { waterSSR } from './waterline'
+
+const HALTON: [number, number][] = [
+  [0.5, 1 / 3],
+  [0.25, 2 / 3],
+  [0.75, 1 / 9],
+  [0.125, 4 / 9],
+  [0.625, 7 / 9],
+  [0.375, 2 / 9],
+  [0.875, 5 / 9],
+  [0.0625, 8 / 9]
+]
 
 function makeTarget(depthBuffer = false, alpha = false) {
   return new T.RenderTarget(1, 1, {
@@ -68,16 +88,49 @@ export function optics(
     magFilter: T.NearestFilter
   })
 
+  // Half-resolution Horizon SSAO target storing [ao, linearZ]
+  const aoRT = new T.RenderTarget(1, 1, {
+    depthBuffer: false,
+    samples: 0,
+    format: T.RGBAFormat,
+    type: T.HalfFloatType,
+    minFilter: T.NearestFilter,
+    magFilter: T.NearestFilter
+  })
+
+  // Quarter-resolution Volumetric Sunlight Shafts target storing [beamRGB, linearZ]
+  const rays = new T.RenderTarget(1, 1, {
+    depthBuffer: false,
+    samples: 0,
+    format: T.RGBAFormat,
+    type: T.HalfFloatType,
+    minFilter: T.NearestFilter,
+    magFilter: T.NearestFilter
+  })
+
+  const taaHistory = [makeTarget(), makeTarget()]
+  for (const rt of taaHistory) {
+    rt.texture.minFilter = T.LinearFilter
+    rt.texture.magFilter = T.LinearFilter
+  }
+
   const blur = Array.from({ length: 4 }, () => makeTarget())
   const flooded = makeTarget(false, true)
   const present = makeTarget(false, true)
   const ruins = makeTarget(false, true)
 
   const px = uniform(new T.Vector2(1 / 1280, 1 / 720))
+  const aoRes = uniform(new T.Vector2(640, 360))
+  const aoPx = uniform(new T.Vector2(1 / 640, 1 / 360))
+  const raysRes = uniform(new T.Vector2(320, 180))
+  const raysPx = uniform(new T.Vector2(1 / 320, 1 / 180))
   const nearU = uniform(camera.near)
   const farU = uniform(camera.far)
   const projScale = uniform(new T.Vector2(1, 1))
+  const jitterNDC = uniform(new T.Vector2(0, 0))
+  const taaResetU = uniform(1)
   const cameraWorld = uniform(camera.matrixWorld)
+  const previousView = uniform(new T.Matrix4())
   const sunDirU = uniform(sunDir.clone())
   const shadowTex = texture(current.sun.shadow.map!.depthTexture!)
   const worldToSun = uniform(current.sun.shadow.matrix.clone())
@@ -91,6 +144,7 @@ export function optics(
   const screenSun = new T.Vector3()
   const sunUV = uniform(screenSun)
   const timeU = uniform(0)
+  const deltaU = uniform(0.016)
   const motionU = uniform(0)
   const exposureU = uniform(1.06)
 
@@ -101,6 +155,11 @@ export function optics(
 
   const lod0 = float(0)
   const linearZTex = texture(linearZ.texture)
+  const aoTex = texture(aoRT.texture)
+  const raysTex = texture(rays.texture)
+  const taaCurTex = texture(frame.texture)
+  const taaHistTex = texture(taaHistory[0].texture)
+
   const readLinearZ = (u: any) => linearZTex.sample(rtUV(u)).level(lod0).r
 
   const point = Fn(([u]: [any]) => {
@@ -117,7 +176,7 @@ export function optics(
     return new QuadMesh(material)
   }
 
-  // Linearise scene depth once into R32F (-viewZ), identical across WebGPU & WebGL2
+  // 1. Linearise scene depth once into R32F (-viewZ)
   const resolveZ = quad(
     Fn(() => {
       const z = texture(frame.depthTexture!, uv()).r
@@ -126,6 +185,147 @@ export function optics(
     })()
   )
 
+  // 2. Half-Resolution 16-Tap Horizon SSAO Pass storing [ao, linearZ]
+  const ambientOcclusion = Fn(([u, p]: [any, any]) => {
+    const out = float(1).toVar()
+    const pz = p.z.negate()
+    If(pz.lessThanEqual(46), () => {
+      const tapDelta = (ox: any, oy: any) => {
+        const uvOff = clamp(u.add(vec2(ox, oy).mul(px)), vec2(0.001), vec2(0.999))
+        const z = readLinearZ(uvOff)
+        return vec3(uvOff.mul(2).sub(1).mul(projScale).mul(z).sub(p.xy), pz.sub(z))
+      }
+      const a = tapDelta(1, 0)
+      const b = tapDelta(-1, 0).negate()
+      const c = tapDelta(0, 1)
+      const d = tapDelta(0, -1).negate()
+      const dx = select(abs(a.z).lessThan(abs(b.z)), a, b)
+      const dy = select(abs(c.z).lessThan(abs(d.z)), c, d)
+      const normal = normalize(cross(dx, dy))
+
+      const angle = noise(fragCoord()).mul(6.283185)
+      const dir = vec2(cos(angle), sin(angle)).toVar()
+      const occ = float(0).toVar()
+      const rScaled = min(96, float(0.42).div(max(pz, 0.3).mul(px.y))).mul(1 / 100)
+      const turn = mat2(-0.73737, 0.67549, -0.67549, -0.73737)
+      Loop(10, ({ i }) => {
+        const t = float(i).add(0.5)
+        const off = round(dir.mul(float(1.5).add(rScaled.mul(t).mul(t))))
+        const v = tapDelta(off.x, off.y)
+        const dist2 = dot(v, v)
+        const horizon = max(0, dot(normal, v).mul(inverseSqrt(max(dist2, 1e-8))).sub(0.085))
+        occ.addAssign(horizon.mul(max(0, float(1).sub(dist2.mul(2.4)))))
+        dir.assign(turn.mul(dir))
+      })
+      out.assign(clamp(float(1).sub(occ.mul(0.205)), 0.32, 1))
+    })
+    return out
+  })
+
+  const aoPass = quad(
+    Fn(() => {
+      const aoCell = floor(stNode().mul(aoRes))
+      const u = clamp(aoCell.mul(2).add(0.5).mul(px), vec2(0.0005), vec2(0.9995))
+      const p = point(u)
+      const ao = ambientOcclusion(u, p)
+      return vec4(ao, p.z.negate(), 0, 1)
+    })()
+  )
+
+  const sampleBilateralAO = Fn(([u, pz]: [any, any]) => {
+    const f = clamp(u, vec2(0.001), vec2(0.999)).mul(aoRes).sub(0.25)
+    const base = floor(f)
+    const frac = clamp(f.sub(base), vec2(0), vec2(1))
+    const invDepth = float(1).div(max(pz, 0.15))
+    const sumAO = float(0.0002).toVar()
+    const sumW = float(0.0002).toVar()
+    const accum = (ox: number, oy: number, sw: any) => {
+      const su = clamp(base.add(vec2(ox, oy)).add(0.5).mul(aoPx), vec2(0.001), vec2(0.999))
+      const s = aoTex.sample(rtUV(su)).level(lod0)
+      const dz = abs(s.g.sub(pz)).mul(invDepth)
+      const w = sw.div(float(0.002).add(dz.mul(dz).mul(160)))
+      sumAO.addAssign(s.r.mul(w))
+      sumW.addAssign(w)
+    }
+    const fx = frac.x
+    const fy = frac.y
+    const ifx = fx.oneMinus()
+    const ify = fy.oneMinus()
+    accum(0, 0, ifx.mul(ify))
+    accum(1, 0, fx.mul(ify))
+    accum(0, 1, ifx.mul(fy))
+    accum(1, 1, fx.mul(fy))
+    return sumAO.div(sumW)
+  })
+
+  const contact = (pixel: any, u: any, p: any) => {
+    const luma = dot(pixel, vec3(0.33))
+    const out = pixel.toVar()
+    const pz = p.z.negate()
+    If(luma.lessThan(1.15).and(pz.lessThanEqual(46)), () => {
+      const ao = sampleBilateralAO(u, pz)
+      out.assign(pixel.mul(mix(ao, 1, smoothstep(0.42, 1.15, luma))))
+    })
+    return out
+  }
+
+  // 3. Quarter-Resolution 14-Step Volumetric Sunlight Shafts Pass
+  const volume = quad(
+    Fn(() => {
+      const rayCell = floor(stNode().mul(raysRes))
+      const u = clamp(rayCell.mul(4).add(0.5).mul(px), vec2(0.0005), vec2(0.9995))
+      const p = point(u)
+      const worldEnd = cameraWorld.mul(vec4(p, 1)).xyz
+      const eyeW = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz
+      const deltaW = worldEnd.sub(eyeW)
+      const totalLen = length(deltaW)
+      const d = min(40, totalLen)
+      const worldDir = deltaW.div(max(totalLen, 0.0001))
+      const stepWorld = worldDir.mul(d.div(14))
+      const wPos = eyeW.add(stepWorld.mul(noise(fragCoord()).add(0.15))).toVar()
+      const lit = float(0).toVar()
+      Loop(14, () => {
+        const sc = worldToSun.mul(vec4(wPos, 1)).xyz
+        const inBounds = min(sc.x, sc.y).greaterThan(0.005).and(max(sc.x, sc.y).lessThan(0.995))
+        const sampleLit = shadowTex.sample(vec2(sc.x, sc.y.oneMinus())).compare(sc.z)
+        lit.addAssign(select(inBounds, float(sampleLit as any), float(1)))
+        wPos.addAssign(stepWorld)
+      })
+      const cosTheta = clamp(dot(worldDir, sunDirU), -1, 1)
+      const phase = float(1).div(float(0.075).add(max(0, float(1).sub(cosTheta))))
+      const fogAmount = lit.div(14).mul(d).mul(float(0.00038).add(phase.mul(0.00034)))
+      const beamCol = mix(vec3(1.0, 0.55, 0.19), vec3(0.92, 0.98, 0.89), abandoned).mul(fogAmount)
+      return vec4(beamCol, p.z.negate())
+    })()
+  )
+
+  const sampleBilateralVolume = Fn(([u, pz]: [any, any]) => {
+    const f = clamp(u, vec2(0.001), vec2(0.999)).mul(raysRes).sub(0.125)
+    const base = floor(f)
+    const frac = clamp(f.sub(base), vec2(0), vec2(1))
+    const invDepth = float(1).div(max(pz, 0.5))
+    const sumRGB = vec3(0).toVar()
+    const sumW = float(0).toVar()
+    const accum = (ox: number, oy: number, sw: any) => {
+      const su = clamp(base.add(vec2(ox, oy)).add(0.5).mul(raysPx), vec2(0.001), vec2(0.999))
+      const s = raysTex.sample(rtUV(su)).level(lod0)
+      const dz = abs(s.a.sub(pz)).mul(invDepth)
+      const w = sw.div(float(0.004).add(dz.mul(dz).mul(110)))
+      sumRGB.addAssign(s.rgb.mul(w))
+      sumW.addAssign(w)
+    }
+    const fx = frac.x
+    const fy = frac.y
+    const ifx = fx.oneMinus()
+    const ify = fy.oneMinus()
+    accum(0, 0, ifx.mul(ify))
+    accum(1, 0, fx.mul(ify))
+    accum(0, 1, ifx.mul(fy))
+    accum(1, 1, fx.mul(fy))
+    return sumRGB.div(max(sumW, 0.0001))
+  })
+
+  // 4. Bloom Downsample Passes
   const makeBlur = (threshold: boolean) =>
     quad(
       Fn(() => {
@@ -150,6 +350,7 @@ export function optics(
   const blurFirst = makeBlur(true)
   const blurNext = makeBlur(false)
 
+  // 5. Flooded Water & Ground Reflection Composite (2126)
   const reflected = reflectionView(weather.bank)
   const dryTex = texture(frame.texture)
   const water = quad(
@@ -157,6 +358,7 @@ export function optics(
       st: stNode(),
       point,
       readLinearZ,
+      contact,
       rtUV,
       cameraWorld,
       projScale,
@@ -173,6 +375,90 @@ export function optics(
       dry: dryTex,
       ssrFlag
     })
+  )
+
+  // 6. Halton-8 Temporal Anti-Aliasing with YCoCg Variance Clipping & Moving Train Reprojection
+  const tonemapTAA = (c: any) => c.div(max(c.r, max(c.g, c.b)).add(1))
+  const untonemapTAA = (c: any) => c.div(max(float(1).sub(max(c.r, max(c.g, c.b))), 0.001))
+  const toYCoCg = (c: any) =>
+    vec3(c.r.mul(0.25).add(c.g.mul(0.5)).add(c.b.mul(0.25)), c.r.sub(c.b).mul(0.5), c.g.mul(0.5).sub(c.r.add(c.b).mul(0.25)))
+  const fromYCoCg = (c: any) =>
+    vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z))
+
+  const taaPass = quad(
+    Fn(() => {
+      const u = stNode()
+      const loadCur = (uvPos: any) =>
+        clamp(taaCurTex.sample(rtUV(clamp(uvPos, vec2(0.001), vec2(0.999)))).level(lod0).rgb, vec3(0), vec3(64))
+      const centerRaw = loadCur(u)
+      const out = centerRaw.toVar()
+
+      If(taaResetU.lessThan(0.5), () => {
+        const m1 = vec3(0).toVar()
+        const m2 = vec3(0).toVar()
+        const bestD = float(1e9).toVar()
+        const bestOff = vec2(0).toVar()
+
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let ox = -1; ox <= 1; ox++) {
+            const tapU = clamp(u.add(vec2(ox, oy).mul(px)), vec2(0.001), vec2(0.999))
+            const d = readLinearZ(tapU)
+            If(d.lessThan(bestD), () => {
+              bestD.assign(d)
+              bestOff.assign(vec2(ox, oy))
+            })
+            const cYCC = toYCoCg(tonemapTAA(loadCur(tapU)))
+            m1.addAssign(cYCC)
+            m2.addAssign(cYCC.mul(cYCC))
+          }
+        }
+
+        const mean = m1.div(9)
+        const sigma = sqrt(max(m2.div(9).sub(mean.mul(mean)), vec3(1e-6)))
+        const cMin = mean.sub(sigma.mul(1.25))
+        const cMax = mean.add(sigma.mul(1.25))
+
+        const dilatedU = u.add(bestOff.mul(px))
+        const ndcUnj = dilatedU.mul(2).sub(1).sub(jitterNDC)
+        const pView = vec3(ndcUnj.mul(projScale).mul(bestD), bestD.negate())
+        const world = cameraWorld.mul(vec4(pView, 1)).xyz.toVar()
+
+        const onCar = abandoned
+          .lessThan(0.5)
+          .and(abs(world.x.add(6.45)).lessThan(1.65))
+          .and(world.z.lessThan(nose))
+          .and(world.z.greaterThan(nose.sub(trainLength)))
+          .and(world.y.greaterThan(-0.9))
+          .and(world.y.lessThan(3.9))
+        If(onCar, () => {
+          world.z.subAssign(transit.velocity.mul(deltaU))
+        })
+
+        const before = previousView.mul(vec4(world, 1))
+        const prevUVHit = before.xy.div(max(before.w, 0.0001)).mul(0.5).add(0.5)
+        const jitterUV = jitterNDC.mul(0.5)
+        const vel = dilatedU.sub(jitterUV).sub(prevUVHit)
+        const histUV = u.sub(vel)
+        const inBounds = histUV.x
+          .greaterThan(0)
+          .and(histUV.y.greaterThan(0))
+          .and(histUV.x.lessThan(1))
+          .and(histUV.y.lessThan(1))
+          .and(before.w.greaterThan(0.01))
+
+        If(inBounds, () => {
+          const histRGB = clamp(taaHistTex.sample(rtUV(histUV)).level(lod0).rgb, vec3(0), vec3(64))
+          const histYCC = clamp(toYCoCg(tonemapTAA(histRGB)), cMin, cMax)
+          const curYCC = toYCoCg(tonemapTAA(centerRaw))
+          const motionPx = length(vel.div(px))
+          const alpha = mix(0.09, 0.24, clamp(motionPx.mul(0.25), 0, 1))
+          const blended = mix(histYCC, curYCC, alpha)
+          out.assign(max(vec3(0), untonemapTAA(fromYCoCg(blended))))
+        })
+      })
+
+      return vec4(out, 1)
+    })()
   )
 
   const sceneHDR = texture(frame.texture)
@@ -192,7 +478,7 @@ export function optics(
         const r = u.sub(sunUV.xy).mul(vec2(px.y.div(px.x), 1))
         const l = length(r)
         const a = atan(r.y, r.x)
-        const star = pow(abs(cos(a.mul(5).add(0.32))), 60).mul(exp(l.mul(-42)))
+        const star = pow(max(abs(cos(a.mul(5).add(0.32))), 0.0001), 60).mul(exp(l.mul(-42)))
         const halo = vec3(1, 0.48, 0.12)
           .mul(exp(l.mul(-4.8)).mul(0.11).add(exp(l.mul(-22)).mul(0.44)))
           .add(vec3(1, 0.78, 0.48).mul(star).mul(2.8))
@@ -210,14 +496,15 @@ export function optics(
     return clamp(f, 0, 1)
   })
 
+  // 7. Final Cinematic Film Grade & ACES Pass
   const film = quad(
     Fn(() => {
       const st = stNode()
-      const p = point(st)
       const lens = st.mul(2).sub(1)
       const r2 = dot(lens, lens)
       const warped = lens.mul(float(0.95).add(r2.mul(0.025)))
       const u = warped.mul(0.5).add(0.5)
+      const p = point(u)
       const uvRT = rtUV(u)
 
       const ca = warped.mul(r2).mul(float(0.00032).add(motionU.mul(0.00012)))
@@ -225,28 +512,34 @@ export function optics(
         sceneHDR.sample(rtUV(u.add(ca))).level(lod0).r,
         sceneHDR.sample(uvRT).level(lod0).g,
         sceneHDR.sample(rtUV(u.sub(ca))).level(lod0).b
-      )
+      ).toVar()
+
+      If(abandoned.lessThan(0.5), () => {
+        baseRGB.assign(contact(baseRGB, u, p))
+      })
+
       const bloom = blurTex[0]
         .sample(uvRT)
         .level(lod0)
-        .rgb.mul(0.28)
-        .add(blurTex[1].sample(uvRT).level(lod0).rgb.mul(0.24))
-        .add(blurTex[2].sample(uvRT).level(lod0).rgb.mul(0.2))
-        .add(blurTex[3].sample(uvRT).level(lod0).rgb.mul(0.16))
+        .rgb.mul(0.26)
+        .add(blurTex[1].sample(uvRT).level(lod0).rgb.mul(0.23))
+        .add(blurTex[2].sample(uvRT).level(lod0).rgb.mul(0.19))
+        .add(blurTex[3].sample(uvRT).level(lod0).rgb.mul(0.15))
 
-      const pixel = baseRGB.add(bloom.mul(0.22)).toVar()
+      const beam = sampleBilateralVolume(u, p.z.negate())
+      const pixel = baseRGB.add(bloom.mul(0.19)).add(beam).toVar()
       pixel.addAssign(sunlight(u).mul(mix(vec3(1), vec3(0.72, 1.18, 1.65), abandoned)))
       pixel.mulAssign(float(1).sub(float(0.16).sub(abandoned.mul(0.07)).mul(r2)))
 
       const tone = shoulder(pixel.mul(exposureU)).toVar()
       const luma = dot(tone, vec3(0.23, 0.69, 0.08))
-      tone.assign(mix(vec3(luma), tone, mix(0.92, 1.06, abandoned)))
+      tone.assign(mix(vec3(luma), tone, mix(0.93, 1.06, abandoned)))
       const linearOut = max(tone, vec3(0))
       const depth = max(1, p.z.negate())
       const srgbOut: any = sRGBTransferOETF(linearOut)
       const encoded: any = select(toSRGB.greaterThan(0.5), srgbOut, linearOut)
       const grain = noise(fragCoord().add(fract(timeU.mul(13)).mul(243))).sub(0.5)
-      const finalRGB = encoded.add(grain.mul(float(0.018).sub(luma.mul(0.009))))
+      const finalRGB = encoded.add(grain.mul(float(0.016).sub(luma.mul(0.008))))
       return vec4(finalRGB, depth)
     })()
   )
@@ -255,8 +548,21 @@ export function optics(
     createTimeFrontTSL(stNode(), rtUV, present.texture, ruins.texture, weather.erosion, transit.age, timeU)
   )
 
+  let taaIndex = 0
+  let taaFrame = 0
+  let taaLastEra = -1
+  const previous = new T.Matrix4()
+  const lastCamPos = new T.Vector3(999, 999, 999)
+  const lastCamQuat = new T.Quaternion()
+
   function renderWorld(world: World, output: T.RenderTarget | null) {
     const after = world === future
+    const singleEra = output === null
+    const eraId = after ? 1 : 0
+    const camMoved =
+      camera.position.distanceTo(lastCamPos) > 1.2 || Math.abs(camera.quaternion.dot(lastCamQuat)) < 0.992
+    const resetTAA = !singleEra || taaLastEra !== eraId || camMoved
+
     sunDirU.value.copy(after ? summerSun : sunDir)
     shadowTex.value = world.sun.shadow.map!.depthTexture!
     worldToSun.value.copy(world.sun.shadow.matrix)
@@ -267,17 +573,35 @@ export function optics(
     nearU.value = camera.near
     farU.value = camera.far
 
+    const pe = camera.projectionMatrix.elements
     projScale.value.set(camera.projectionMatrixInverse.elements[0], camera.projectionMatrixInverse.elements[5])
     screenSun.copy(sunDirU.value).transformDirection(camera.matrixWorldInverse)
     const sunDepth = -screenSun.z
     screenSun.applyMatrix4(camera.projectionMatrix).multiplyScalar(0.5).addScalar(0.5)
     screenSun.z = sunDepth
 
+    let jx = 0
+    let jy = 0
+    if (singleEra) {
+      const [hx, hy] = HALTON[taaFrame & 7]
+      jx = (hx - 0.5) * 2 * px.value.x
+      jy = (hy - 0.5) * 2 * px.value.y
+      pe[8] = -jx
+      pe[9] = -jy
+      taaFrame++
+    }
+    jitterNDC.value.set(jx, jy)
+
     renderer.setRenderTarget(frame)
     renderer.render(world.scene, camera)
+    pe[8] = 0
+    pe[9] = 0
 
     renderer.setRenderTarget(linearZ)
     resolveZ.render(renderer)
+
+    renderer.setRenderTarget(aoRT)
+    aoPass.render(renderer)
 
     if (after) {
       reflected.draw(renderer, world.scene, camera)
@@ -285,7 +609,26 @@ export function optics(
       water.render(renderer)
     }
 
-    const radiance = after ? flooded : frame
+    renderer.setRenderTarget(rays)
+    volume.render(renderer)
+
+    const rawRadiance = after ? flooded : frame
+    let radiance = rawRadiance
+    if (singleEra) {
+      const histSrc = taaHistory[taaIndex]
+      const histDst = taaHistory[1 - taaIndex]
+      taaCurTex.value = rawRadiance.texture
+      taaHistTex.value = histSrc.texture
+      taaResetU.value = resetTAA ? 1 : 0
+      renderer.setRenderTarget(histDst)
+      taaPass.render(renderer)
+      taaIndex = 1 - taaIndex
+      taaLastEra = eraId
+      radiance = histDst
+    } else {
+      taaLastEra = -1
+    }
+
     sceneHDR.value = radiance.texture
 
     let src = radiance
@@ -311,7 +654,22 @@ export function optics(
       flooded.setSize(w, h)
       present.setSize(w, h)
       ruins.setSize(w, h)
+      for (const rt of taaHistory) rt.setSize(w, h)
+      taaLastEra = -1
       px.value.set(1 / w, 1 / h)
+
+      const aoW = Math.max(1, Math.ceil(w / 2))
+      const aoH = Math.max(1, Math.ceil(h / 2))
+      aoRT.setSize(aoW, aoH)
+      aoRes.value.set(aoW, aoH)
+      aoPx.value.set(1 / aoW, 1 / aoH)
+
+      const raysW = Math.max(1, Math.ceil(w / 4))
+      const raysH = Math.max(1, Math.ceil(h / 4))
+      rays.setSize(raysW, raysH)
+      raysRes.value.set(raysW, raysH)
+      raysPx.value.set(1 / raysW, 1 / raysH)
+
       reflected.track.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
       reflected.puddle.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
       let bw = w
@@ -323,18 +681,24 @@ export function optics(
       }
     },
     async prepare(progress: (step: number) => void) {
-      const passes = [resolveZ, blurFirst, blurNext, water, film, crossing]
+      const passes = [resolveZ, aoPass, volume, blurFirst, blurNext, water, taaPass, film, crossing]
       progress(0)
       for (let i = 0; i < passes.length; i++) {
         await renderer.compileAsync(passes[i], passes[i].camera)
-        if (i === 2) progress(1)
+        if (i === 4) progress(1)
       }
       await Promise.all([uploadCanvases(renderer, current.scene), uploadCanvases(renderer, future.scene)])
       await reflected.prepare(renderer, future.scene, camera)
+      previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      previousView.value.copy(previous)
+      lastCamPos.copy(camera.position)
+      lastCamQuat.copy(camera.quaternion)
       await gpuReady(renderer)
       progress(2)
     },
     draw(elapsed: number, speed: number) {
+      const nextDelta = Math.max(0.001, elapsed - timeU.value)
+      deltaU.value = Math.min(nextDelta, 0.05)
       timeU.value = elapsed
       motionU.value = speed
       const a = transit.age.value
@@ -348,6 +712,10 @@ export function optics(
         renderer.setRenderTarget(null)
         crossing.render(renderer)
       }
+      previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      previousView.value.copy(previous)
+      lastCamPos.copy(camera.position)
+      lastCamQuat.copy(camera.quaternion)
     }
   }
 }

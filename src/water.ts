@@ -161,6 +161,7 @@ export type WaterPassInputs = {
   st: any
   point: (u: any) => any
   readLinearZ: (u: any) => any
+  contact: (pixel: any, u: any, p: any) => any
   rtUV: (u: any) => any
   cameraWorld: any
   projScale: any
@@ -183,6 +184,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     st,
     point,
     readLinearZ,
+    contact,
     rtUV,
     cameraWorld,
     projScale,
@@ -371,7 +373,8 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       })
     })
 
-    const baseColor: any = dry.sample(rtUV(aoUV)).level(lod0).rgb.toVar()
+    const rawDry: any = dry.sample(rtUV(aoUV)).level(lod0).rgb
+    const baseColor: any = contact(rawDry, aoUV, point(aoUV)).toVar()
     const outColor = vec4(baseColor, max(1, p.z.negate())).toVar()
 
     If(wet.greaterThan(0), () => {

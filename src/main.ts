@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 import { setMaxAtlasSize } from './batch'
+import { createDistantClouds } from './clouds'
 import { trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
@@ -26,7 +27,7 @@ const ui = stationUI(startInFuture)
 async function boot() {
   const canvas = document.querySelector('canvas')!
   const scene = new T.Scene()
-  const camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.08, 700)
+  const camera = new T.PerspectiveCamera(61, innerWidth / innerHeight, 0.08, 820)
 
   let renderer: WebGPURenderer
   try {
@@ -93,6 +94,8 @@ async function boot() {
   ui.progress(88)
   await yieldPage()
 
+  const drift2026 = createDistantClouds(scene, false)
+  const drift2126 = createDistantClouds(later, true)
   const train = await passingTrain(scene, probes)
   const particles = dustMotes(scene, 0xffd7a3)
   const pollen = dustMotes(later, 0xd8f5b8)
@@ -160,11 +163,13 @@ async function boot() {
     if (transit.age.value < 1) {
       train(transit.railSeconds)
       particles(dustTime)
+      drift2026(elapsed)
     }
     if (transit.age.value > 0) {
       pollen(elapsed)
       leaves(elapsed)
       fish(elapsed)
+      drift2126(elapsed)
     }
     const speed = walk(dt, elapsed)
     perf.setFuture(transit.age.value >= 0.5)

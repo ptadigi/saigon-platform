@@ -60,6 +60,14 @@ function stationSignMat(trackNum: 1 | 2, destVi: string, destEn: string, prevSta
     ctx.fillText(`◀ ${prevStation}`, 34, 273)
     ctx.textAlign = 'right'
     ctx.fillText(`${nextStation} ▶`, 990, 273)
+
+    const bezelShade = ctx.createLinearGradient(0, 0, 0, 300)
+    bezelShade.addColorStop(0, 'rgba(15, 23, 42, 0.24)')
+    bezelShade.addColorStop(0.08, 'rgba(15, 23, 42, 0)')
+    bezelShade.addColorStop(0.91, 'rgba(15, 23, 42, 0)')
+    bezelShade.addColorStop(1, 'rgba(30, 41, 59, 0.2)')
+    ctx.fillStyle = bezelShade
+    ctx.fillRect(0, 0, 1024, 300)
   }, 0.72)
 }
 
@@ -98,6 +106,11 @@ function pidBoardMat(towardBenThanh: boolean) {
     ctx.textAlign = 'right'
     ctx.fillStyle = '#94a3b8'
     ctx.fillText(towardBenThanh ? '7 phút (17:33)' : '9 phút (17:35)', 990, 214)
+
+    // Fine RGB LED matrix scanline grid
+    ctx.fillStyle = 'rgba(2, 6, 14, 0.48)'
+    for (let x = 0; x < 1024; x += 5) ctx.fillRect(x, 60, 1.5, 220)
+    for (let y = 60; y < 280; y += 5) ctx.fillRect(0, y, 1024, 1.5)
   }, 1.35)
 }
 
@@ -210,9 +223,20 @@ function suspendBoard(
   box(g, darkFrame, 0, 0, 0, w + 0.08, h + 0.08, 0.14)
   for (const s of [-1, 1]) {
     box(g, inox, s * (w * 0.5 + 0.04), 0, 0, 0.03, h + 0.1, 0.16)
-    rod(g, inox, s * (w * 0.38), h / 2, 0, s * (w * 0.38), 4.65 - y, 0, 0.018, 6)
+    const ceilY = 4.65 - y
+    rod(g, inox, s * (w * 0.38), h / 2, 0, s * (w * 0.38), ceilY, 0, 0.018, 6)
     rod(g, darkFrame, s * (w * 0.38), h / 2 + 0.02, 0, s * (w * 0.38), h / 2 + 0.08, 0, 0.032, 6)
+    box(g, darkFrame, s * (w * 0.38), ceilY - 0.03, 0, 0.14, 0.08, 0.18)
+    for (let vi = -2; vi <= 2; vi++) {
+      box(g, blackTrim, s * (w * 0.5 + 0.056), vi * 0.04, 0, 0.004, 0.012, 0.09)
+    }
+    for (const bx of [-w * 0.48, w * 0.48]) {
+      for (const by of [-h * 0.46, h * 0.46]) {
+        rod(g, inox, bx, by, s * 0.074, bx, by, s * 0.08, 0.006, 6)
+      }
+    }
   }
+  rod(g, blackTrim, w * 0.38 - 0.032, h / 2, 0, w * 0.38 - 0.032, 4.65 - y, 0, 0.008, 5)
   const f = box(g, frontMat, 0, 0, 0.075, w, h, 0.01)
   Object.assign(f.material, signFaceDepth)
   const b = box(g, backMat, 0, 0, -0.075, w, h, 0.01, 0, Math.PI, 0)
@@ -315,6 +339,84 @@ function bench(parent: T.Group, x: number, z: number, facingSide = 1, walkable =
   }
 }
 
+const VN_DRINKS = [
+  ['CÀ PHÊ', 'SỮA ĐÁ', '#3e2723', '#fde68a', 0x4b2c20, true],
+  ['TRÀ XANH', 'KHÔNG ĐỘ', '#15803d', '#ecfdf5', 0x4ade80, false],
+  ['LAVIE', 'NƯỚC KHOÁNG', '#e0f2fe', '#0369a1', 0x7dd3fc, false],
+  ['TRÀ Ô LONG', 'TEA+ PLUS', '#78350f', '#fef3c7', 0xd97706, false],
+  ['SODA', 'CHANH TƯƠI', '#0284c7', '#f0f9ff', 0x38bdf8, false],
+  ['ĐEN ĐÁ', 'ROAST 100%', '#18181b', '#f59e0b', 0x1c1917, true],
+  ['CAM ÉP', 'TWISTER', '#ea580c', '#fff7ed', 0xfb923c, false],
+  ['TRÀ ĐÀO', 'CAM SẢ', '#f43f5e', '#fff1f2', 0xfb7185, false],
+  ['NƯỚC YẾN', 'SÂM DỨA', '#b45309', '#fef08a', 0xfacc15, true],
+  ['ĐẬU NÀNH', 'FAMI NGUYÊN', '#fde047', '#713f12', 0xfef08a, false],
+  ['NƯỚC DỪA', 'BẾN TRE', '#ecfeff', '#047857', 0xd1fae5, false],
+  ['TĂNG LỰC', 'STING DÂU', '#be123c', '#ffe4e6', 0xe11d48, true]
+] as const
+
+function buildDrinkStock() {
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = 768
+  const ctx = c.getContext('2d')!
+  VN_DRINKS.forEach(([title, sub, bg, fg], i) => {
+    const ox = (i % 4) * 256
+    const oy = Math.floor(i / 4) * 256
+    ctx.save()
+    ctx.translate(ox, oy)
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.fillStyle = fg
+    ctx.fillRect(0, 10, 256, 8)
+    ctx.fillRect(0, 232, 256, 12)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
+    ctx.fillText(title, 128, 92)
+    ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
+    ctx.fillText(sub, 128, 140)
+    ctx.fillRect(72, 182, 112, 32)
+    ctx.fillStyle = bg
+    ctx.font = 'bold 18px "DejaVu Sans", sans-serif'
+    ctx.fillText(i === 0 || i === 5 || i === 8 || i === 11 ? '250 ml' : '450 ml', 128, 198)
+
+    const spec = ctx.createLinearGradient(0, 0, 256, 0)
+    spec.addColorStop(0, 'rgba(255,255,255,0.4)')
+    spec.addColorStop(0.25, 'rgba(255,255,255,0.02)')
+    spec.addColorStop(0.45, 'rgba(255,255,255,0.28)')
+    spec.addColorStop(0.7, 'rgba(255,255,255,0)')
+    spec.addColorStop(1, 'rgba(255,255,255,0.45)')
+    ctx.fillStyle = spec
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.restore()
+  })
+  const map = new T.CanvasTexture(c)
+  map.colorSpace = T.SRGBColorSpace
+  map.anisotropy = 8
+  const wrapMat = new T.MeshStandardMaterial({
+    map,
+    emissive: 0xffffff,
+    emissiveMap: map,
+    emissiveIntensity: 0.36,
+    roughness: 0.25,
+    metalness: 0.12
+  })
+  wrapMat.userData = { noAtlas: true }
+
+  return VN_DRINKS.map(([, , , , liquidHex, isCan], i) => {
+    const geom = new T.CylinderGeometry(0.024, 0.024, 0.092, 10, 1, true, -Math.PI * 0.45, Math.PI * 0.9)
+    const uv = geom.attributes.uv
+    const col = i % 4
+    const row = Math.floor(i / 4)
+    for (let j = 0; j < uv.count; j++) {
+      uv.setXY(j, (col + 0.01 + uv.getX(j) * 0.98) / 4, (2 - row + 0.01 + uv.getY(j) * 0.98) / 3)
+    }
+    return { geom, wrapMat, liquid: paint(liquidHex, 0.22, 0.15, 0.32), isCan }
+  })
+}
+
+const drinkStock = buildDrinkStock()
+
 function vendingMachine(parent: T.Group, x: number, z: number, ry: number) {
   block(x, z, 1.15, 0.95)
   const g = group(parent, x, 0, z, ry)
@@ -332,42 +434,60 @@ function vendingMachine(parent: T.Group, x: number, z: number, ry: number) {
   }, 1.0)
   box(g, headerMat, 0, 1.78, 0.428, 0.96, 0.2, 0.008)
 
-  // Recessed showcase cabinet with necked 3D bottles + cans + price labels + LED push buttons
+  // Recessed showcase cabinet with 10x3 = 30 branded 3D bottles & aluminum cans
   box(g, paint(0x111827, 0.5, 0.2), -0.08, 1.14, 0.37, 0.68, 0.98, 0.14)
   box(g, paint(0xf8fafc, 0.2, 0.05, 0.65), -0.08, 1.14, 0.31, 0.64, 0.94, 0.01)
-  const drinkColors = [paint(0xdc2626, 0.28, 0.4), paint(0x16a34a, 0.28, 0.4), paint(0x0284c7, 0.28, 0.4), paint(0xf59e0b, 0.28, 0.4)]
-  const capMat = paint(0xf8fafc, 0.4, 0.1)
-  const coldMat = paint(0x0284c7, 0.3, 0.1, 0.7)
-  const priceStrip = label(256, 24, ctx => {
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, 256, 24)
-    ctx.fillStyle = '#0f172a'
-    ctx.font = 'bold 14px "DejaVu Sans", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    for (let i = 0; i < 5; i++) {
-      ctx.fillText(['10K', '12K', '15K', '15K', '20K'][i], 26 + i * 51, 13)
-    }
-  }, 0.3)
+  const capMat = paint(0xf8fafc, 0.38, 0.1)
+  const coldBtnMat = paint(0x0284c7, 0.28, 0.1, 0.78)
+  const hotBtnMat = paint(0xdc2626, 0.28, 0.1, 0.85)
+  const prices = [false, true].map(hot =>
+    label(512, 24, ctx => {
+      ctx.fillStyle = hot ? '#b91c1c' : '#0369a1'
+      ctx.fillRect(0, 0, 512, 24)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 14px "DejaVu Sans", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      for (let i = 0; i < 10; i++) {
+        ctx.fillText(['10K', '12K', '15K', '15K', '20K'][i % 5], 26 + i * 51, 13)
+      }
+    }, 0.35)
+  )
 
   for (let row = 0; row < 3; row++) {
     const ryPos = 0.8 + row * 0.28
-    box(g, inox, -0.08, ryPos, 0.36, 0.62, 0.02, 0.1)
-    box(g, priceStrip, -0.08, ryPos - 0.018, 0.414, 0.62, 0.032, 0.008)
-    for (let col = 0; col < 5; col++) {
-      const bx = -0.32 + col * 0.12
-      const dMat = drinkColors[(row + col) % drinkColors.length]
-      // Bottle body + tapered neck + bottle cap
-      rod(g, dMat, bx, ryPos + 0.01, 0.37, bx, ryPos + 0.125, 0.37, 0.03, 8)
-      rod(g, dMat, bx, ryPos + 0.125, 0.37, bx, ryPos + 0.165, 0.37, 0.016, 8)
-      rod(g, capMat, bx, ryPos + 0.165, 0.37, bx, ryPos + 0.18, 0.37, 0.014, 6)
-      // Lit selection button under each drink column
-      box(g, coldMat, bx, ryPos - 0.044, 0.415, 0.042, 0.016, 0.012)
+    const isHotRow = row === 0
+    box(g, inox, -0.08, ryPos, 0.36, 0.64, 0.02, 0.1)
+    box(g, prices[+isHotRow], -0.08, ryPos - 0.018, 0.414, 0.64, 0.03, 0.008)
+    for (let col = 0; col < 10; col++) {
+      const bx = -0.35 + col * 0.06
+      const d = drinkStock[(row * 4 + col) % drinkStock.length]
+      const sleeve = new T.Mesh(d.geom, d.wrapMat)
+      sleeve.position.set(bx, ryPos + 0.064, 0.365)
+      g.add(sleeve)
+      rod(g, d.isCan ? inox : d.liquid, bx, ryPos + 0.01, 0.365, bx, ryPos + 0.022, 0.365, 0.022, 8)
+      rod(
+        g,
+        d.isCan ? inox : d.liquid,
+        bx,
+        ryPos + 0.108,
+        0.365,
+        bx,
+        ryPos + (d.isCan ? 0.12 : 0.145),
+        0.365,
+        0.022,
+        8
+      )
+      if (!d.isCan) {
+        rod(g, d.liquid, bx, ryPos + 0.145, 0.365, bx, ryPos + 0.162, 0.365, 0.013, 6)
+        rod(g, capMat, bx, ryPos + 0.162, 0.365, bx, ryPos + 0.176, 0.365, 0.011, 6)
+      }
+      box(g, isHotRow ? hotBtnMat : coldBtnMat, bx, ryPos - 0.044, 0.415, 0.032, 0.014, 0.012)
     }
   }
   box(
     g,
-    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.3 }),
+    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.26 }),
     -0.08,
     1.14,
     0.43,
@@ -376,7 +496,7 @@ function vendingMachine(parent: T.Group, x: number, z: number, ry: number) {
     0.01
   )
 
-  // VietQR / NFC payment module + LCD display + pickup dispenser pocket
+  // VietQR / NFC payment module, coin return tray, clear pickup flap & side serial plate
   const payConsole = label(160, 256, ctx => {
     ctx.fillStyle = '#0f172a'
     ctx.fillRect(0, 0, 160, 256)
@@ -400,24 +520,52 @@ function vendingMachine(parent: T.Group, x: number, z: number, ry: number) {
     ctx.fillText('VietQR / IC', 80, 214)
   }, 0.6)
   box(g, payConsole, 0.37, 1.15, 0.418, 0.19, 0.46, 0.02)
+  box(g, blackTrim, 0.37, 0.72, 0.416, 0.12, 0.12, 0.024)
   box(g, blackTrim, -0.08, 0.38, 0.415, 0.68, 0.28, 0.04)
   box(g, inox, -0.08, 0.44, 0.436, 0.62, 0.14, 0.012, 0.15, 0, 0)
+  box(g, inox, 0.545, 0.9, 0, 0.01, 0.24, 0.22)
 }
 
 function fireCabinet(parent: T.Group, x: number, z: number, ry: number) {
   block(x, z, 0.85, 0.45)
   const g = group(parent, x, 0, z, ry)
+  const brass = paint(0xd97706, 0.32, 0.76)
+  const hoseWhite = paint(0xe2e8f0, 0.72, 0.06)
+
   slab(g, inox, 0, 0.88, 0, 0.78, 1.48, 0.34, 0.02)
   box(g, blackTrim, 0, 0.12, 0, 0.76, 0.18, 0.32)
+
+  const headerSign = label(256, 72, ctx => {
+    ctx.fillStyle = '#dc2626'
+    ctx.fillRect(0, 0, 256, 72)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 22px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('TỦ CHỮA CHÁY PCCC', 128, 26)
+    ctx.font = 'bold 14px "DejaVu Sans", sans-serif'
+    ctx.fillText('FIRE HOSE REEL & EXTINGUISHER', 128, 52)
+  })
   box(g, redFire, 0, 1.44, 0.175, 0.7, 0.2, 0.01)
-  // Recessed interior extinguisher cylinder & coiled hose reel behind glass window
+  box(g, headerSign, 0, 1.44, 0.182, 0.68, 0.18, 0.004)
+
+  // Overhead alarm bell dome & red break-glass manual call point
+  rod(g, redFire, -0.22, 1.64, 0.12, -0.22, 1.64, 0.18, 0.065, 12)
+  box(g, redFire, 0.24, 1.38, 0.185, 0.11, 0.11, 0.03)
+  box(g, paint(0xfef2f2, 0.2, 0.1), 0.24, 1.38, 0.202, 0.06, 0.06, 0.008)
+
+  // Recessed extinguisher cylinder, pressure gauge, layered canvas hose coil & brass nozzle
   box(g, blackTrim, 0, 0.74, 0.13, 0.62, 1.02, 0.09)
-  rod(g, redFire, -0.14, 0.32, 0.13, -0.14, 0.94, 0.13, 0.085, 10)
-  rod(g, blackTrim, -0.14, 0.94, 0.13, -0.14, 1.04, 0.13, 0.028, 6)
-  rod(g, redFire, 0.14, 0.76, 0.12, 0.14, 0.76, 0.16, 0.14, 12)
+  rod(g, redFire, -0.15, 0.32, 0.13, -0.15, 0.94, 0.13, 0.085, 10)
+  rod(g, blackTrim, -0.15, 0.94, 0.13, -0.15, 1.04, 0.13, 0.028, 6)
+  rod(g, brass, -0.15, 0.98, 0.155, -0.15, 0.98, 0.17, 0.022, 8)
+  rod(g, hoseWhite, 0.14, 0.78, 0.12, 0.14, 0.78, 0.16, 0.15, 14)
+  rod(g, redFire, 0.14, 0.78, 0.155, 0.14, 0.78, 0.17, 0.06, 12)
+  rod(g, brass, 0.22, 0.42, 0.13, 0.22, 0.54, 0.13, 0.02, 8)
+  box(g, inox, 0.28, 0.74, 0.18, 0.025, 0.12, 0.022)
   box(
     g,
-    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.3 }),
+    new T.MeshStandardMaterial({ color: 0xbfe8fa, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.28 }),
     0,
     0.74,
     0.174,
@@ -430,12 +578,59 @@ function fireCabinet(parent: T.Group, x: number, z: number, ry: number) {
 function recycleBin(parent: T.Group, x: number, z: number) {
   block(x, z, 0.55, 1.05)
   const g = group(parent, x, 0, z)
-  slab(g, inox, 0, 0.48, 0, 0.44, 0.96, 0.96, 0.025)
-  const colors = [paint(0x16a34a, 0.5), paint(0x0284c7, 0.5), paint(0xeab308, 0.5)]
+  slab(g, inox, 0, 0.46, 0, 0.44, 0.92, 0.96, 0.025)
+  const specs: [number, string, string][] = [
+    [0x16a34a, 'HỮU CƠ', '#16a34a'],
+    [0x0284c7, 'TÁI CHẾ', '#0284c7'],
+    [0xeab308, 'RÁC KHÁC', '#ca8a04']
+  ]
   for (let i = 0; i < 3; i++) {
-    box(g, colors[i], 0, 0.97, -0.3 + i * 0.3, 0.38, 0.04, 0.25)
-    box(g, darkFrame, 0.222, 0.72, -0.3 + i * 0.3, 0.01, 0.16, 0.18)
+    const [col, txt, css] = specs[i]
+    const cz = -0.3 + i * 0.3
+    slab(g, paint(col, 0.45), 0, 0.96, cz, 0.4, 0.1, 0.26, 0.03)
+    box(g, darkFrame, 0.222, 0.72, cz, 0.01, 0.16, 0.18)
+    const picto = label(96, 96, c => {
+      c.fillStyle = '#f8fafc'
+      c.fillRect(0, 0, 96, 96)
+      c.fillStyle = css
+      c.fillRect(0, 0, 96, 30)
+      c.fillStyle = '#ffffff'
+      c.font = 'bold 16px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(txt, 48, 16)
+      c.fillStyle = '#1e293b'
+      c.font = 'bold 28px "DejaVu Sans", sans-serif'
+      c.fillText(i === 1 ? '♻' : '🗑', 48, 64)
+    })
+    box(g, picto, 0.224, 0.46, cz, 0.008, 0.22, 0.2)
   }
+}
+
+function aedCabinet(parent: T.Group, x: number, z: number, ry: number) {
+  block(x, z, 0.6, 0.42)
+  const g = group(parent, x, 0, z, ry)
+  const emOrange = paint(0xf97316, 0.38, 0.12)
+  const emGreen = paint(0x16a34a, 0.35, 0.15)
+  slab(g, inox, 0, 0.95, 0, 0.56, 1.72, 0.28, 0.03)
+  box(g, emOrange, 0, 1.56, 0.145, 0.52, 0.26, 0.015)
+
+  const aedHeader = label(192, 96, ctx => {
+    ctx.fillStyle = '#16a34a'
+    ctx.fillRect(0, 0, 192, 96)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('AED ♥ SOS', 96, 36)
+    ctx.font = 'bold 16px "DejaVu Sans", sans-serif'
+    ctx.fillText('KHỬ RUNG TIM KHẨN CẤP', 96, 74)
+  }, 0.55)
+  box(g, aedHeader, 0, 1.56, 0.155, 0.48, 0.22, 0.006)
+  box(g, darkFrame, 0, 1.08, 0.11, 0.44, 0.48, 0.07)
+  box(g, emGreen, -0.06, 1.08, 0.125, 0.22, 0.24, 0.06)
+  box(g, emOrange, 0.12, 1.12, 0.125, 0.12, 0.16, 0.04)
+  box(g, paint(0xdc2626, 0.25, 0.1, 1.1), 0, 1.86, 0, 0.14, 0.1, 0.14)
 }
 
 function emergencyPillar(parent: T.Group, x: number, z: number) {
@@ -482,6 +677,11 @@ function analogClock(parent: T.Group, x: number, y: number, z: number) {
     ctx.save()
     ctx.rotate((26 * Math.PI) / 30)
     ctx.fillRect(-3, -92, 6, 102)
+    ctx.restore()
+    ctx.save()
+    ctx.rotate(Math.PI * 0.82)
+    ctx.fillStyle = '#dc2626'
+    ctx.fillRect(-1.5, -96, 3, 116)
     ctx.restore()
     ctx.fillStyle = '#0077c8'
     ctx.beginPath()
@@ -545,6 +745,8 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
   emergencyPillar(g, 0, 4.5)
   fireCabinet(g, -1.9, -20.5, Math.PI / 2)
   fireCabinet(g, 1.7, 7.2, -Math.PI / 2)
+  aedCabinet(g, 1.7, -18.5, -Math.PI / 2)
+  aedCabinet(g, -1.9, 24.5, Math.PI / 2)
   vendingMachine(g, 0, 12.15, 0)
   vendingMachine(g, 0, -35.5, Math.PI)
 

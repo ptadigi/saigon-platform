@@ -15,7 +15,14 @@ const interiorWhite = paint(0xf2f5f7, 0.5, 0.08)
 const seatBlue = paint(0x0b5cab, 0.58, 0.04)
 const warmInterior = paint(0xfff6e0, 0.35, 0.05, 1.5)
 const doorIndicator = paint(0xf87171, 0.25, 0.1, 1.1)
-const windscreen = paint(0x121d24, 0.1, 0.55)
+const windscreen = new T.MeshStandardMaterial({
+  color: 0x0b161e,
+  roughness: 0.08,
+  metalness: 0.42,
+  transparent: true,
+  opacity: 0.56,
+  depthWrite: false
+})
 
 const tintedGlass = new T.MeshStandardMaterial({
   color: 0x16323d,
@@ -93,15 +100,34 @@ function trainArt() {
     ctx.fillText('PRIORITY SEAT', 96, 84)
   })
 
-  return { dest, unitId, emblem, priority }
+  const carNums = ['1', '2', '3'].map(num =>
+    label(96, 96, ctx => {
+      ctx.fillStyle = '#0077c8'
+      ctx.fillRect(0, 0, 96, 96)
+      ctx.fillStyle = '#ffffff'
+      ctx.font = 'bold 62px "DejaVu Sans", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(num, 48, 50)
+    })
+  )
+
+  return { dest, unitId, emblem, priority, carNums }
 }
 
 function chassisAndBogies(g: T.Group, hasPantograph: boolean) {
   box(g, darkChassis, 0, -0.1, 0, 2.74, 0.26, 20.1)
   box(g, darkSteel, 0, -0.28, 0, 2.24, 0.28, 8.4)
+  // Finned VVVF propulsion inverter & auxiliary battery underframe bays
+  for (const uz of [-2.4, 2.4]) {
+    box(g, darkChassis, 0, -0.34, uz, 2.38, 0.3, 2.6)
+    for (let fy = -0.44; fy <= -0.24; fy += 0.05) {
+      box(g, darkSteel, 0, fy, uz, 2.42, 0.015, 2.52)
+    }
+  }
+
   for (const bz of [-6.8, 6.8]) {
     box(g, darkChassis, 0, -0.34, bz, 1.88, 0.34, 3.1)
-    // Detailed air-spring bolster drums & bogie side-frame axlebox caps
     for (const sx of [-0.96, 0.96]) {
       box(g, darkSteel, sx, -0.34, bz, 0.14, 0.24, 2.75)
       rod(g, rubber, sx, -0.24, bz, sx, -0.1, bz, 0.19, 10)
@@ -109,8 +135,12 @@ function chassisAndBogies(g: T.Group, hasPantograph: boolean) {
     for (const wz of [-0.95, 0.95]) {
       rod(g, darkChassis, -0.74, -0.42, bz + wz, 0.74, -0.42, bz + wz, 0.39, 14)
       rod(g, darkSteel, -0.86, -0.42, bz + wz, 0.86, -0.42, bz + wz, 0.14, 10)
+      for (const bx of [-0.46, 0.46]) {
+        rod(g, aluminum, bx - 0.03, -0.42, bz + wz, bx + 0.03, -0.42, bz + wz, 0.26, 12)
+      }
       for (const sx of [-0.98, 0.98]) {
         rod(g, darkSteel, sx, -0.42, bz + wz, sx + Math.sign(sx) * 0.08, -0.42, bz + wz, 0.16, 8)
+        rod(g, aluminum, sx * 0.9, -0.36, bz + wz, sx * 0.9, -0.22, bz + wz, 0.065, 8)
       }
     }
   }
@@ -143,6 +173,10 @@ function chassisAndBogies(g: T.Group, hasPantograph: boolean) {
 function cabNose(g: T.Group, lead: boolean, art: ReturnType<typeof trainArt>) {
   const n = group(g, 0, 0, lead ? 10.02 : -10.02, lead ? 0 : Math.PI)
   const rake = -0.21
+  const cabWall = paint(0x1e252b, 0.72, 0.25)
+  const cbtcScreenA = paint(0x38bdf8, 0.2, 0.1, 1.8)
+  const cbtcScreenB = paint(0x0ea5e9, 0.2, 0.1, 1.5)
+
   slab(n, metroBlue, 0, 0.36, 0.34, 2.88, 0.64, 0.46, 0.14)
   // Obstacle cowcatcher skirt + Scharfenberg automatic coupler + brake hose lines
   box(n, darkChassis, 0, -0.14, 0.26, 2.55, 0.34, 0.42)
@@ -151,10 +185,22 @@ function cabNose(g: T.Group, lead: boolean, art: ReturnType<typeof trainArt>) {
   box(n, darkChassis, 0, -0.16, 0.94, 0.3, 0.26, 0.14)
   box(n, darkSteel, 0.07, -0.16, 1.02, 0.08, 0.12, 0.04)
 
-  // Raked aerodynamic shell, black panoramic mask, center emergency exit frame & circular M crest
-  slab(n, aluminum, 0, 1.38, 0.08, 2.9, 2.38, 0.56, 0.22, rake, 0, 0)
-  slab(n, rubber, 0, 1.54, 0.28, 2.66, 1.48, 0.18, 0.09, rake, 0, 0)
-  slab(n, windscreen, 0, 1.54, 0.35, 2.46, 1.12, 0.08, 0.04, rake, 0, 0)
+  // Raked aerodynamic shell + deep recessed 3D driver's cab cockpit behind see-through laminated glass
+  slab(n, aluminum, 0, 1.38, 0.04, 2.9, 2.38, 0.48, 0.22, rake, 0, 0)
+  box(n, cabWall, 0, 1.48, -0.62, 2.56, 2.15, 0.08)
+  box(n, interiorWhite, 0, 1.54, -0.57, 0.62, 0.92, 0.03)
+  box(n, cabWall, 0, 0.98, 0.02, 2.38, 0.28, 0.56, 0.12, 0, 0)
+  box(n, darkChassis, 0.54, 1.15, 0.14, 0.42, 0.18, 0.24, -0.35, 0, 0)
+  box(n, cbtcScreenA, 0.46, 1.17, 0.18, 0.18, 0.12, 0.03, -0.35, 0, 0)
+  box(n, cbtcScreenB, 0.66, 1.17, 0.18, 0.15, 0.12, 0.03, -0.35, 0, 0)
+  rod(n, aluminum, 0.18, 1.1, 0.14, 0.18, 1.24, 0.12, 0.014, 6)
+  rod(n, rubber, 0.1, 1.24, 0.12, 0.26, 1.24, 0.12, 0.02, 6)
+  box(n, seatBlue, 0.54, 0.94, -0.28, 0.46, 0.14, 0.44)
+  box(n, seatBlue, 0.54, 1.28, -0.46, 0.44, 0.62, 0.12)
+  box(n, darkChassis, 0, 1.98, 0.1, 2.25, 0.12, 0.18, 0.2, 0, 0)
+
+  slab(n, rubber, 0, 1.54, 0.28, 2.66, 1.48, 0.14, 0.09, rake, 0, 0)
+  slab(n, windscreen, 0, 1.54, 0.35, 2.46, 1.12, 0.06, 0.04, rake, 0, 0)
   box(n, darkSteel, 0, 1.54, 0.39, 0.04, 1.14, 0.03, rake, 0, 0)
   box(n, aluminum, 0, 0.72, 0.49, 0.52, 0.18, 0.015, rake, 0, 0)
   rod(n, art.emblem, 0, 0.72, 0.5, 0, 0.72, 0.52, 0.1, 16)
@@ -164,7 +210,9 @@ function cabNose(g: T.Group, lead: boolean, art: ReturnType<typeof trainArt>) {
   for (const s of [-1, 1]) {
     box(n, darkSteel, s * 1.02, 0.56, 0.53, 0.46, 0.2, 0.04, 0, s * -0.18, 0)
     box(n, lampMat, s * 1.02, 0.56, 0.555, 0.36, 0.13, 0.025, 0, s * -0.18, 0)
-    rod(n, rubber, s * 0.68, 1.02, 0.48, s * 0.3, 1.34, 0.41, 0.015, 6)
+    // Twin articulated pantograph windshield wipers
+    rod(n, rubber, s * 0.72, 1.02, 0.48, s * 0.34, 1.36, 0.41, 0.014, 6)
+    rod(n, darkChassis, s * 0.34, 1.18, 0.43, s * 0.34, 1.72, 0.34, 0.01, 5)
   }
   box(n, art.dest, 0, 2.28, 0.16, 1.42, 0.25, 0.02, rake * 0.65, 0, 0)
   box(n, art.unitId, -0.92, 0.78, 0.47, 0.48, 0.15, 0.02, rake, 0, 0)
@@ -189,8 +237,14 @@ export function buildTrainCarriage(
 
     rod(side, warmInterior, -9.6, 2.34, -0.7, 9.6, 2.34, -0.7, 0.04, 6)
     rod(side, aluminum, -9.6, 2.16, -0.7, 9.6, 2.16, -0.7, 0.016, 6)
+    // Interior luggage rack rails & AC ceiling louver slots
+    rod(side, aluminum, -9.2, 2.02, -0.28, 9.2, 2.02, -0.28, 0.014, 6)
+    box(side, darkSteel, 0, 2.36, -1.44, 19.2, 0.02, 0.35)
+
     for (const dx of [-7.5, -2.5, 2.5, 7.5]) {
       box(side, rubber, dx, 1.12, 0.032, 1.42, 2.02, 0.04)
+      box(side, rubber, dx, 1.12, 0.075, 0.024, 1.98, 0.018)
+      box(side, aluminum, dx, 0.13, 0.045, 1.38, 0.025, 0.06)
       box(side, doorIndicator, dx, 2.22, 0.048, 0.08, 0.04, 0.015)
       for (const d of [-1, 1]) {
         const px = dx + d * 0.34
@@ -205,8 +259,9 @@ export function buildTrainCarriage(
       box(side, seatBlue, wx, 0.78, -2.56, 3.3, 0.52, 0.12)
       box(side, interiorWhite, wx, 1.38, -2.62, 3.3, 1.6, 0.04)
       box(side, tintedGlass, wx, 1.4, 0.026, 3.1, 1.1, 0.014)
-      box(side, aluminum, wx, 1.4, 0.035, 0.08, 1.12, 0.045)
+      slab(side, rubber, wx, 1.4, 0.035, 0.09, 1.14, 0.04, 0.015)
       rod(side, darkSteel, wx - 1.4, 0.35, -0.5, wx - 1.4, 2.32, -0.5, 0.022, 6)
+      rod(side, aluminum, wx, 0.14, -1.05, wx, 2.38, -1.05, 0.02, 8)
       // Seat-end windscreen partition flanking doorway
       box(side, aluminum, wx + 1.56, 0.92, -0.35, 0.04, 1.12, 0.48)
       for (let h = -2; h <= 2; h++) {
@@ -218,6 +273,7 @@ export function buildTrainCarriage(
 
     box(side, art.dest, 4.3, 2.22, 0.058, 1.24, 0.24, 0.01)
     box(side, art.priority, -5.8, 1.34, 0.058, 0.42, 0.28, 0.01)
+    box(side, art.carNums[carIndex % 3], 8.85, 1.85, 0.054, 0.22, 0.22, 0.01)
   }
 
   for (const d of [-1, 1]) {

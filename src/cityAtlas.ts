@@ -52,20 +52,30 @@ function paintTileWall(ctx: CanvasRenderingContext2D, rnd: () => number, style: 
     }
   }
 
+  // Architectural tie-hole grain on cast concrete slabs
+  for (let ty = 24; ty < 256; ty += 64) {
+    for (let tx = 16; tx < 256; tx += 64) {
+      ctx.fillStyle = 'rgba(20, 18, 16, 0.32)'
+      ctx.beginPath()
+      ctx.arc(tx, ty, 2.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
   // Tropical rain runoff streaks along top & sill
   const drip = ctx.createLinearGradient(0, 0, 0, 256)
-  drip.addColorStop(0, 'rgba(24, 20, 16, 0.34)')
-  drip.addColorStop(0.18, 'rgba(24, 20, 16, 0.04)')
+  drip.addColorStop(0, 'rgba(24, 20, 16, 0.38)')
+  drip.addColorStop(0.18, 'rgba(24, 20, 16, 0.05)')
   drip.addColorStop(0.8, 'rgba(24, 20, 16, 0)')
-  drip.addColorStop(1, 'rgba(32, 22, 14, 0.2)')
+  drip.addColorStop(1, 'rgba(32, 22, 14, 0.24)')
   ctx.fillStyle = drip
   ctx.fillRect(0, 0, 256, 256)
 
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 32; i++) {
     const sx = rnd() * 256
-    const sh = 18 + rnd() ** 2 * 96
+    const sh = 20 + rnd() ** 2 * 104
     const grad = ctx.createLinearGradient(sx, 0, sx, sh)
-    grad.addColorStop(0, 'rgba(36, 30, 22, 0.22)')
+    grad.addColorStop(0, 'rgba(36, 30, 22, 0.25)')
     grad.addColorStop(1, 'rgba(36, 30, 22, 0)')
     ctx.fillStyle = grad
     ctx.fillRect(sx, 0, 1 + rnd() * 7, sh)

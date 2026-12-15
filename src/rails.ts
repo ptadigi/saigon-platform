@@ -245,12 +245,21 @@ function buildTrack(root: T.Group, tx: number, overhead: boolean) {
     }
   }
 
-  // Trackside concrete signal/power cable trough + CBTC transponders
+  // Trackside concrete signal/power cable trough + CBTC transponders + track-circuit impedance bonds
   box(root, sleeperMat, tx + (tx > 0 ? 1.5 : -1.5), -0.56, 0, 0.28, 0.1, 112)
   for (let z = -40; z <= 40; z += 20) {
     box(root, safetyYellow, tx, -0.52, z, 0.36, 0.06, 0.44)
   }
+  for (let z = -37.5; z <= 37.5; z += 25) {
+    box(root, blackHardware, tx, -0.54, z, 0.42, 0.14, 0.56)
+    for (const s of [-1, 1]) {
+      rod(root, copperWire, tx + s * 0.2, -0.5, z, tx + s * 0.718, -0.49, z, 0.012, 5)
+    }
+  }
   box(root, darkRubber, tx, -0.61, 0, 0.28, 0.03, 114)
+  for (const rx of [-0.718, 0.718]) {
+    box(root, darkRubber, tx + rx, -0.549, 0, 0.15, 0.008, 114)
+  }
 
   if (overhead) {
     rod(root, copperWire, tx, 4.42, -55, tx, 4.42, 55, 0.012, 6)
@@ -260,6 +269,42 @@ function buildTrack(root: T.Group, tx: number, overhead: boolean) {
       rod(root, inox, tx - 0.55, 4.88, z, tx + 0.55, 4.88, z, 0.016, 6)
     }
   }
+}
+
+function buildWaysideSignal(root: T.Group, x: number, z: number, facingNorth: boolean) {
+  const dir = facingNorth ? -1 : 1
+  const sig = new T.Group()
+  sig.position.set(x, -0.52, z)
+  sig.rotation.y = facingNorth ? Math.PI : 0
+  root.add(sig)
+
+  // Concrete pedestal + wayside grey CBTC relay cabinet + stainless mast
+  box(sig, satin, 0, 0.18, -0.35, 0.56, 0.52, 0.42)
+  box(sig, blackHardware, 0, 0.2, -0.13, 0.46, 0.44, 0.02)
+  rod(sig, inox, 0, 0.0, 0, 0, 3.55, 0, 0.065, 8)
+  box(sig, blackHardware, 0, 3.45, 0.08, 0.48, 1.18, 0.14)
+  box(sig, paint(0xf8fafc, 0.5, 0.1), 0, 3.45, 0.152, 0.44, 1.12, 0.008)
+  box(sig, blackHardware, 0, 3.45, 0.158, 0.39, 1.07, 0.01)
+
+  const aspects = [
+    paint(0xef4444, 0.25, 0.1, 0.2),
+    paint(0xf59e0b, 0.25, 0.1, 0.2),
+    paint(0x22c55e, 0.2, 0.1, 3.2)
+  ]
+  for (let i = 0; i < 3; i++) {
+    const ay = 3.82 - i * 0.36
+    rod(sig, blackHardware, 0, ay, 0.16, 0, ay, 0.36, 0.115, 12)
+    box(sig, blackHardware, 0, ay + 0.09, 0.3, 0.22, 0.03, 0.24)
+    rod(sig, aspects[i], 0, ay, 0.17, 0, ay, 0.22, 0.09, 12)
+  }
+  // Rear maintenance steel ladder
+  for (const sx of [-0.14, 0.14]) {
+    rod(sig, satin, sx, 0.4, -0.14, sx, 3.3, -0.14, 0.014, 6)
+  }
+  for (let ry = 0.65; ry <= 3.15; ry += 0.35) {
+    rod(sig, satin, -0.14, ry, -0.14, 0.14, ry, -0.14, 0.012, 5)
+  }
+  void dir
 }
 
 export function buildRails(root: T.Group) {
@@ -316,11 +361,27 @@ export function buildRails(root: T.Group) {
     rod(root, insulatorCeramic, -6.45, 5.2, z, -6.45, 5.45, z, 0.065, 8)
   }
 
+  // Wayside 3-aspect LED Metro signal masts & continuous PSD brushed-steel header beams/sills
+  buildWaysideSignal(root, 4.45, 49.5, true)
+  buildWaysideSignal(root, -4.45, -49.5, false)
+  buildWaysideSignal(root, -12.8, 49.5, true)
+  buildWaysideSignal(root, -20.8, -49.5, false)
+
+  const strobeAmber = paint(0xf59e0b, 0.24, 0.1, 1.35)
+  for (const px of [4.02, -4.02, -13.18, -20.42]) {
+    box(root, inox, px, 1.245, 0, 0.28, 0.045, 90)
+    box(root, inox, px, 0.012, 0, 0.24, 0.016, 90)
+  }
+
   for (let i = 0; i < 18; i++) {
     const z = -42.5 + i * 5
     buildPSDBay(root, 4.02, z, -1, i, art)
     buildPSDBay(root, -4.02, z, 1, i, art)
     buildPSDBay(root, -13.18, z, -1, i, art)
     buildPSDBay(root, -20.42, z, 1, i, art)
+    for (const px of [4.02, -4.02, -13.18, -20.42]) {
+      box(root, strobeAmber, px, 1.28, z - 1.22, 0.06, 0.032, 0.09)
+      box(root, strobeAmber, px, 1.28, z + 1.22, 0.06, 0.032, 0.09)
+    }
   }
 }
