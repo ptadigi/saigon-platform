@@ -48,7 +48,7 @@ async function waitFrames(page, n) {
   )
 }
 
-async function capturePose(page, x, z, yaw, pitch, outPath, frames = 3) {
+async function capturePose(page, x, z, yaw, pitch, outPath, frames = 2) {
   await page.evaluate(
     ([px, pz, pyaw, ppitch]) => {
       window.__setPose?.(px, pz, pyaw, ppitch)
@@ -100,18 +100,18 @@ try {
   )
 
   await page.mouse.click(640, 360)
-  await waitFrames(page, 3)
+  await waitFrames(page, 2)
   await page.screenshot({ path: 'previews/qa-1-2026-platform-overview.png', timeout: 90000 })
   console.log('Saved previews/qa-1-2026-platform-overview.png')
 
-  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png', 3)
-  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png', 3)
-  await capturePose(page, 3.75, 48.0, -2.28, -0.18, 'previews/qa-4-2026-city-boulevard-bridge.png', 3)
-  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png', 3)
+  await capturePose(page, -2.85, 29.0, 0.36, -0.02, 'previews/qa-2-2026-hitachi-cab-closeup.png', 2)
+  await capturePose(page, -2.1, -26.2, -1.15, -0.02, 'previews/qa-3-2026-poster-furniture.png', 2)
+  await capturePose(page, 3.28, 45.5, -1.92, -0.19, 'previews/qa-4-2026-city-boulevard-bridge.png', 2)
+  await capturePose(page, -3.1, -46.5, 0.99, 0.38, 'previews/qa-5-2026-landmark81-skyline.png', 2)
 
   // Switch instantaneously to 2126 on the same compiled WebGL 2 session
   await page.evaluate(() => window.__setEra?.(true))
-  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png', 3)
+  await capturePose(page, 2.15, 27.5, 0.42, 0.03, 'previews/qa-6-2126-platform-puddles-ssr.png', 2)
 
   const yearText = (await page.locator('#year').textContent())?.trim()
   const ssrPressed = await page.locator('#ssr').getAttribute('aria-pressed')
@@ -138,8 +138,8 @@ try {
     throw new Error('Expected KeyF to switch water reflection to Planar')
   }
 
-  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png', 2)
-  await capturePose(page, 3.75, 48.0, -2.28, -0.17, 'previews/qa-8-2126-overgrown-city.png', 2)
+  await capturePose(page, -3.25, 14.5, 1.15, -0.25, 'previews/qa-7-2126-canal-lotus-planar.png', 1)
+  await capturePose(page, 3.28, 45.5, -1.92, -0.18, 'previews/qa-8-2126-overgrown-city.png', 1)
   await page.close()
 
   if (warnings.length) {

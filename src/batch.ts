@@ -4,6 +4,15 @@ import { yieldPage } from './startup'
 
 const ATLAS_PAD = 4
 let maxAtlasSize = 2048
+const tempBox = new T.Box3()
+
+function isBelowViaduct(mesh: T.Mesh): number {
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+  const bb = mesh.geometry.boundingBox
+  if (!bb) return 0
+  tempBox.copy(bb).applyMatrix4(mesh.matrixWorld)
+  return tempBox.max.y <= -3.8 ? 1 : 0
+}
 
 export function setMaxAtlasSize(size: number) {
   maxAtlasSize = Math.max(512, Math.min(4096, size))
@@ -264,7 +273,8 @@ export async function batchScene(root: T.Group) {
       mat.side,
       mat.userData.finish || '',
       m.castShadow ? 1 : 0,
-      hasEm ? 1 : 0
+      hasEm ? 1 : 0,
+      isBelowViaduct(m)
     ].join('|')
     let grp = atlasGroups.get(key)
     if (!grp) {
@@ -302,12 +312,12 @@ export async function batchScene(root: T.Group) {
 
   await yieldPage()
 
-  // Group regular meshes by material uuid + shadow flag
+  // Group regular meshes by material uuid + shadow flag + sub-viaduct height bound
   const regGroups = new Map<string, { mat: T.MeshStandardMaterial; meshes: T.Mesh[]; castShadow: boolean; receiveShadow: boolean; hasVertexColor: boolean }>()
   for (const m of regularMeshes) {
     const mat = m.material as T.MeshStandardMaterial
     const hasCol = !!m.geometry.attributes.color || mat.vertexColors
-    const key = [mat.uuid, m.castShadow ? 1 : 0, m.receiveShadow ? 1 : 0, m.renderOrder].join('|')
+    const key = [mat.uuid, m.castShadow ? 1 : 0, m.receiveShadow ? 1 : 0, m.renderOrder, isBelowViaduct(m)].join('|')
     let grp = regGroups.get(key)
     if (!grp) {
       grp = {
