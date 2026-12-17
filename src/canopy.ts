@@ -96,7 +96,8 @@ function buildColumnWithTreeStruts(
   box(root, darkIron, colX, 0.02, z, 0.56, 0.04, 0.56)
   for (let bi = 0; bi < 6; bi++) {
     const a = (bi / 6) * Math.PI * 2
-    rod(root, trimSteel, colX + Math.cos(a) * 0.22, 0.04, z + Math.sin(a) * 0.22, colX + Math.cos(a) * 0.22, 0.075, z + Math.sin(a) * 0.22, 0.018, 6)
+    const bolt = rod(root, trimSteel, colX + Math.cos(a) * 0.22, 0.04, z + Math.sin(a) * 0.22, colX + Math.cos(a) * 0.22, 0.075, z + Math.sin(a) * 0.22, 0.018, 5)
+    bolt.castShadow = false
   }
   box(root, darkIron, colX, 0.14, z, 0.52, 0.22, 0.03)
   box(root, darkIron, colX, 0.14, z, 0.03, 0.22, 0.52)
@@ -110,10 +111,10 @@ function buildColumnWithTreeStruts(
   const yLow = lowerArchY(colX)
   const yOut = lowerArchY(colX + 2.6)
   const yIn = lowerArchY(colX - 2.6)
-  rod(root, archWhite, colX, 4.05, z, colX + 2.6, yOut, z, 0.095, 10)
-  rod(root, archWhite, colX, 4.05, z, colX - 2.6, yIn, z, 0.095, 10)
-  rod(root, archWhite, colX, 4.05, z, colX, yLow, z + 3.4, 0.095, 10)
-  rod(root, archWhite, colX, 4.05, z, colX, yLow, z - 3.4, 0.095, 10)
+  rod(root, archWhite, colX, 4.05, z, colX + 2.6, yOut, z, 0.095, 8)
+  rod(root, archWhite, colX, 4.05, z, colX - 2.6, yIn, z, 0.095, 8)
+  rod(root, archWhite, colX, 4.05, z, colX, yLow, z + 3.4, 0.095, 8)
+  rod(root, archWhite, colX, 4.05, z, colX, yLow, z - 3.4, 0.095, 8)
 
   // Rainwater downpipe with hopper box on alternating bays
   if (bayIndex % 2 === 0) {
@@ -153,9 +154,9 @@ function buildSpaceTrussArch(root: T.Group, z: number) {
     }
   }
 
-  const upperChord = tube(root, archWhite, upperPts, 0.115, 28, 10)
+  const upperChord = tube(root, archWhite, upperPts, 0.115, 24, 8)
   upperChord.castShadow = true
-  const lowerChord = tube(root, trimSteel, lowerPts, 0.075, 24, 8)
+  const lowerChord = tube(root, trimSteel, lowerPts, 0.075, 20, 6)
   lowerChord.castShadow = true
 
   // Diagonal & vertical tubular web struts connecting upper and lower arched chords

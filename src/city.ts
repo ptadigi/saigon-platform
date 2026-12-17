@@ -120,9 +120,10 @@ export async function buildCity(root: T.Group) {
 
   const riverMat = new T.MeshStandardMaterial({
     color: 0x1e4a52,
-    roughness: 0.16,
-    metalness: 0.32
+    roughness: 0.14,
+    metalness: 0.38
   })
+  riverMat.userData = { noAge: true, saigonRiver: true }
   const metal = paint(0x6c7379, 0.45, 0.62)
   const silver = paint(0xc4c9ce, 0.28, 0.78)
   const darkSteel = paint(0x2d333a, 0.54, 0.58)
@@ -978,16 +979,8 @@ export async function reclaimCityFor2126(root: T.Group) {
   floodedStreet.name = 'Saigon Flooded Streets'
   root.add(floodedStreet)
 
-  const floodY = groundY + 2.8 // -8.4m, keeping 1F (-5.4m), Skybridges (-5.4m), & 2F (0.0m) safely above flood!
-  const canalMat = new T.MeshStandardMaterial({
-    color: 0x16443d,
-    roughness: 0.16,
-    metalness: 0.28
-  })
-  canalMat.userData.saigonRiver = true
-  const floodSheet = paving(floodedStreet, canalMat, -20, floodY, 0, 1500, 1500, 16)
-  floodSheet.userData.saigonRiver = true
-
+  // River surge surface sits at y = -7.85m (rendered in water.ts with live waves/SSR reflections), submerging -8.35m parking roofs cleanly
+  const floodY = -7.81
   buildFloodedWaterHyacinths(floodedStreet, floodY, rnd)
 
   const woodland = createTropicalWoodland(floodedStreet, 212688)
@@ -1074,16 +1067,11 @@ export async function reclaimCityFor2126(root: T.Group) {
     }
   }
 
-  // Trees & shrubs reclaiming the elevated Cau Sai Gon 1 & 2 bridge deck (above -8.4m flood)
+  // Trees & shrubs reclaiming the elevated Cau Sai Gon 1 & 2 bridge deck (above flood)
   for (let z = 105; z <= 265; z += 32) {
     const by = sampleDienBienPhuY(z) + 0.04
     woodland.tree(-52 + range(-3, 3), by, z + range(-4, 4), 4.4 + rnd() * 3.8, true)
     woodland.tree(-35 + range(-3, 3), by, z + range(-4, 4), 4.4 + rnd() * 3.8, true)
-  }
-
-  // Overgrown shrubs sprouting from East & West Skybridge planters (-5.4m)
-  for (const sx of [-62, -50, -34, 14, 26]) {
-    woodland.tree(sx, -5.0, -14.2 + (rnd() < 0.5 ? -2.05 : 2.05), 2.4 + rnd() * 1.4, true)
   }
 
   woodland.finish()

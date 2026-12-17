@@ -122,28 +122,28 @@ try {
     throw new Error(`Expected 2026 tris <= 800K, got ${perfText2026}`)
   }
 
-  // QA 1: 2026 Sunset (17:26) 2F Platform A — ATAD canopy, concrete slab track, Train A w/ open PSDs, Landmark 81
-  await capturePose(page, -2.2, 24.0, -0.22, 0.04, 0, 'previews/qa-1.png', 1)
+  // QA 1: 2026 Sunset (17:26) 2F Platform A — sculpted commuters w/ backpacks, ATAD canopy, Hitachi train w/ open doors
+  await capturePose(page, -2.55, 19.5, -0.28, 0.03, 0, 'previews/qa-1.png', 1)
 
   // QA 2: 2026 Morning (07:30) North River Panorama — Parallel Cau Metro V-piers & flat box-girder Cau Sai Gon 1/2 + 110kV pylons
   await page.evaluate(() => window.__setTime?.('morning'))
   await capturePose(page, 32.0, 74.0, 2.64, 0.11, -11.2, 'previews/qa-2.png', 1)
 
-  // QA 3: 2026 Night (20:30) Skybridge & Skyline — ~106m illuminated planted Skybridge, shophouses, Vinhomes & Landmark 81
+  // QA 3: 2026 Night (20:30) Skybridge & Skyline — ~106m illuminated planted Skybridge, shophouses, Vinhomes & night traffic
   await page.evaluate(() => window.__setTime?.('night'))
   await capturePose(page, 18.5, -14.2, -2.18, 0.07, -5.4, 'previews/qa-3.png', 1)
 
-  // QA 4: 2026 Sunset (17:26) 1F Concourse Ticket Hall — Ticket Office, 6 TVMs, 10 AFC flap-gates, Route maps, stairs
+  // QA 4: 2026 Sunset (17:26) 1F Concourse Ticket Hall — Ticket Office, 6 TVMs, 10 AFC flap-gates, sculpted walkers, route map
   await page.evaluate(() => window.__setTime?.('sunset'))
   await capturePose(page, -6.2, -32.0, 3.05, 0.01, -5.4, 'previews/qa-4.png', 1)
 
-  // QA 5: 2026 Night (20:30) Ground G Street Life — Bánh mì/Nước mía/Cà phê stalls + string bulbs, crosswalk traffic, Skybridge
+  // QA 5: 2026 Night (20:30) Ground G Street Life — Vendors in Non La, sculpted carts/stools, string bulbs, scooters & crosswalk
   await page.evaluate(() => window.__setTime?.('night'))
-  await capturePose(page, 39.2, -31.0, 2.41, 0.03, -11.2, 'previews/qa-5.png', 1)
+  await capturePose(page, 37.8, -29.5, 2.32, 0.02, -11.2, 'previews/qa-5.png', 1)
 
-  // QA 6: 2026 Morning (07:30) Exterior Architectural Elevation & 461.2m Landmark 81
+  // QA 6: 2026 Morning (07:30) Exterior Architectural Elevation, Sculpted Vehicles & Nguyen Huu Canh Traffic
   await page.evaluate(() => window.__setTime?.('morning'))
-  await capturePose(page, 32.5, 42.0, -0.18, 0.17, -11.2, 'previews/qa-6.png', 1)
+  await capturePose(page, 31.2, -26.5, 2.74, 0.08, -11.2, 'previews/qa-6.png', 1)
 
   // Switch instantaneously to 2126 on the same compiled WebGL 2 session
   await page.evaluate(() => {
@@ -178,8 +178,8 @@ try {
     throw new Error('Expected KeyF to switch water reflection to Planar')
   }
 
-  // QA 8: 2126 Flooded Saigon Panorama (Planar water) — Reclaimed Landmark 81, flooded G (-8.4m) & parallel bridges
-  await capturePose(page, 3.2, 56.0, 2.66, -0.14, 0, 'previews/qa-8.png', 1)
+  // QA 8: 2126 Skybridge Planters (alpha-cutout bougainvillea) & Submerged Ground G Reflective Floodwater (-7.85m, Planar mode)
+  await capturePose(page, 16.5, -15.3, 1.32, -0.26, -5.4, 'previews/qa-8.png', 1)
   await page.close()
 
   if (warnings.length) {

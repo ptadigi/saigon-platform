@@ -343,43 +343,125 @@ function buildSweptProfile(
   return geo
 }
 
+function makeBougainvilleaMat() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  const g = c.getContext('2d')!
+  g.clearRect(0, 0, 256, 256)
+
+  // Thin woody vine stems & small heart leaves
+  g.strokeStyle = '#3f5a2a'
+  g.lineWidth = 4
+  g.lineCap = 'round'
+  g.beginPath()
+  g.moveTo(128, 246)
+  g.quadraticCurveTo(118, 175, 134, 108)
+  g.moveTo(125, 178)
+  g.quadraticCurveTo(86, 152, 66, 122)
+  g.moveTo(130, 156)
+  g.quadraticCurveTo(174, 134, 192, 106)
+  g.stroke()
+
+  const leafPts: [number, number, number][] = [
+    [94, 198, -0.5],
+    [164, 188, 0.55],
+    [76, 144, -0.8],
+    [184, 142, 0.72],
+    [122, 126, -0.25]
+  ]
+  for (const [lx, ly, rot] of leafPts) {
+    g.save()
+    g.translate(lx, ly)
+    g.rotate(rot)
+    g.fillStyle = '#3f7629'
+    g.beginPath()
+    g.moveTo(0, -18)
+    g.quadraticCurveTo(16, -4, 0, 16)
+    g.quadraticCurveTo(-16, -4, 0, -18)
+    g.fill()
+    g.restore()
+  }
+
+  // Clusters of delicate 3-bract magenta/rose bougainvillea paper-blossoms with tiny cream anthers
+  const blossoms: [number, number, number, string, string][] = [
+    [128, 74, 24, '#db2777', '#f472b6'],
+    [92, 92, 22, '#be185d', '#ec4899'],
+    [164, 90, 21, '#c026d3', '#e879f9'],
+    [66, 114, 19, '#e11d74', '#fb7185'],
+    [194, 106, 20, '#db2777', '#f472b6'],
+    [118, 120, 22, '#be185d', '#f472b6'],
+    [152, 130, 20, '#c026d3', '#f0abfc'],
+    [96, 148, 17, '#e11d74', '#f472b6'],
+    [172, 156, 16, '#be185d', '#ec4899'],
+    [136, 48, 18, '#e11d74', '#f9a8d4']
+  ]
+  for (const [bx, by, r, dark, light] of blossoms) {
+    for (let k = 0; k < 3; k++) {
+      const a = k * ((Math.PI * 2) / 3) + (bx % 7) * 0.25
+      g.save()
+      g.translate(bx, by)
+      g.rotate(a)
+      const grad = g.createRadialGradient(0, -r * 0.45, 2, 0, -r * 0.45, r)
+      grad.addColorStop(0, light)
+      grad.addColorStop(1, dark)
+      g.fillStyle = grad
+      g.beginPath()
+      g.moveTo(0, 0)
+      g.bezierCurveTo(-r * 0.72, -r * 0.28, -r * 0.65, -r * 1.05, 0, -r * 1.15)
+      g.bezierCurveTo(r * 0.65, -r * 1.05, r * 0.72, -r * 0.28, 0, 0)
+      g.fill()
+      g.restore()
+    }
+    g.fillStyle = '#fef9c3'
+    g.beginPath()
+    g.arc(bx, by, 2.8, 0, Math.PI * 2)
+    g.fill()
+  }
+
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.minFilter = T.LinearMipmapLinearFilter
+  tex.magFilter = T.LinearFilter
+  const m = new T.MeshStandardMaterial({
+    map: tex,
+    alphaTest: 0.42,
+    roughness: 0.64,
+    metalness: 0.02,
+    side: T.DoubleSide
+  })
+  m.userData = { organic: true, sway: true, noAtlas: true, finish: 'foliage' }
+  return m
+}
+
+let sharedFlowerMat: T.MeshStandardMaterial | null = null
+
 function buildSkybridgeFlora(parent: T.Group, spans: [number, number][], deckY: number, rnd: () => number) {
   const leafGroup = new T.Group()
   parent.add(leafGroup)
   const { blade, finish } = createLeafBuilder(leafGroup, rnd)
 
-  const flowerPos: number[] = []
-  const flowerCol: number[] = []
-  const flowerIx: number[] = []
-  const cTmp = new T.Color()
-  const pinkPalette = [0xe11d74, 0xf43f8e, 0xdb2777, 0xd946ef, 0xf472b6]
+  if (!sharedFlowerMat) sharedFlowerMat = makeBougainvilleaMat()
 
-  const addBloomCluster = (cx: number, cy: number, cz: number, scale: number) => {
-    for (let k = 0; k < 5; k++) {
-      const a = k * 2.399 + rnd() * 0.7
-      const r = scale * (0.14 + rnd() * 0.22)
-      const ox = cx + Math.cos(a) * r
-      const oy = cy + (rnd() - 0.35) * scale * 0.16
-      const oz = cz + Math.sin(a) * r
-      const pw = scale * (0.14 + rnd() * 0.1)
-      const ph = scale * (0.14 + rnd() * 0.1)
-      const yaw = rnd() * Math.PI
-      const pitch = (rnd() - 0.5) * 0.9
-      const dx = Math.cos(yaw) * pw
-      const dz = Math.sin(yaw) * pw
-      const dy = Math.cos(pitch) * ph
-      const dz2 = Math.sin(pitch) * ph
-      const base = flowerPos.length / 3
-      flowerPos.push(
-        ox - dx, oy - dy * 0.5, oz - dz - dz2 * 0.5,
-        ox + dx, oy - dy * 0.5, oz + dz - dz2 * 0.5,
-        ox + dx, oy + dy * 0.5, oz + dz + dz2 * 0.5,
-        ox - dx, oy + dy * 0.5, oz - dz + dz2 * 0.5
-      )
-      cTmp.setHex(pinkPalette[Math.floor(rnd() * pinkPalette.length)]).multiplyScalar(0.85 + rnd() * 0.3)
-      for (let v = 0; v < 4; v++) flowerCol.push(cTmp.r, cTmp.g, cTmp.b)
-      flowerIx.push(base, base + 1, base + 2, base, base + 2, base + 3)
-    }
+  const fPos: number[] = []
+  const fNorm: number[] = []
+  const fUv: number[] = []
+  const fIx: number[] = []
+
+  const addFlowerSprite = (cx: number, cy: number, cz: number, w: number, h: number, yaw: number) => {
+    const dx = Math.cos(yaw) * w * 0.5
+    const dz = Math.sin(yaw) * w * 0.5
+    const nx = -Math.sin(yaw)
+    const nz = Math.cos(yaw)
+    const base = fPos.length / 3
+    fPos.push(
+      cx - dx, cy, cz - dz,
+      cx + dx, cy, cz + dz,
+      cx + dx * 1.04, cy + h, cz + dz * 1.04,
+      cx - dx * 1.04, cy + h, cz - dz * 1.04
+    )
+    for (let v = 0; v < 4; v++) fNorm.push(nx, 0.18, nz)
+    fUv.push(0, 0, 1, 0, 1, 1, 0, 1)
+    fIx.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
 
   for (const [x0, x1] of spans) {
@@ -391,30 +473,28 @@ function buildSkybridgeFlora(parent: T.Group, spans: [number, number][], deckY: 
         const at = new T.Vector3(x + (rnd() - 0.5) * 0.2, deckY + 0.42, pz)
         for (let f = 0; f < 4; f++) {
           const theta = (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 1.4
-          blade(at, f % 2 === 0 ? 2 : 0, theta, 0.42 + rnd() * 0.34, 0.24 + rnd() * 0.14, 0.25 + rnd() * 0.5, 0.32, rnd())
+          blade(at, f % 2 === 0 ? 2 : 0, theta, 0.44 + rnd() * 0.34, 0.24 + rnd() * 0.14, 0.25 + rnd() * 0.5, 0.32, rnd())
         }
         if (rnd() < 0.78) {
-          addBloomCluster(x, deckY + 0.54 + rnd() * 0.14, pz + side * 0.14, 0.55 + rnd() * 0.28)
+          const fy = deckY + 0.41
+          const fz = pz + side * 0.04
+          const sz = 0.52 + rnd() * 0.22
+          const yaw0 = rnd() * Math.PI
+          addFlowerSprite(x, fy, fz, sz, sz * 0.95, yaw0)
+          addFlowerSprite(x + (rnd() - 0.5) * 0.08, fy, fz, sz * 0.9, sz * 0.9, yaw0 + 1.05)
         }
       }
     }
   }
 
   finish()
-  if (flowerIx.length > 0) {
+  if (fIx.length > 0) {
     const fGeo = new T.BufferGeometry()
-    fGeo.setIndex(flowerIx)
-    fGeo.setAttribute('position', new T.Float32BufferAttribute(flowerPos, 3))
-    fGeo.setAttribute('color', new T.Float32BufferAttribute(flowerCol, 3))
-    fGeo.computeVertexNormals()
-    const fMat = new T.MeshStandardMaterial({
-      roughness: 0.62,
-      metalness: 0.02,
-      vertexColors: true,
-      side: T.DoubleSide
-    })
-    fMat.userData = { organic: true, sway: true, noAtlas: true, finish: 'foliage' }
-    const fMesh = new T.Mesh(fGeo, fMat)
+    fGeo.setIndex(fIx)
+    fGeo.setAttribute('position', new T.Float32BufferAttribute(fPos, 3))
+    fGeo.setAttribute('normal', new T.Float32BufferAttribute(fNorm, 3))
+    fGeo.setAttribute('uv', new T.Float32BufferAttribute(fUv, 2))
+    const fMesh = new T.Mesh(fGeo, sharedFlowerMat)
     fMesh.castShadow = true
     fMesh.receiveShadow = true
     parent.add(fMesh)
@@ -521,6 +601,25 @@ function buildLatticePylon(
   return tipAttachLocal.map(v => v.clone().applyAxisAngle(new T.Vector3(0, 1, 0), ry).add(new T.Vector3(x, y, z)))
 }
 
+function extrudeProfile(pts: [number, number][], width: number, bevel = 0.03): T.BufferGeometry {
+  const s = new T.Shape()
+  s.moveTo(pts[0][0], pts[0][1])
+  for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1])
+  s.closePath()
+  const g = new T.ExtrudeGeometry(s, {
+    depth: width,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 1,
+    curveSegments: 2
+  })
+  g.translate(0, 0, -width * 0.5)
+  g.rotateY(Math.PI * 0.5)
+  g.computeVertexNormals()
+  return prepGeo(g)
+}
+
 function buildInstancedMotorbikes(
   parent: T.Group,
   slots: { x: number; y: number; z: number; ry: number; color: number }[],
@@ -528,37 +627,75 @@ function buildInstancedMotorbikes(
   darkSteel: T.Material
 ) {
   if (!slots.length) return
-  const cube = new T.BoxGeometry(1, 1, 1)
-  const cyl = new T.CylinderGeometry(1, 1, 1, 8)
+  const cyl = new T.CylinderGeometry(1, 1, 1, 6)
+  const sph = new T.SphereGeometry(1, 6, 4)
 
-  const bodyParts = [
-    xformGeo(cube, 0, 0.58, -0.08, 0.34, 0.32, 1.18),
-    xformGeo(cube, 0, 0.84, 0.4, 0.28, 0.34, 0.22, -0.24, 0, 0),
-    xformGeo(cube, 0, 0.62, -0.68, 0.22, 0.16, 0.26, 0.3, 0, 0)
+  // Sculpted S-profile Vietnamese scooter fairing + rear bodywork + front fork fender
+  const fairingProfile: [number, number][] = [
+    [-0.78, 0.56],
+    [-0.36, 0.72],
+    [0.06, 0.66],
+    [0.24, 0.36],
+    [0.36, 0.42],
+    [0.54, 0.88],
+    [0.44, 0.96],
+    [0.32, 0.84],
+    [0.14, 0.32],
+    [-0.12, 0.32],
+    [-0.72, 0.48]
   ]
+  const fairing = extrudeProfile(fairingProfile, 0.34, 0.035)
+  const fender = extrudeProfile(
+    [
+      [0.34, 0.42],
+      [0.56, 0.48],
+      [0.68, 0.36],
+      [0.48, 0.41],
+      [0.34, 0.37]
+    ],
+    0.16,
+    0.015
+  )
+  const headlightCowl = xformGeo(sph, 0, 0.92, 0.45, 0.26, 0.16, 0.24, -0.22, 0, 0)
+  const bodyGeo = mergeGeometries([fairing, fender, headlightCowl], false)!
+  fairing.dispose()
+  fender.dispose()
+  headlightCowl.dispose()
+
   const darkParts = [
-    xformGeo(cyl, 0, 0.24, 0.54, 0.24, 0.1, 0.24, 0, 0, Math.PI / 2),
-    xformGeo(cyl, 0, 0.24, -0.54, 0.24, 0.1, 0.24, 0, 0, Math.PI / 2),
-    xformGeo(cube, 0, 0.76, -0.18, 0.26, 0.1, 0.72),
-    xformGeo(cube, 0, 0.38, 0.2, 0.32, 0.08, 0.34),
-    xformGeo(cube, 0.1, 0.14, -0.12, 0.03, 0.26, 0.03, 0, 0, -0.35)
+    xformGeo(cyl, 0, 0.24, 0.54, 0.24, 0.11, 0.24, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0, 0.24, -0.54, 0.24, 0.11, 0.24, 0, 0, Math.PI / 2),
+    extrudeProfile(
+      [
+        [-0.66, 0.76],
+        [-0.24, 0.82],
+        [0.06, 0.74],
+        [0.08, 0.68],
+        [-0.68, 0.68]
+      ],
+      0.27,
+      0.025
+    ),
+    xformGeo(cyl, 0.1, 0.14, -0.12, 0.022, 0.26, 0.022, 0, 0, -0.35),
+    xformGeo(sph, -0.22, 1.04, 0.31, 0.1, 0.06, 0.05),
+    xformGeo(sph, 0.22, 1.04, 0.31, 0.1, 0.06, 0.05)
   ]
   const metalParts = [
-    xformGeo(cyl, 0, 0.62, 0.48, 0.035, 0.74, 0.035, -0.22, 0, 0),
-    xformGeo(cyl, 0, 0.96, 0.34, 0.02, 0.62, 0.02, 0, 0, Math.PI / 2),
-    xformGeo(cyl, 0.18, 0.34, -0.34, 0.045, 0.58, 0.045, Math.PI / 2 + 0.16, 0, 0),
-    xformGeo(cyl, 0, 0.24, 0.54, 0.14, 0.11, 0.14, 0, 0, Math.PI / 2),
-    xformGeo(cyl, 0, 0.24, -0.54, 0.14, 0.11, 0.14, 0, 0, Math.PI / 2)
+    xformGeo(cyl, -0.07, 0.56, 0.48, 0.024, 0.62, 0.024, -0.24, 0, 0),
+    xformGeo(cyl, 0.07, 0.56, 0.48, 0.024, 0.62, 0.024, -0.24, 0, 0),
+    xformGeo(cyl, 0, 0.96, 0.34, 0.018, 0.62, 0.018, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0.18, 0.32, -0.36, 0.044, 0.6, 0.044, Math.PI / 2 + 0.16, 0, 0),
+    xformGeo(cyl, 0, 0.24, 0.54, 0.15, 0.12, 0.15, 0, 0, Math.PI / 2),
+    xformGeo(cyl, 0, 0.24, -0.54, 0.15, 0.12, 0.15, 0, 0, Math.PI / 2)
   ]
 
-  const bodyGeo = mergeGeometries(bodyParts, false)!
   const darkGeo = mergeGeometries(darkParts, false)!
   const metalGeo = mergeGeometries(metalParts, false)!
-  for (const a of [...bodyParts, ...darkParts, ...metalParts]) a.dispose()
-  cube.dispose()
+  for (const a of [...darkParts, ...metalParts]) a.dispose()
   cyl.dispose()
+  sph.dispose()
 
-  const bodyMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.42 })
+  const bodyMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.44 })
   const bodyInst = new T.InstancedMesh(bodyGeo, bodyMat, slots.length)
   const darkInst = new T.InstancedMesh(darkGeo, darkSteel, slots.length)
   const metalInst = new T.InstancedMesh(metalGeo, silver, slots.length)
@@ -579,7 +716,8 @@ function buildInstancedMotorbikes(
   }
 
   for (const inst of [bodyInst, darkInst, metalInst]) {
-    inst.castShadow = true
+    // Only the sculpted fairing casts sun shadow; thin wheels/forks are sub-texel in the shadow map
+    inst.castShadow = inst === bodyInst
     inst.receiveShadow = true
     inst.instanceMatrix.needsUpdate = true
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true
@@ -1614,7 +1752,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
             (Math.abs(mx + 21.8) < 1.55 || Math.abs(mx - 4.8) < 1.55) &&
             (Math.abs(rz) < 2.2 || Math.abs(Math.abs(rz) - 16) < 2.2 || Math.abs(Math.abs(rz) - 32) < 2.2)
           if (nearPier) continue
-          if (rnd() < 0.62 && motoSlots.length < 148) {
+          if (rnd() < 0.46 && motoSlots.length < 80) {
             motoSlots.push({
               x: mx + (rnd() - 0.5) * 0.08,
               y: groundY + 0.018,
@@ -1813,14 +1951,24 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
           rod(g, silver, tx + lx, groundY + 0.06, tz + lz, tx + lx, groundY + 0.54, tz + lz, 0.018, 5)
         }
       }
-      // 4 tiny low plastic stools around table
+      // 4 molded Saigon plastic stools (ghe nhua) with beveled seat & flared legs
       for (const [sx, sz] of [
         [-0.55, 0],
         [0.55, 0],
         [0, -0.55],
         [0, 0.55]
       ]) {
-        box(g, colMat, tx + sx, groundY + 0.24, tz + sz, 0.28, 0.34, 0.28)
+        const stx = tx + sx
+        const stz = tz + sz
+        slab(g, colMat, stx, groundY + 0.4, stz, 0.3, 0.055, 0.3, 0.015)
+        for (const [lx, lz] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1]
+        ]) {
+          rod(g, colMat, stx + lx * 0.105, groundY + 0.38, stz + lz * 0.105, stx + lx * 0.145, groundY + 0.06, stz + lz * 0.145, 0.019, 5)
+        }
       }
       if (hasParasol) {
         rod(g, silver, tx, groundY + 0.06, tz, tx, groundY + 2.48, tz, 0.025, 6)

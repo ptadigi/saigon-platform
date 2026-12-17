@@ -300,12 +300,15 @@ export function createShallowsTSL(inp: WaterPassInputs) {
   })
 
   return Fn(() => {
+    const cityFloodLevel = -7.85
     const p: any = point(st).toVar()
     const delta: any = vec3(camRot.mul(p)).toVar()
     const eye: any = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz
     const bottom: any = eye.add(delta)
     const flooded = bottom.y.lessThan(trackLevel)
-    const level = select(flooded, float(trackLevel), float(puddleLevel))
+    const inCityFlood = eye.y.greaterThan(cityFloodLevel + 0.12).and(bottom.y.lessThan(cityFloodLevel - 0.02))
+    const level = select(inCityFlood, float(cityFloodLevel), select(flooded, float(trackLevel), float(puddleLevel)))
+    const isDeep = flooded.or(inCityFlood)
     const d = level.sub(eye.y).div(min(delta.y, -0.0001))
     const hit: any = eye.add(delta.mul(d))
     const xz: any = hit.xz
@@ -344,9 +347,9 @@ export function createShallowsTSL(inp: WaterPassInputs) {
         .and(anyWell.not())
 
     const wet = select(
-      flooded,
-      select(inChannel, float(1), float(0)),
-      select(inPuddle, smoothstep(-0.018, 0.028, puddleMargin), float(0))
+      inCityFlood,
+      float(1),
+      select(flooded, select(inChannel, float(1), float(0)), select(inPuddle, smoothstep(-0.018, 0.028, puddleMargin), float(0)))
     ).toVar()
 
     const aoUV: any = st.toVar()
@@ -359,9 +362,9 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     If(wet.greaterThan(0), () => {
       ray.assign(normalize(delta))
       range.assign(length(eye.sub(hit)))
-      const slope = waterSlope(xz, flooded).mul(smoothstep(7, 28, range).mul(0.82).oneMinus())
+      const slope = waterSlope(xz, isDeep).mul(smoothstep(7, 28, range).mul(0.82).oneMinus())
       n.assign(normalize(vec3(slope.x, 1, slope.y)))
-      If(flooded, () => {
+      If(isDeep, () => {
         refracted.assign(refract(ray, n, 0.751))
         const path = float(0.68).div(max(refracted.y.negate(), 0.3))
         const bent = mix(
@@ -389,7 +392,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
     If(wet.greaterThan(0), () => {
       const reflected: any = reflect(ray, n)
       const reflection = vec3(0).toVar()
-      If(ssrFlag.greaterThan(0.5), () => {
+      If(ssrFlag.greaterThan(0.5).or(inCityFlood), () => {
         reflection.assign(screenReflection(p.mul(d), reflected))
       }).Else(() => {
         const ruv0 = projectView(vec3(camRotInv.mul(reflected.mul(vec3(1, -1, 1)))))
@@ -404,7 +407,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       const sun = sampleShadow(hit.add(vec3(0, 0.02, 0)))
       const water = vec3(0).toVar()
 
-      If(flooded, () => {
+      If(isDeep, () => {
         const depth = clamp(level.sub(wetPoint.y), 0, 1.8)
         const c1 = texture(waves, wetPoint.xz.mul(0.32).add(vec2(time.mul(0.04), 0))).level(lod0).b
         const c2 = texture(waves, wetPoint.xz.mul(0.47).sub(vec2(0, time.mul(0.035)))).level(lod0).b

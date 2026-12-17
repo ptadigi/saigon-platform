@@ -11,7 +11,7 @@ function isBelowViaduct(mesh: T.Mesh): number {
   const bb = mesh.geometry.boundingBox
   if (!bb) return 0
   tempBox.copy(bb).applyMatrix4(mesh.matrixWorld)
-  return tempBox.max.y <= -6.0 ? 2 : tempBox.max.y <= -0.3 ? 1 : 0
+  return tempBox.max.y <= -0.26 ? 1 : 0
 }
 
 export function setMaxAtlasSize(size: number) {

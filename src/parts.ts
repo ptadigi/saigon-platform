@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js'
 
 const cube = new T.BoxGeometry(1, 1, 1)
 const sphere = new T.SphereGeometry(1, 12, 8)
@@ -46,12 +47,56 @@ export function slab(
   rz = 0
 ) {
   const key = [w.toFixed(3), h.toFixed(3), d.toFixed(3), radius.toFixed(3)].join('/')
-  if (!shapes.has(key)) shapes.set(key, new RoundedBoxGeometry(w, h, d, 1, radius))
+  if (!shapes.has(key)) {
+    shapes.set(key, radius <= 0.02 ? chamferBox(w, h, d, radius) : new RoundedBoxGeometry(w, h, d, 1, radius))
+  }
   const m = new T.Mesh(shapes.get(key)!, mat)
   m.position.set(x, y, z)
   m.rotation.set(rx, ry, rz)
   parent.add(m)
   return m
+}
+
+// Crisp 45° chamfered box: same silhouette & edge highlight as a 1-segment RoundedBox
+// at millimetre radii, but 44 triangles instead of 108.
+function chamferBox(w: number, h: number, d: number, r: number): T.BufferGeometry {
+  const hw = w / 2
+  const hh = h / 2
+  const hd = d / 2
+  const rr = Math.min(r, hw * 0.45, hh * 0.45, hd * 0.45)
+  const pts: T.Vector3[] = []
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1])
+      for (const sz of [-1, 1]) {
+        pts.push(new T.Vector3(sx * hw, sy * (hh - rr), sz * (hd - rr)))
+        pts.push(new T.Vector3(sx * (hw - rr), sy * hh, sz * (hd - rr)))
+        pts.push(new T.Vector3(sx * (hw - rr), sy * (hh - rr), sz * hd))
+      }
+  const g = new ConvexGeometry(pts)
+  const pos = g.attributes.position
+  const nor = g.attributes.normal
+  const uv = new Float32Array(pos.count * 2)
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i))
+    const ay = Math.abs(nor.getY(i))
+    const az = Math.abs(nor.getZ(i))
+    let u: number
+    let vv: number
+    if (ax >= ay && ax >= az) {
+      u = pos.getZ(i) / d + 0.5
+      vv = pos.getY(i) / h + 0.5
+    } else if (ay >= az) {
+      u = pos.getX(i) / w + 0.5
+      vv = pos.getZ(i) / d + 0.5
+    } else {
+      u = pos.getX(i) / w + 0.5
+      vv = pos.getY(i) / h + 0.5
+    }
+    uv[i * 2] = u
+    uv[i * 2 + 1] = vv
+  }
+  g.setAttribute('uv', new T.BufferAttribute(uv, 2))
+  return g
 }
 
 export function rod(
