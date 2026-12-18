@@ -4,6 +4,47 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Ga Tân Cảng (L1-05) 17:26 | Metro TP.HCM</title>
+  <meta name="description" content="Đi bộ góc nhìn thứ nhất trong Ga Tân Cảng (L1-05) — ga trên cao lớn nhất Metro số 1 TP.HCM — ở hoàng hôn 2026 và 100 năm sau ngập nước, rêu phủ. Trải nghiệm 3D trên trình duyệt bằng Three.js WebGPU, lấy cảm hứng từ tokyo-platform của Nhật Bản.">
+  <meta name="keywords" content="Ga Tân Cảng, Metro TP.HCM, Metro số 1, Bến Thành Suối Tiên, Tan Cang Station, Ho Chi Minh City Metro, Three.js, WebGPU, 3D, digital twin, saigon-platform, tokyo-platform">
+  <meta name="author" content="saigon-platform contributors">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#0077c8">
+  <link rel="canonical" href="https://tancang.leadsfinder.vn/">
+  <link rel="alternate" hreflang="vi" href="https://tancang.leadsfinder.vn/">
+  <link rel="alternate" hreflang="en" href="https://tancang.leadsfinder.vn/?lang=en">
+  <!-- Open Graph / Facebook / Zalo -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="saigon-platform — Ga Tân Cảng 3D">
+  <meta property="og:title" content="Ga Tân Cảng 3D — Đi bộ trong ga Metro TP.HCM năm 2026 và 2126">
+  <meta property="og:description" content="Tái tạo 3D góc nhìn thứ nhất Ga Tân Cảng (L1-05), Metro số 1 TP.HCM: đi bộ nhiều tầng G/1F/2F, tàu Hitachi, Landmark 81 — rồi bấm T để nhảy tới năm 2126 ngập nước. Lấy cảm hứng từ tokyo-platform (Nhật Bản).">
+  <meta property="og:url" content="https://tancang.leadsfinder.vn/">
+  <meta property="og:image" content="https://tancang.leadsfinder.vn/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Sân ga Tân Cảng 3D lúc hoàng hôn: mái vòm màng sợi thủy tinh, tàu Hitachi xanh trắng, cửa chắn sân ga và cầu thang xuống sảnh vé">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:locale:alternate" content="en_US">
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Ga Tân Cảng 3D — Đi bộ trong ga Metro TP.HCM năm 2026 và 2126">
+  <meta name="twitter:description" content="First-person 3D recreation of Tan Cang Station (L1-05), HCMC Metro Line 1 — walk the station in 2026, then press T for flooded 2126. Inspired by Japan's tokyo-platform.">
+  <meta name="twitter:image" content="https://tancang.leadsfinder.vn/og-image.jpg">
+  <meta name="twitter:image:alt" content="Tan Cang Station platform in 3D at sunset with Hitachi train and glass-fibre membrane canopy">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "saigon-platform — Ga Tân Cảng (L1-05) 3D",
+    "url": "https://tancang.leadsfinder.vn/",
+    "description": "First-person interactive 3D recreation of Tan Cang Station (L1-05) on Ho Chi Minh City Metro Line 1, in 2026 and flooded 2126. Inspired by norio/tokyo-platform.",
+    "applicationCategory": "EntertainmentApplication",
+    "operatingSystem": "Web browser (WebGPU / WebGL 2)",
+    "inLanguage": ["vi", "en"],
+    "image": "https://tancang.leadsfinder.vn/og-image.jpg",
+    "license": "https://opensource.org/licenses/MIT",
+    "isBasedOn": "https://github.com/norio/tokyo-platform"
+  }
+  </script>
   <script>
     {
       const params = new URLSearchParams(location.search)
@@ -15,7 +56,8 @@
       window.addEventListener('languagechange', setLanguage)
     }
   </script>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/favicon.svg">
   <style>
     *{box-sizing:border-box}
     html,body,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden;background:#0e151a;color:#f6f3ed;overscroll-behavior:none}

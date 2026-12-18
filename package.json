@@ -2,6 +2,9 @@
   "name": "saigon-platform",
   "private": true,
   "version": "1.0.0",
+  "description": "First-person 3D recreation of Tan Cang Station (L1-05), HCMC Metro Line 1, in 2026 and flooded 2126 — Three.js WebGPU/TSL, inspired by norio/tokyo-platform",
+  "homepage": "https://tancang.leadsfinder.vn/",
+  "keywords": ["threejs", "webgpu", "tsl", "metro", "ho-chi-minh-city", "tan-cang", "digital-twin", "tokyo-platform"],
   "license": "MIT",
   "type": "module",
   "scripts": {

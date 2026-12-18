@@ -23,6 +23,10 @@ import { walker } from './walk'
 
 const params = new URLSearchParams(location.search)
 const startInFuture = params.get('year') === '2126'
+// ?webgl=1 forces the WebGL 2 backend; also the automatic fallback target
+// when a WebGPU device is lost before the scene becomes ready (weak or
+// software GPUs can die during shader compilation — seen 18/12/2026).
+const forceWebGL = params.get('webgl') === '1'
 const showPerf = params.get('perf') === '1'
 const ui = stationUI(startInFuture)
 
@@ -35,6 +39,7 @@ async function boot() {
   try {
     renderer = new WebGPURenderer({
       canvas,
+      forceWebGL,
       powerPreference: 'high-performance',
       antialias: false,
       reversedDepthBuffer: false,
@@ -42,13 +47,29 @@ async function boot() {
     })
     await renderer.init()
   } catch (error) {
+    if (!forceWebGL && !sessionStorage.getItem('saigon-webgl-fallback')) {
+      sessionStorage.setItem('saigon-webgl-fallback', '1')
+      const retry = new URLSearchParams(location.search)
+      retry.set('webgl', '1')
+      location.replace(`${location.pathname}?${retry}`)
+    }
     throw new StartupError('webgpu', '', error)
   }
 
   renderer.outputColorSpace = T.LinearSRGBColorSpace
   let lost = false
+  let ready = false
   renderer.onDeviceLost = () => {
     lost = true
+    // Device died before the scene ever appeared: retry once on WebGL 2
+    // instead of leaving the visitor on an error screen.
+    if (!ready && !forceWebGL && !sessionStorage.getItem('saigon-webgl-fallback')) {
+      sessionStorage.setItem('saigon-webgl-fallback', '1')
+      const retry = new URLSearchParams(location.search)
+      retry.set('webgl', '1')
+      location.replace(`${location.pathname}?${retry}`)
+      return
+    }
     ui.fail(new StartupError('lost'))
   }
 
@@ -201,6 +222,7 @@ async function boot() {
   }
 
   frame(prev)
+  ready = true
   ui.progress(100)
   ui.ready()
 }

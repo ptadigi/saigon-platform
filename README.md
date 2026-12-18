@@ -4,6 +4,23 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
 
 *(First-person interactive Three.js experience recreating **Tan Cang Station (L1-05)**, the largest elevated station on Ho Chi Minh City Metro Line 1, across morning/sunset/night 2026 and flooded tropical 2126, walkable across ground (G), concourse (1F), platform (2F) and skybridge levels.)*
 
+**▶ Chơi trực tiếp / Live demo: https://tancang.leadsfinder.vn/**
+
+## Thông tin repo / Repository
+
+| Mục | Nội dung |
+|---|---|
+| Tên dự án | `saigon-platform` — Ga Tân Cảng (L1-05) 3D, `2026` ⇄ `2126` |
+| Demo trực tiếp | https://tancang.leadsfinder.vn/ |
+| Cảm hứng | [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (Nhật Bản, MIT) — kiến trúc kỹ thuật ga 3D góc nhìn thứ nhất trên trình duyệt; dự án này tái tạo ga Việt Nam theo ảnh thật, không dùng mã nguồn/asset của repo gốc |
+| Công nghệ | Three.js 0.187 (`three/webgpu` + TSL, lùi WebGL 2), TypeScript 5, Vite 6, Playwright (kiểm thử), texture PBR CC0 Poly Haven |
+| Yêu cầu | Node.js 20+, trình duyệt hỗ trợ WebGPU hoặc WebGL 2 |
+| Giấy phép | MIT (xem `LICENSE`; texture Poly Haven CC0, ảnh tham chiếu báo chí trong `docs/refs-tancang/` chỉ để đối chiếu nội bộ) |
+| Kiểm chứng | Đối chiếu 49 ảnh thật Ga Tân Cảng — [`docs/KIEM_CHUNG_ANH_THAT.md`](docs/KIEM_CHUNG_ANH_THAT.md); quy trình xây dựng A–Z — [`docs/QUY_TRINH_XAY_DUNG_A-Z.md`](docs/QUY_TRINH_XAY_DUNG_A-Z.md) |
+| Chia sẻ mạng xã hội | Thẻ Open Graph/Twitter + ảnh `public/og-image.jpg` (1200×630) đã gắn trong `index.html` |
+
+*Inspired by Japan's [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (MIT): a first-person 3D station in the browser. This project recreates a Vietnamese station from real photos with its own code and assets.*
+
 ---
 
 ## Tính năng nổi bật / Highlights
