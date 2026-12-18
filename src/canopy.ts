@@ -132,8 +132,10 @@ function buildColumnWithTreeStruts(
   if (bayIndex % 2 === 1 && bayIndex >= 1 && bayIndex <= 15) {
     const faceSign = colX === 2.4 || colX === -14.4 ? -1 : 1
     const px = colX + faceSign * 0.23
-    rod(root, darkIron, colX, 1.24, z, colX, 1.29, z, 0.21, 12)
-    rod(root, darkIron, colX, 2.26, z, colX, 2.31, z, 0.21, 12)
+    // Plaque clamps in light steel — real platform columns are plain
+    // grey/white with only a low dark base, no black mid-shaft bands (P1-3).
+    rod(root, trimSteel, colX, 1.24, z, colX, 1.29, z, 0.21, 12)
+    rod(root, trimSteel, colX, 2.26, z, colX, 2.31, z, 0.21, 12)
     slab(root, darkIron, px, 1.78, z, 0.08, 1.06, 0.42, 0.02)
     box(root, metroBlue, px + faceSign * 0.01, 2.32, z, 0.09, 0.06, 0.44)
     const face = box(root, plaqueMat, px + faceSign * 0.046, 1.78, z, 0.38, 0.98, 0.01, 0, faceSign > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
@@ -270,7 +272,7 @@ function buildPurlinsAndServices(root: T.Group) {
     tube(root, archWhite, pts, 0.085, 22, 8)
   }
 
-  // Perforated overhead cable trays & linear LED uplights washing white PTFE canopy along Platform A & B
+  // Perforated overhead cable trays & linear LED uplights washing the white glass-fibre membrane canopy along Platform A & B
   for (const platCX of [0.0, -16.8]) {
     for (const s of [-1, 1]) {
       const tx = platCX + s * 1.95
@@ -283,7 +285,7 @@ function buildPurlinsAndServices(root: T.Group) {
       rod(root, cableMat, tx + 0.04, ty, -65, tx + 0.04, ty, 65, 0.016, 6)
       rod(root, firePipe, tx + 0.11, ty, -65, tx + 0.11, ty, 65, 0.024, 6)
 
-      // Linear LED uplight bars at truss heights pointing onto PTFE membrane
+      // Linear LED uplight bars at truss heights pointing onto the glass-fibre membrane
       const lx = platCX + s * 2.5
       const ly = lowerArchY(lx) - 0.25
       for (let z = -60; z <= 60; z += 8) {
@@ -324,6 +326,40 @@ function buildPurlinsAndServices(root: T.Group) {
   }
 }
 
+// Transverse membrane panel seams: subtle cords following the arch at 16m spacing,
+// matching the large panel divisions visible in aerial photos (W-06, V24-02).
+// Same trimSteel material as purlins, so batching merges them (no new draw calls).
+function buildMembraneSeams(root: T.Group) {
+  for (let z = -48; z <= 48; z += 16) {
+    const pts: T.Vector3[] = []
+    for (let i = 0; i <= 12; i++) {
+      const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / 12)
+      pts.push(new T.Vector3(px, upperArchY(px) + 0.12, z))
+    }
+    tube(root, trimSteel, pts, 0.03, 22, 6)
+  }
+}
+
+// Exterior inclined V-columns (P1-3): pairs of large white shafts splaying
+// from a shared ground plinth outside each facade up to the canopy eaves, as seen in
+// V24-03 / W-09 / W-06 (4 pairs per side). archWhite/darkIron are already batched
+// materials, so this adds triangles only (~1K), no new draw calls.
+function buildExteriorInclinedColumns(root: T.Group) {
+  const groundY = -11.2
+  for (const side of [-1, 1] as const) {
+    const eaveX = side < 0 ? CANOPY_MIN_X : CANOPY_MAX_X
+    const baseX = eaveX - side * 2.9 // plinth outside the facade, inside the eave line
+    const topX = eaveX - side * 1.1
+    const topY = lowerArchY(topX)
+    for (const z of [-56, -24, 8, 40]) {
+      box(root, darkIron, baseX, groundY + 0.18, z, 1.5, 0.36, 1.5)
+      for (const dz of [-8, 8]) {
+        rod(root, archWhite, baseX, groundY + 0.3, z, topX, topY, z + dz, 0.42, 12)
+      }
+    }
+  }
+}
+
 export function buildCanopy(root: T.Group) {
   const tensileMat = makeTensileMat()
   const plaqueMat = makeColumnPlaqueMat()
@@ -344,7 +380,9 @@ export function buildCanopy(root: T.Group) {
     buildSpaceTrussArch(root, z)
   }
 
-  // Continuous PTFE tensile membrane covering all 137.5m x 46.0m (17 bay zones)
+  // Continuous resin-coated glass-fibre membrane (Japanese origin, per VnExpress) covering
+  // all 137.5m x 46.0m in 17 structural bay zones (bay count estimated from photos, see
+  // docs/KIEM_CHUNG_ANH_THAT.md P1-2 — membrane panel seams do not prove the arch count)
   buildMembraneBay(root, CANOPY_MIN_Z, -64, 0, tensileMat)
   for (let b = 0; b < 16; b++) {
     const z0 = -64 + b * 8
@@ -352,5 +390,7 @@ export function buildCanopy(root: T.Group) {
   }
   buildMembraneBay(root, 64, CANOPY_MAX_Z, 16, tensileMat)
 
+  buildMembraneSeams(root)
+  buildExteriorInclinedColumns(root)
   buildPurlinsAndServices(root)
 }

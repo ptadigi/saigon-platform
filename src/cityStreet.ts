@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { createLeafBuilder, type createTropicalWoodland } from './foliage'
+import type { createTropicalWoodland } from './foliage'
 import { addNavZone, blockAt } from './nav'
 import { box, label, paint, rod, slab, tube } from './parts'
 import { surfaceMap } from './textures'
@@ -343,164 +343,6 @@ function buildSweptProfile(
   return geo
 }
 
-function makeBougainvilleaMat() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const g = c.getContext('2d')!
-  g.clearRect(0, 0, 256, 256)
-
-  // Thin woody vine stems & small heart leaves
-  g.strokeStyle = '#3f5a2a'
-  g.lineWidth = 4
-  g.lineCap = 'round'
-  g.beginPath()
-  g.moveTo(128, 246)
-  g.quadraticCurveTo(118, 175, 134, 108)
-  g.moveTo(125, 178)
-  g.quadraticCurveTo(86, 152, 66, 122)
-  g.moveTo(130, 156)
-  g.quadraticCurveTo(174, 134, 192, 106)
-  g.stroke()
-
-  const leafPts: [number, number, number][] = [
-    [94, 198, -0.5],
-    [164, 188, 0.55],
-    [76, 144, -0.8],
-    [184, 142, 0.72],
-    [122, 126, -0.25]
-  ]
-  for (const [lx, ly, rot] of leafPts) {
-    g.save()
-    g.translate(lx, ly)
-    g.rotate(rot)
-    g.fillStyle = '#3f7629'
-    g.beginPath()
-    g.moveTo(0, -18)
-    g.quadraticCurveTo(16, -4, 0, 16)
-    g.quadraticCurveTo(-16, -4, 0, -18)
-    g.fill()
-    g.restore()
-  }
-
-  // Clusters of delicate 3-bract magenta/rose bougainvillea paper-blossoms with tiny cream anthers
-  const blossoms: [number, number, number, string, string][] = [
-    [128, 74, 24, '#db2777', '#f472b6'],
-    [92, 92, 22, '#be185d', '#ec4899'],
-    [164, 90, 21, '#c026d3', '#e879f9'],
-    [66, 114, 19, '#e11d74', '#fb7185'],
-    [194, 106, 20, '#db2777', '#f472b6'],
-    [118, 120, 22, '#be185d', '#f472b6'],
-    [152, 130, 20, '#c026d3', '#f0abfc'],
-    [96, 148, 17, '#e11d74', '#f472b6'],
-    [172, 156, 16, '#be185d', '#ec4899'],
-    [136, 48, 18, '#e11d74', '#f9a8d4']
-  ]
-  for (const [bx, by, r, dark, light] of blossoms) {
-    for (let k = 0; k < 3; k++) {
-      const a = k * ((Math.PI * 2) / 3) + (bx % 7) * 0.25
-      g.save()
-      g.translate(bx, by)
-      g.rotate(a)
-      const grad = g.createRadialGradient(0, -r * 0.45, 2, 0, -r * 0.45, r)
-      grad.addColorStop(0, light)
-      grad.addColorStop(1, dark)
-      g.fillStyle = grad
-      g.beginPath()
-      g.moveTo(0, 0)
-      g.bezierCurveTo(-r * 0.72, -r * 0.28, -r * 0.65, -r * 1.05, 0, -r * 1.15)
-      g.bezierCurveTo(r * 0.65, -r * 1.05, r * 0.72, -r * 0.28, 0, 0)
-      g.fill()
-      g.restore()
-    }
-    g.fillStyle = '#fef9c3'
-    g.beginPath()
-    g.arc(bx, by, 2.8, 0, Math.PI * 2)
-    g.fill()
-  }
-
-  const tex = new T.CanvasTexture(c)
-  tex.colorSpace = T.SRGBColorSpace
-  tex.minFilter = T.LinearMipmapLinearFilter
-  tex.magFilter = T.LinearFilter
-  const m = new T.MeshStandardMaterial({
-    map: tex,
-    alphaTest: 0.42,
-    roughness: 0.64,
-    metalness: 0.02,
-    side: T.DoubleSide
-  })
-  m.userData = { organic: true, sway: true, noAtlas: true, finish: 'foliage' }
-  return m
-}
-
-let sharedFlowerMat: T.MeshStandardMaterial | null = null
-
-function buildSkybridgeFlora(parent: T.Group, spans: [number, number][], deckY: number, rnd: () => number) {
-  const leafGroup = new T.Group()
-  parent.add(leafGroup)
-  const { blade, finish } = createLeafBuilder(leafGroup, rnd)
-
-  if (!sharedFlowerMat) sharedFlowerMat = makeBougainvilleaMat()
-
-  const fPos: number[] = []
-  const fNorm: number[] = []
-  const fUv: number[] = []
-  const fIx: number[] = []
-
-  const addFlowerSprite = (cx: number, cy: number, cz: number, w: number, h: number, yaw: number) => {
-    const dx = Math.cos(yaw) * w * 0.5
-    const dz = Math.sin(yaw) * w * 0.5
-    const nx = -Math.sin(yaw)
-    const nz = Math.cos(yaw)
-    const base = fPos.length / 3
-    fPos.push(
-      cx - dx, cy, cz - dz,
-      cx + dx, cy, cz + dz,
-      cx + dx * 1.04, cy + h, cz + dz * 1.04,
-      cx - dx * 1.04, cy + h, cz - dz * 1.04
-    )
-    for (let v = 0; v < 4; v++) fNorm.push(nx, 0.18, nz)
-    fUv.push(0, 0, 1, 0, 1, 1, 0, 1)
-    fIx.push(base, base + 1, base + 2, base, base + 2, base + 3)
-  }
-
-  for (const [x0, x1] of spans) {
-    for (const side of [-1, 1] as const) {
-      const pz = -14.2 + side * 2.08
-      for (let x = x0 + 0.7; x <= x1 - 0.7; x += 0.95) {
-        // Leave south landing opening clear at stair mouths
-        if (side > 0 && ((x > 32.7 && x < 35.6) || (x > -68.6 && x < -65.6))) continue
-        const at = new T.Vector3(x + (rnd() - 0.5) * 0.2, deckY + 0.42, pz)
-        for (let f = 0; f < 4; f++) {
-          const theta = (side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 1.4
-          blade(at, f % 2 === 0 ? 2 : 0, theta, 0.44 + rnd() * 0.34, 0.24 + rnd() * 0.14, 0.25 + rnd() * 0.5, 0.32, rnd())
-        }
-        if (rnd() < 0.78) {
-          const fy = deckY + 0.41
-          const fz = pz + side * 0.04
-          const sz = 0.52 + rnd() * 0.22
-          const yaw0 = rnd() * Math.PI
-          addFlowerSprite(x, fy, fz, sz, sz * 0.95, yaw0)
-          addFlowerSprite(x + (rnd() - 0.5) * 0.08, fy, fz, sz * 0.9, sz * 0.9, yaw0 + 1.05)
-        }
-      }
-    }
-  }
-
-  finish()
-  if (fIx.length > 0) {
-    const fGeo = new T.BufferGeometry()
-    fGeo.setIndex(fIx)
-    fGeo.setAttribute('position', new T.Float32BufferAttribute(fPos, 3))
-    fGeo.setAttribute('normal', new T.Float32BufferAttribute(fNorm, 3))
-    fGeo.setAttribute('uv', new T.Float32BufferAttribute(fUv, 2))
-    const fMesh = new T.Mesh(fGeo, sharedFlowerMat)
-    fMesh.castShadow = true
-    fMesh.receiveShadow = true
-    parent.add(fMesh)
-  }
-}
-
 function buildLatticePylon(
   parent: T.Group,
   steelMat: T.Material,
@@ -759,18 +601,6 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     noAtlas: true,
     pbr: { set: 'brick', scale: 1.2, albedo: 0.65, rough: 0.5, normal: 0.7, tint: true }
   }
-  const lotAsphaltMat = new T.MeshStandardMaterial({
-    map: surfaceMap('asphalt'),
-    color: 0x5d646b,
-    roughness: 0.88,
-    metalness: 0.04
-  })
-  lotAsphaltMat.userData = {
-    noAtlas: true,
-    finish: 'asphalt',
-    pbr: { set: 'asphalt', scale: 3.2, albedo: 0.55, rough: 0.6, normal: 0.5 }
-  }
-
   const skybridgeSoffitMat = new T.MeshStandardMaterial({
     color: 0xffe4ad,
     roughness: 0.22,
@@ -1535,7 +1365,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
 
   // =========================================================================
-  // 6. Covered Planted Skybridge (y = -5.4m, z = -14.2m, ~106m total span)
+  // 6. Covered Skybridge (flat metal roof, vertical-bar railings — V24-10/W-09) (y = -5.4m, z = -14.2m, ~106m total span)
   //    East span: x = +7.8..+35.5m | Elevator #3: (34.2, -11.2..-1.0, -15.2)
   //    West span: x = -68.5..-24.5m | East & West street stairs (z: -12.4 -> -3.2)
   // =========================================================================
@@ -1547,103 +1377,68 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       [-68.5, -24.5]
     ]
 
+    // Real skybridge (V24-10/W-09): flat single-slope metal roof on straight steel
+    // portal frames, exposed purlins, concrete parapet + vertical stainless bars.
+    // No glass balustrade, no planter troughs, no bougainvillea on the bridge.
+    const barRailing = (rx0: number, rx1: number, rz: number) => {
+      const rLen = rx1 - rx0
+      // Solid concrete parapet up to ~0.48m, bars above to handrail at 1.12m
+      box(g, concreteMat, (rx0 + rx1) * 0.5, deckY + 0.24, rz, rLen, 0.48, 0.14)
+      rod(g, silver, rx0, deckY + 1.12, rz, rx1, deckY + 1.12, rz, 0.038, 6)
+      rod(g, silver, rx0, deckY + 0.8, rz, rx1, deckY + 0.8, rz, 0.02, 5)
+      for (let bx = rx0 + 0.22; bx <= rx1 - 0.1; bx += 0.45) {
+        rod(g, silver, bx, deckY + 0.46, rz, bx, deckY + 1.12, rz, 0.016, 5)
+      }
+    }
+
     for (const [x0, x1] of spans) {
       const len = x1 - x0
       const xMid = (x0 + x1) * 0.5
       const isEast = x0 > 0
 
-      // Main skybridge structural slab & granite surface
+      // Main skybridge structural slab (deck ~3.7m clear between parapets)
       tileBox(g, concreteMat, xMid, deckY - 0.21, sbZ, len, 0.42, 4.4, 4)
       box(g, metroBlue, xMid, deckY - 0.36, sbZ + 2.22, len, 0.14, 0.05)
       box(g, metroBlue, xMid, deckY - 0.36, sbZ - 2.22, len, 0.14, 0.05)
 
-      // North glass balustrade & handrail (continuous)
-      box(g, glassRail, xMid, deckY + 0.58, sbZ - 1.85, len, 1.02, 0.04)
-      rod(g, silver, x0, deckY + 1.1, sbZ - 1.85, x1, deckY + 1.1, sbZ - 1.85, 0.035, 6)
+      // North vertical-bar railing (continuous)
+      barRailing(x0, x1, sbZ - 1.85)
+      // South railing split around the street staircase opening
+      if (isEast) barRailing(x0, 33.0, sbZ + 1.85)
+      else barRailing(-65.8, x1, sbZ + 1.85)
 
-      // South glass balustrade (split cleanly around the street staircase opening at z = -12.4)
-      if (isEast) {
-        const lenA = 33.0 - x0
-        box(g, glassRail, x0 + lenA * 0.5, deckY + 0.58, sbZ + 1.85, lenA, 1.02, 0.04)
-        rod(g, silver, x0, deckY + 1.1, sbZ + 1.85, 33.0, deckY + 1.1, sbZ + 1.85, 0.035, 6)
-      } else {
-        const lenB = x1 - -65.8
-        box(g, glassRail, -65.8 + lenB * 0.5, deckY + 0.58, sbZ + 1.85, lenB, 1.02, 0.04)
-        rod(g, silver, -65.8, deckY + 1.1, sbZ + 1.85, x1, deckY + 1.1, sbZ + 1.85, 0.035, 6)
-      }
-
-      // Exterior planter troughs along both sides
-      for (const side of [-1, 1] as const) {
-        const pz = sbZ + side * 2.08
-        if (side > 0) {
-          const openStart = isEast ? 33.0 : -68.5
-          const openEnd = isEast ? 35.5 : -65.8
-          if (openStart > x0 + 0.2) box(g, planterBrick, (x0 + openStart) * 0.5, deckY + 0.22, pz, openStart - x0, 0.42, 0.42)
-          if (x1 > openEnd + 0.2) box(g, planterBrick, (openEnd + x1) * 0.5, deckY + 0.22, pz, x1 - openEnd, 0.42, 0.42)
-        } else {
-          box(g, planterBrick, xMid, deckY + 0.22, pz, len, 0.42, 0.42)
-        }
-      }
-
-      // Steel portal arch frames + arched corrugated steel roof + warm soffit LED strip lights (exteriorEmissive: true)
+      // Straight steel portal frames: posts + flat cross beam (no arch)
       const frameStep = 3.85
       for (let sx = x0 + 1.1; sx <= x1 - 0.6; sx += frameStep) {
-        tube(
-          g,
-          silver,
-          [
-            new T.Vector3(sx, deckY + 0.1, sbZ - 1.9),
-            new T.Vector3(sx, deckY + 1.9, sbZ - 1.9),
-            new T.Vector3(sx, deckY + 2.75, sbZ - 1.1),
-            new T.Vector3(sx, deckY + 3.05, sbZ),
-            new T.Vector3(sx, deckY + 2.75, sbZ + 1.1),
-            new T.Vector3(sx, deckY + 1.9, sbZ + 1.9),
-            new T.Vector3(sx, deckY + 0.1, sbZ + 1.9)
-          ],
-          0.065,
-          12,
-          6
-        )
+        for (const side of [-1, 1]) {
+          rod(g, silver, sx, deckY + 0.05, sbZ + side * 1.95, sx, deckY + 2.78, sbZ + side * 1.95, 0.07, 6)
+        }
+        rod(g, silver, sx, deckY + 2.78, sbZ - 2.05, sx, deckY + 2.92, sbZ + 2.05, 0.06, 6)
       }
 
-      // Curved corrugated steel roof deck
-      const archArc: [number, number][] = [
-        [-2.25, 2.08],
-        [-1.65, 2.58],
-        [-0.85, 2.95],
-        [0, 3.08],
-        [0.85, 2.95],
-        [1.65, 2.58],
-        [2.25, 2.08]
-      ]
-      const rPos: number[] = []
-      const rUv: number[] = []
-      for (let i = 0; i < archArc.length - 1; i++) {
-        const [zA, yA] = archArc[i]
-        const [zB, yB] = archArc[i + 1]
-        const p00 = [x0, deckY + yA, sbZ + zA]
-        const p10 = [x1, deckY + yA, sbZ + zA]
-        const p11 = [x1, deckY + yB, sbZ + zB]
-        const p01 = [x0, deckY + yB, sbZ + zB]
-        rPos.push(...p00, ...p10, ...p11, ...p00, ...p11, ...p01)
-        rUv.push(0, i / 6, len, i / 6, len, (i + 1) / 6, 0, i / 6, len, (i + 1) / 6, 0, (i + 1) / 6)
+      // Flat single-slope metal roof sheet (falls ~0.14m across its width)
+      box(g, corrugatedRoofMat, xMid, deckY + 2.95, sbZ, len + 0.3, 0.07, 4.85, 0.029, 0, 0)
+      // Exposed longitudinal purlins under the sheet
+      for (const pz of [-1.8, -0.9, 0, 0.9, 1.8]) {
+        rod(g, darkSteel, x0, deckY + 2.86 - pz * 0.029, sbZ + pz, x1, deckY + 2.86 - pz * 0.029, sbZ + pz, 0.035, 5)
       }
-      const rGeo = new T.BufferGeometry()
-      rGeo.setAttribute('position', new T.Float32BufferAttribute(rPos, 3))
-      rGeo.setAttribute('uv', new T.Float32BufferAttribute(rUv, 2))
-      rGeo.computeVertexNormals()
-      const roofMesh = new T.Mesh(rGeo, corrugatedRoofMat)
-      roofMesh.castShadow = true
-      roofMesh.receiveShadow = true
-      g.add(roofMesh)
-
-      // Continuous warm soffit LED strip lights tucked under roof ridge (exteriorEmissive: true)
-      box(g, darkSteel, xMid, deckY + 2.96, sbZ, len - 1.2, 0.06, 0.34)
-      box(g, skybridgeSoffitMat, xMid, deckY + 2.91, sbZ, len - 1.4, 0.04, 0.22)
+      // Warm soffit LED strip under the roof centre (exteriorEmissive: true)
+      box(g, darkSteel, xMid, deckY + 2.8, sbZ, len - 1.2, 0.06, 0.34)
+      box(g, skybridgeSoffitMat, xMid, deckY + 2.75, sbZ, len - 1.4, 0.04, 0.22)
     }
 
-    // Lush green ferns & pink/magenta bougainvillea along both skybridge spans
-    buildSkybridgeFlora(g, spans, deckY, rnd)
+    // Greenery belongs at the bridge feet, not on the bridge (V24-10)
+    for (const [tx, tz] of [
+      [10.6, -19.6],
+      [33.4, -19.8],
+      [-29.6, -19.6],
+      [-63.8, -19.8]
+    ] as [number, number][]) {
+      box(g, planterBrick, tx, groundY + 0.2, tz, 1.4, 0.26, 1.4)
+      box(g, earthMat, tx, groundY + 0.32, tz, 1.18, 0.06, 1.18)
+      woodland.tree(tx, groundY + 0.32, tz, 5.6 + rnd() * 1.6, true)
+      blockAt(tx, tz, 1.4, 1.4, groundY, groundY + 2.5)
+    }
 
     // Skybridge Support Piers: portal bents straddling East crosswalk (x = 12.6, 31.2 at z = -17.2 & -11.2) + West piers
     for (const px of [12.6, 31.2]) {
@@ -1719,12 +1514,18 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       for (const side of [-1, 1]) {
         const rx = sxCenter + side * (sWidth * 0.5 - 0.04)
         box(g, darkSteel, rx, (deckY + groundY) * 0.5 - 0.28, (zTop + zBot) * 0.5, 0.14, 0.34, diagLen, -angle, 0, 0)
-        // Glass railing & stainless handrail along stairs (east inner edge terminates cleanly above z=-4.5 so (32.8,-4.0) is open)
-        const railLen = isEast && side < 0 ? diagLen * 0.85 : diagLen
-        const railZ = isEast && side < 0 ? (zTop + zBot) * 0.5 - 0.65 : (zTop + zBot) * 0.5
-        const railY = isEast && side < 0 ? (deckY + groundY) * 0.5 + 0.42 : (deckY + groundY) * 0.5
-        box(g, glassRail, rx, railY + 0.55, railZ, 0.03, 0.95, railLen, -angle, 0, 0)
-        rod(g, silver, rx, deckY + 1.05, zTop, rx, (isEast && side < 0 ? groundY + 0.82 : groundY + 1.05), isEast && side < 0 ? zBot - 1.3 : zBot, 0.032, 6)
+        // Stainless bar railing along stairs (east inner edge terminates cleanly above z=-4.5 so (32.8,-4.0) is open)
+        const railEndY = isEast && side < 0 ? groundY + 0.82 : groundY + 1.05
+        const railEndZ = isEast && side < 0 ? zBot - 1.3 : zBot
+        rod(g, silver, rx, deckY + 1.05, zTop, rx, railEndY, railEndZ, 0.032, 6)
+        rod(g, silver, rx, deckY + 0.62, zTop, rx, railEndY - 0.43, railEndZ, 0.02, 5)
+        for (let bStep = 1; bStep < 14; bStep++) {
+          const bt = bStep / 14
+          const bz2 = zTop + (railEndZ - zTop) * bt
+          const byTop = deckY + 1.05 + (railEndY - deckY - 1.05) * bt
+          const byBot = deckY + (groundY - deckY) * ((bz2 - zTop) / (zBot - zTop))
+          rod(g, silver, rx, byBot + 0.05, bz2, rx, byTop, bz2, 0.015, 5)
+        }
       }
       // Stair roof canopy
       box(g, corrugatedRoofMat, sxCenter, (deckY + groundY) * 0.5 + 2.95, (zTop + zBot) * 0.5, sWidth + 0.4, 0.08, diagLen + 0.6, -angle, 0, 0)
@@ -1735,32 +1536,97 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
 
   // =========================================================================
+  // 6b. Station Facade (P1-8/P1-9, V24-03/W-05/W-09/W-10/V24-11)
+  //     Concourse x in [-24.5, +7.8], z in [-56, +56], floor y=-5.4, ceiling
+  //     y=-2.88; canopy eaves at x=+14.6/-31.4 (y~6.9) overhang the facade
+  //     by ~6.8m in the model (published ~5m — canopy geometry is lane-external,
+  //     noted in report). Open ground floor, glass concourse strip, concrete
+  //     floor bands, blue station name sign, inclined outer columns.
+  // =========================================================================
+  {
+    const facadeSign = label(1024, 128, c => {
+      c.fillStyle = '#d9d6cd'
+      c.fillRect(0, 0, 1024, 128)
+      c.fillStyle = '#0057a8'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.font = 'bold 58px "DejaVu Sans", sans-serif'
+      c.fillText('Ga Tân Cảng', 512, 42)
+      c.font = 'bold 34px "DejaVu Sans", sans-serif'
+      c.fillText('Tan Cang Station', 512, 94)
+    })
+    const entranceSign = label(512, 96, c => {
+      c.fillStyle = '#0057a8'
+      c.fillRect(0, 0, 512, 96)
+      c.fillStyle = '#ffffff'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.font = 'bold 44px "DejaVu Sans", sans-serif'
+      c.fillText('Tân Cảng · Tan Cang', 256, 50)
+    }, 0.55)
+    entranceSign.userData.exteriorEmissive = true
+    entranceSign.userData.cityLamp = true
+    const cladDark = paint(0x2b3038, 0.5, 0.4)
+
+    for (const side of [1, -1] as const) {
+      const fx = side > 0 ? 7.92 : -24.62
+      // Concrete floor bands above and below the concourse glass strip
+      tileBox(g, concreteMat, fx + side * 0.1, -2.5, 0, 0.42, 0.85, 112.4, 5)
+      tileBox(g, concreteMat, fx + side * 0.1, -5.68, 0, 0.42, 0.55, 112.4, 5)
+      // Glass concourse strip, split at the skybridge portal z in [-16, -12.4]
+      for (const [gz0, gz1] of [
+        [-56, -16],
+        [-12.4, 56]
+      ] as [number, number][]) {
+        const gl = gz1 - gz0
+        box(g, glassRail, fx, -4.12, (gz0 + gz1) * 0.5, 0.06, 2.3, gl)
+        for (let mz = gz0 + 2; mz <= gz1 - 1; mz += 4) {
+          box(g, darkSteel, fx + side * 0.05, -4.12, mz, 0.09, 2.3, 0.09)
+        }
+      }
+      // Blue station name sign on the upper concrete band
+      box(g, facadeSign, fx + side * 0.34, -2.5, 10, 13.5, 1.05, 0.06, 0, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
+      // Inclined outer V-column pairs carrying the canopy eaves live in
+      // canopy.ts buildExteriorInclinedColumns (V24-03/W-09) — do not
+      // duplicate single inclined columns here.
+    }
+
+    // East main entrance: flat canopy slab on dark-clad pillars + blue sign (V24-11)
+    {
+      const ex = 11.9
+      const ez = 0
+      slab(g, concreteMat, ex, groundY + 3.65, ez, 5.4, 0.28, 7.6, 0.05)
+      slab(g, darkSteel, ex, groundY + 3.45, ez, 5.0, 0.14, 7.2, 0.03)
+      for (const pz of [ez - 3.1, ez + 3.1]) {
+        box(g, cladDark, ex + 2.2, groundY + 1.7, pz, 0.72, 3.4, 0.72)
+        blockAt(ex + 2.2, pz, 0.85, 0.85, groundY, groundY + 3.4)
+      }
+      box(g, entranceSign, ex + 2.78, groundY + 3.05, ez, 5.6, 0.72, 0.06, 0, Math.PI / 2, 0)
+      box(g, yellowLine, ex + 2.9, groundY + 0.03, ez, 0.14, 0.015, 7.2)
+    }
+  }
+
+  // =========================================================================
   // 7. Ground G (y = -11.2m) 350-Motorbike Parking Lot (x in [-24, +9], z in [-44, +44])
   // =========================================================================
   {
     // East sidewalk apron bridging deck.ts granite slab (x = +10.5) to Nguyen Huu Canh curb (x = +14.0)
     paving(g, sidewalkMat, 12.25, groundY + 0.014, -6, 3.5, 128, 4)
 
-    // White parking stall lines & steel shelter canopies in 4 quadrants (avoiding deck.ts piers at x = -21.8 & +4.8)
+    // Yellow parking stall lines in 5 zones under the station (avoiding deck.ts piers at x = -21.8 & +4.8)
     const stallGeos: T.BufferGeometry[] = []
     const motoSlots: { x: number; y: number; z: number; ry: number; color: number }[] = []
     const motoColors = [0x991b1b, 0x1e3a8a, 0xd8dde2, 0x1f2937, 0xf8fafc, 0x047857, 0x334155, 0xb45309]
     const cubeUnit = new T.BoxGeometry(1, 1, 1)
 
-    const addParkingZone = (xMin: number, xMax: number, zMin: number, zMax: number, canopy: boolean) => {
+    const addParkingZone = (xMin: number, xMax: number, zMin: number, zMax: number) => {
       const cx = (xMin + xMax) * 0.5
       const cz = (zMin + zMax) * 0.5
       const cw = xMax - xMin
       const cd = zMax - zMin
-      paving(g, lotAsphaltMat, cx, groundY + 0.015, cz, cw + 0.4, cd + 0.6, 5)
-      if (canopy) {
-        box(g, paint(0x0284c7, 0.45, 0.35), cx, groundY + 2.85, cz, cw + 0.6, 0.08, cd + 0.6)
-        for (const px of [xMin + 0.4, xMax - 0.4]) {
-          for (const pz of [zMin + 1.0, zMax - 1.0]) {
-            rod(g, silver, px, groundY, pz, px, groundY + 2.85, pz, 0.065, 6)
-          }
-        }
-      }
+      // Real under-station lot (V24-12): bare concrete slab, no separate canopies —
+      // the station structure above is the roof.
+      paving(g, concreteMat, cx, groundY + 0.015, cz, cw + 0.4, cd + 0.6, 5)
       // Row markings & parked motorbikes
       for (let rz = zMin + 1.4; rz <= zMax - 1.4; rz += 4.2) {
         stallGeos.push(xformGeo(cubeUnit, cx, groundY + 0.024, rz - 1.1, cw, 0.012, 0.08))
@@ -1786,16 +1652,17 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       blockAt(cx, cz, cw, cd, groundY, groundY + 2.0)
     }
 
-    addParkingZone(-23.0, -12.6, -42.5, -20.0, true)
-    addParkingZone(-23.0, -12.6, -9.0, 9.0, true)
-    addParkingZone(-23.0, -12.6, 12.0, 41.5, true)
-    addParkingZone(-1.2, 7.6, -42.5, -20.0, true)
-    addParkingZone(-1.2, 7.6, 12.0, 41.5, true)
+    addParkingZone(-23.0, -12.6, -42.5, -20.0)
+    addParkingZone(-23.0, -12.6, -9.0, 9.0)
+    addParkingZone(-23.0, -12.6, 12.0, 41.5)
+    addParkingZone(-1.2, 7.6, -42.5, -20.0)
+    addParkingZone(-1.2, 7.6, 12.0, 41.5)
 
     const mergedStalls = mergeGeometries(stallGeos, false)
     for (const sg of stallGeos) sg.dispose()
     cubeUnit.dispose()
-    if (mergedStalls) g.add(new T.Mesh(mergedStalls, laneWhite))
+    // Stall bay lines are painted yellow in the real lot (V24-12)
+    if (mergedStalls) g.add(new T.Mesh(mergedStalls, yellowLine))
 
     buildInstancedMotorbikes(g, motoSlots, silver, darkSteel)
 

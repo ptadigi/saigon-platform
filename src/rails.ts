@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { box, label, paint, rod, slab } from './parts'
-import { normalMap, surfaceMap } from './textures'
+import { normalMap, posterTexture, surfaceMap } from './textures'
 
 export const PSD_COUNT = 28
 export const PSD_FIRST_Z = -60.75
@@ -10,16 +10,18 @@ export const PSD_STOP_START_IDX = 8
 const inox = paint(0xcad0d4, 0.28, 0.76)
 inox.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
 const satin = paint(0x8a9298, 0.48, 0.55)
-const whitePanel = paint(0xe8edf0, 0.42, 0.16)
+// Operating PSD frames/panels are charcoal-black, not white (W-07)
+const psdPanel = paint(0x23272b, 0.5, 0.35)
 const metroBlue = paint(0x0077c8, 0.36, 0.2)
 const safetyYellow = paint(0xf2b705, 0.46, 0.1)
 const darkRubber = paint(0x21262b, 0.76, 0.1)
 const blackHardware = paint(0x161a1e, 0.62, 0.32)
-const railFoot = paint(0x3a2e28, 0.78, 0.42)
-const railWeb = paint(0x614434, 0.74, 0.48)
+// Slab track steel is grey with light surface rust, not dark brown (V22-07/08, P1-7)
+const railFoot = paint(0x4a4d4f, 0.78, 0.42)
+const railWeb = paint(0x5f564d, 0.74, 0.48)
 const railHead = paint(0x767c82, 0.32, 0.82)
 const railTop = paint(0xc8ced3, 0.18, 0.9)
-const oilSteel = paint(0x2c2824, 0.7, 0.34)
+const oilSteel = paint(0x3c3f42, 0.7, 0.34)
 const copperWire = paint(0x4b5560, 0.45, 0.65)
 const insulatorCeramic = paint(0xcbd5e1, 0.25, 0.15)
 const redStop = paint(0xd11f1b, 0.42, 0.12)
@@ -42,19 +44,38 @@ const strobeAmber = new T.MeshStandardMaterial({
 })
 strobeAmber.userData = { alwaysLit: true }
 
+// Operating PSD glass is near-clear, only slightly tinted (W-07)
 const psdGlass = new T.MeshStandardMaterial({
-  color: 0xa2d6e8,
+  color: 0xd7e6ea,
   roughness: 0.1,
   metalness: 0.14,
   transparent: true,
-  opacity: 0.42,
+  opacity: 0.25,
   depthWrite: false
 })
+
+// Generic advertising posters for fixed PSD panels (existing poster textures, no real brands)
+function psdPosterMat(name: 'metro' | 'caphe') {
+  const map = posterTexture(name)
+  const m = new T.MeshStandardMaterial({
+    map,
+    color: 0xd8dee6,
+    emissive: 0xffffff,
+    emissiveMap: map,
+    emissiveIntensity: 0.14,
+    roughness: 0.34,
+    metalness: 0.04
+  })
+  m.userData = { noAtlas: true }
+  return m
+}
+const psdPosterMetro = psdPosterMat('metro')
+const psdPosterCaphe = psdPosterMat('caphe')
 
 const slabConcreteMat = new T.MeshStandardMaterial({
   map: surfaceMap('concrete'),
   normalMap: normalMap('concrete') ?? undefined,
-  color: 0xaeb4b8,
+  color: 0xb8bcbe,
   roughness: 0.82,
   metalness: 0.04
 })
@@ -67,7 +88,7 @@ slabConcreteMat.userData = {
 const plinthConcreteMat = new T.MeshStandardMaterial({
   map: surfaceMap('concrete'),
   normalMap: normalMap('concrete') ?? undefined,
-  color: 0x93999e,
+  color: 0xa8adb0,
   roughness: 0.86,
   metalness: 0.05
 })
@@ -150,6 +171,21 @@ function psdArt() {
     ctx.font = 'bold 18px "DejaVu Sans", sans-serif'
     ctx.fillText('6-CAR EXPANSION', 128, 68)
   })
+  // Outer platform edges (ke 1/4) are not in service: doors signed as unusable (P0-1)
+  const notInUseBadge = label(256, 96, ctx => {
+    ctx.fillStyle = '#f4f7f9'
+    ctx.fillRect(0, 0, 256, 96)
+    ctx.fillStyle = '#dc2626'
+    ctx.fillRect(0, 0, 256, 40)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 17px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('KHÔNG SỬ DỤNG CỬA NÀY', 128, 21)
+    ctx.fillStyle = '#1e293b'
+    ctx.font = 'bold 16px "DejaVu Sans", sans-serif'
+    ctx.fillText('THIS DOOR IS NOT IN USE', 128, 68)
+  })
   const stopSign = label(160, 160, ctx => {
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, 160, 160)
@@ -166,7 +202,7 @@ function psdArt() {
     ctx.font = '13px "DejaVu Sans", sans-serif'
     ctx.fillText('EMERGENCY STOP', 80, 132)
   })
-  return { doorSafety, doorBadges, futureBadge, stopSign }
+  return { doorSafety, doorBadges, futureBadge, notInUseBadge, stopSign }
 }
 
 function buildPSDBay(
@@ -176,7 +212,8 @@ function buildPSDBay(
   facing: number,
   index: number,
   art: ReturnType<typeof psdArt>,
-  includeLeaves: boolean
+  includeLeaves: boolean,
+  inUse: boolean
 ) {
   const g = new T.Group()
   g.position.set(xEdge, 0, z)
@@ -196,10 +233,9 @@ function buildPSDBay(
       const dx = dir * 0.46
       const glass = box(leaf, psdGlass, dx, 0.62, 0, 0.88, 0.94, 0.024)
       glass.userData.glassPane = true
-      slab(leaf, inox, dx, 0.14, 0, 0.9, 0.14, 0.058, 0.008)
-      slab(leaf, inox, dx, 1.14, 0, 0.9, 0.12, 0.058, 0.008)
-      box(leaf, satin, dx + dir * 0.42, 0.62, 0, 0.036, 0.96, 0.036)
-      box(leaf, metroBlue, dx, 0.68, 0.016, 0.86, 0.09, 0.006)
+      slab(leaf, psdPanel, dx, 0.14, 0, 0.9, 0.14, 0.058, 0.008)
+      slab(leaf, psdPanel, dx, 1.14, 0, 0.9, 0.12, 0.058, 0.008)
+      box(leaf, blackHardware, dx + dir * 0.42, 0.62, 0, 0.036, 0.96, 0.036)
       box(leaf, safetyYellow, dir * 0.025, 0.62, 0.018, 0.032, 0.9, 0.012)
       box(leaf, darkRubber, dir * 0.008, 0.62, 0, 0.016, 1.04, 0.048)
 
@@ -211,12 +247,10 @@ function buildPSDBay(
 
     // Flanking motor & control posts/cabinets (0.55m wide each at cx = ±1.18m)
     const cx = dir * 1.18
-    slab(g, whitePanel, cx, 0.625, 0, 0.54, 1.25, 0.22, 0.014)
+    slab(g, psdPanel, cx, 0.625, 0, 0.54, 1.25, 0.22, 0.014)
     box(g, blackHardware, cx, 0.625, 0.108, 0.48, 1.1, 0.008)
-    box(g, whitePanel, cx, 0.625, 0.11, 0.46, 1.06, 0.008)
     box(g, darkRubber, cx, 0.03, 0, 0.56, 0.06, 0.24)
-    slab(g, inox, cx, 1.23, 0, 0.55, 0.05, 0.23, 0.01)
-    box(g, metroBlue, cx, 1.06, 0.115, 0.48, 0.085, 0.006)
+    slab(g, blackHardware, cx, 1.23, 0, 0.55, 0.05, 0.23, 0.01)
     box(g, greenLight, cx, 1.19, 0.116, 0.12, 0.016, 0.006)
 
     box(g, blackHardware, cx, 1.262, 0.03, 0.16, 0.022, 0.05)
@@ -229,7 +263,7 @@ function buildPSDBay(
     box(g, safetyYellow, cx - dir * 0.24, 0.44, 0.06, 0.04, 0.12, 0.03)
 
     if (dir === 1) {
-      const badgeMat = isStopBay ? art.doorBadges[stopIdx] : art.futureBadge
+      const badgeMat = !inUse ? art.notInUseBadge : isStopBay ? art.doorBadges[stopIdx] : art.futureBadge
       const badge = box(g, badgeMat, cx, 0.88, 0.117, 0.4, 0.15, 0.004)
       badge.userData.psdGraphic = true
       if (index % 5 === 0) {
@@ -247,11 +281,27 @@ function buildPSDBay(
   // Fixed glass panel spanning the 1.60m gap between adjacent bays (world +Z side)
   if (index < PSD_COUNT - 1) {
     const zGap = z + PSD_STEP_Z * 0.5
-    slab(parent, inox, xEdge, 1.22, zGap, 0.18, 0.055, 1.62, 0.01)
-    slab(parent, whitePanel, xEdge, 0.13, zGap, 0.18, 0.16, 1.62, 0.01)
+    slab(parent, psdPanel, xEdge, 1.22, zGap, 0.18, 0.055, 1.62, 0.01)
+    slab(parent, psdPanel, xEdge, 0.13, zGap, 0.18, 0.16, 1.62, 0.01)
     box(parent, psdGlass, xEdge, 0.67, zGap, 0.03, 0.96, 1.6)
-    box(parent, metroBlue, xEdge + facing * 0.018, 0.68, zGap, 0.006, 0.085, 1.58)
-    box(parent, satin, xEdge, 0.67, zGap, 0.06, 1.06, 0.06)
+    box(parent, blackHardware, xEdge, 0.67, zGap, 0.06, 1.06, 0.06)
+    // Generic advertising posters on two fixed panels per operating island edge (W-07)
+    if (inUse && (index === 10 || index === 16)) {
+      const poster = box(
+        parent,
+        index === 10 ? psdPosterMetro : psdPosterCaphe,
+        xEdge + facing * 0.032,
+        0.67,
+        zGap,
+        1.35,
+        0.95,
+        0.02,
+        0,
+        facing > 0 ? Math.PI / 2 : -Math.PI / 2,
+        0
+      )
+      poster.userData.psdGraphic = true
+    }
   }
 }
 
@@ -506,11 +556,12 @@ export function buildRails(root: T.Group, includeStopLeaves = true) {
   buildWaysideSignal(root, -24.7, -68.8, false)
 
   // Continuous 126m PSD brushed-steel header beams & black threshold sills along all 4 platform edges
-  const psdEdges: [number, number, boolean][] = [
-    [4.23, -1, true],
-    [-4.23, 1, true],
-    [-12.57, -1, false],
-    [-21.03, 1, false]
+  // [x, facing, isPlatA, inUse] — inner edges (ke 2/3) operate, outer (ke 1/4) do not
+  const psdEdges: [number, number, boolean, boolean][] = [
+    [4.23, -1, true, false],
+    [-4.23, 1, true, true],
+    [-12.57, -1, false, true],
+    [-21.03, 1, false, false]
   ]
   for (const [px] of psdEdges) {
     box(root, inox, px, 1.255, 0, 0.26, 0.045, 126.0)
@@ -521,9 +572,9 @@ export function buildRails(root: T.Group, includeStopLeaves = true) {
   for (let i = 0; i < PSD_COUNT; i++) {
     const z = PSD_FIRST_Z + i * PSD_STEP_Z
     const isStopBay = i >= PSD_STOP_START_IDX && i < PSD_STOP_START_IDX + 12
-    for (const [px, facing, isPlatA] of psdEdges) {
+    for (const [px, facing, isPlatA, inUse] of psdEdges) {
       const includeLeaves = includeStopLeaves || !isPlatA || !isStopBay
-      buildPSDBay(root, px, z, facing, i, art, includeLeaves)
+      buildPSDBay(root, px, z, facing, i, art, includeLeaves, inUse)
       box(root, strobeAmber, px, 1.29, z - 1.18, 0.06, 0.032, 0.09)
       box(root, strobeAmber, px, 1.29, z + 1.18, 0.06, 0.032, 0.09)
     }

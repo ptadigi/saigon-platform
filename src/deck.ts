@@ -32,6 +32,8 @@ const columnLightboxMat = new T.MeshStandardMaterial({
 const darkSteel = paint(0x373e45, 0.54, 0.6)
 const rubberBlack = paint(0x191d22, 0.72, 0.12)
 const tactileYellow = paint(0xeab308, 0.56, 0.04)
+// Red safety line inboard of the tactile strip along operating PSD (W-07)
+const safetyRedLine = paint(0xc1272d, 0.55, 0.05)
 const cableSteel = paint(0x7c848c, 0.36, 0.82)
 const metroBlue = paint(0x0077c8, 0.4, 0.2)
 
@@ -472,6 +474,8 @@ function buildIslandSlab(
     // Yellow tactile warning strip inboard of PSD line (x_edge ± 0.72m -> PSD at ±0.12m, tactile at ±0.72m)
     const tacX = localCX + s * (halfW - 0.72)
     box(renderParent, tactileYellow, tacX, 0.005, 0, 0.36, 0.012, length - 1.2)
+    // Red safety line just inboard of the tactile strip (W-07)
+    box(renderParent, safetyRedLine, localCX + s * (halfW - 1.02), 0.006, 0, 0.08, 0.008, length - 1.2)
     for (const cOff of [-0.1, -0.034, 0.034, 0.1]) {
       box(renderParent, tactileYellow, tacX + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
     }

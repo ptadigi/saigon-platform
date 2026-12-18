@@ -1,26 +1,30 @@
 # Ga Tân Cảng (L1-05) — Metro TP.HCM 3D (`2026` ⇄ `2126`)
 
-Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng **Three.js (`three/webgpu` + TSL)** tái tạo **Ga Tân Cảng (L1-05)** — nhà ga trên cao lớn nhất của **Tuyến Metro số 1 TP.HCM (Bến Thành – Suối Tiên)** tại hai cột mốc thời gian: hoàng hôn năm **2026** và mùa mưa nhiệt đới ngập nước năm **2126**.
+Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng **Three.js (`three/webgpu` + TSL)** tái tạo **Ga Tân Cảng (L1-05)** — nhà ga trên cao lớn nhất của **Tuyến Metro số 1 TP.HCM (Bến Thành – Suối Tiên)** tại hai cột mốc thời gian: năm **2026** với ba chế độ sáng/chiều/tối và mùa mưa nhiệt đới ngập nước năm **2126**. Người chơi đi bộ được nhiều tầng: đường phố tầng **G**, sảnh vé **1F**, ke ga **2F** và cầu bộ hành.
 
-*(First-person interactive Three.js experience recreating **Tan Cang Station (L1-05)**, the largest elevated station on Ho Chi Minh City Metro Line 1, across sunset 2026 and flooded tropical 2126.)*
+*(First-person interactive Three.js experience recreating **Tan Cang Station (L1-05)**, the largest elevated station on Ho Chi Minh City Metro Line 1, across morning/sunset/night 2026 and flooded tropical 2126, walkable across ground (G), concourse (1F), platform (2F) and skybridge levels.)*
 
 ---
 
 ## Tính năng nổi bật / Highlights
 
 * **Kiến trúc Ga Tân Cảng (`L1-05`) thực tế**:
-  * Cấu trúc **2 sân ga đảo – 4 làn ray trên cao** (`src/deck.ts`, `src/rails.ts`).
-  * **Mái vòm thép ống uốn cong màu trắng & bạt căng PVDF trắng** đặc trưng (`src/canopy.ts`).
-  * Hệ thống **cửa chắn sân ga nửa chiều cao (PSD)** bằng inox & kính cường lực viền xanh Metro, gạch dẫn hướng vàng cho người khiếm thị, cầu thang & thang máy kính xuống sảnh B1.
+  * Cấu trúc **2 sân ga đảo – 4 làn ray trên cao** (`src/deck.ts`, `src/rails.ts`); chỉ **ke ga 2 (đi Bến Thành) và ke ga 3 (đi Suối Tiên)** ở hai làn ray trong khai thác, ke 1 và 4 là làn ngoài chờ kết nối Metro số 5.
+  * **Mái vòm thép ống uốn cong màu trắng phủ màng sợi thủy tinh phủ nhựa** (vật liệu xuất xứ Nhật Bản theo VnExpress), có đường seam chia panel lớn và các cặp cột nghiêng chữ V lớn ngoài mặt tiền (`src/canopy.ts`).
+  * Hệ thống **cửa chắn sân ga nửa chiều cao (PSD)**, gạch dẫn hướng vàng cho người khiếm thị, cầu thang, thang cuốn và thang máy nối ke ga 2F xuống sảnh vé 1F và đường phố tầng G.
   * Hệ thống **biển báo song ngữ Việt / Anh**, bảng LED lịch tàu `L1 Bến Thành` / `L1 BX Suối Tiên`, bảng chỉ dẫn lối ra màu vàng, sơ đồ 14 ga tuyến Metro số 1, máy bán nước và ghế chờ inox (`src/station.ts`).
 * **Cảnh quan Sài Gòn & Đoàn tàu Hitachi (`src/city.ts`, `src/train.ts`)**:
-  * Đường chân trời với **Landmark 81**, **Vinhomes Central Park**, **Bitexco**, **Sông Sài Gòn**, **Cầu Sài Gòn**, đại lộ Điện Biên Phủ / Võ Nguyên Giáp và **cầu bộ hành mái vòm**.
+  * Đường chân trời với **Landmark 81**, **Vinhomes Central Park**, **Bitexco**, **Sông Sài Gòn**, **Cầu Sài Gòn**, đại lộ Điện Biên Phủ / Võ Nguyên Giáp và **cầu bộ hành** nối hai phía đường.
   * Đoàn tàu **Hitachi Metro số 1 (3 toa màu xanh dương – trắng)** chạy ngang sân ga kèm âm thanh khớp ray stereo.
 * **Chuyển đổi niên đại `2026` ⇄ `2126` (`T`) & Phản chiếu nước (`F`)**:
   * Bấm **`T`** để kích hoạt sóng chuyển thời gian (`src/chronology.ts`) biến nhà ga thành khung cảnh 100 năm sau: mái bạt rách đón nắng nhiệt đới, đoàn tàu Hitachi phủ rêu nằm yên giữa lòng ray ngập nước, **rễ cây đa**, dây leo, dương xỉ, **lục bình trôi**, đàn cá bơi (`src/future.ts`).
   * Bấm **`F`** ở năm `2126` để chuyển đổi tức thì giữa phản chiếu mặt nước **SSR** (Screen-Space Reflections) và **Planar** (gương phẳng theo thời gian thực), kèm gợn sóng bước chân tương tác (`src/water.ts`, `src/waterline.ts`).
-* **Ánh sáng GI 3D & Âm thanh Web Audio (`src/probes.ts`, `src/materials.ts`, `src/audio.ts`)**:
-  * Toàn bộ texture PBR, lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) được tạo hoàn toàn bằng code (`100% procedural`), hỗ trợ cả **WebGPU** và **WebGL 2**.
+* **Ba chế độ thời gian & lớp "Sài Gòn sống"**:
+  * Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** với hướng nắng, màu trời và đèn riêng từng chế độ (`src/daylight.ts`).
+  * Xe cộ, người đi lại, hàng quán vỉa hè và đèn đường sống động quanh ga (`src/life.ts`), toàn bộ dùng InstancedMesh để giữ ngân sách hiệu năng.
+* **Texture PBR CC0, ánh sáng GI 3D & Âm thanh Web Audio (`src/textures.ts`, `src/probes.ts`, `src/materials.ts`, `src/audio.ts`)**:
+  * Bề mặt chính (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn, kim loại) dùng bộ **PBR CC0 của Poly Haven**, chiếu theo tọa độ thế giới; chi tiết tại [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) tạo bằng code, hỗ trợ cả **WebGPU** và **WebGL 2**.
+  * Mô hình được đối chiếu với 49 ảnh thật của ga; bảng chỗ sai theo ưu tiên và nguồn ảnh tại [`docs/KIEM_CHUNG_ANH_THAT.md`](docs/KIEM_CHUNG_ANH_THAT.md).
 
 ---
 
@@ -29,7 +33,9 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
 | Phím / Thao tác | Chức năng | Action |
 |---|---|---|
 | **Click / Kéo chuột** | Bắt đầu & nhìn quanh | Start & look around |
-| **`WASD`** / Stick | Di chuyển trên sân ga | Walk around platform |
+| **`WASD`** / Stick | Di chuyển nhiều tầng G / 1F / 2F / cầu bộ hành | Walk across G / 1F / 2F / skybridge |
+| **`1` / `2` / `3`, `L`** | Sáng 07:30 / Chiều 17:26 / Tối 20:30, xoay vòng giờ | Morning / sunset / night, cycle time |
+| **`5` / `6` / `7` / `8`** | Nhảy khu vực 2F Ke ga / 1F Sảnh vé / Cầu bộ hành / Đường phố G | Jump to platform / concourse / skybridge / street |
 | **`Shift`** | Đi nhanh | Walk faster |
 | **`C`** | Ngồi thấp | Crouch |
 | **`T`** | Chuyển đổi năm `2026` ⇄ `2126` | Switch between 2026 & 2126 |
@@ -62,4 +68,5 @@ npm run verify
 ## Tham khảo & Bản quyền / Credits & License
 
 * Lấy cảm hứng kiến trúc kỹ thuật từ [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (MIT License).
+* Texture PBR: [Poly Haven](https://polyhaven.com) (CC0 1.0), liệt kê từng bộ trong [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Ảnh tham chiếu kiểm chứng chỉ dùng nội bộ, nguồn và giấy phép từng ảnh trong `docs/refs-tancang/sources.md`.
 * Phát hành theo giấy phép **MIT License** ([`LICENSE`](LICENSE)).

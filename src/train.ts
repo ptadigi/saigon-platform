@@ -26,7 +26,6 @@ function makeNoAgePaint(
 const aluminum = makeNoAgePaint(0xe8edf1, 0.26, 0.64)
 const roofMetal = makeNoAgePaint(0xbac2c8, 0.4, 0.54)
 const metroBlue = makeNoAgePaint(0x0077c8, 0.32, 0.24)
-const azureStripe = makeNoAgePaint(0x38bdf8, 0.32, 0.24)
 const darkChassis = makeNoAgePaint(0x252a30, 0.66, 0.5)
 const darkSteel = makeNoAgePaint(0x3c444d, 0.48, 0.6)
 const rubber = makeNoAgePaint(0x181c20, 0.68, 0.1)
@@ -241,8 +240,8 @@ function buildDoorLeaf(parent: T.Object3D, x: number, zCenter: number, dir: -1 |
   box(leaf, aluminum, cx, 1.41, -w * 0.5 + 0.055, 0.028, 1.0, 0.11)
   box(leaf, aluminum, cx, 1.41, w * 0.5 - 0.055, 0.028, 1.0, 0.11)
   box(leaf, tintedGlass, cx, 1.41, 0, 0.014, 1.0, w - 0.22)
-  box(leaf, metroBlue, cx + sideSign * 0.015, 0.34, 0, 0.01, 0.24, w - 0.01)
-  box(leaf, azureStripe, cx + sideSign * 0.015, 0.5, 0, 0.01, 0.07, w - 0.01)
+  box(leaf, metroBlue, cx + sideSign * 0.015, 0.38, 0, 0.01, 0.3, w - 0.01)
+  box(leaf, darkSteel, cx + sideSign * 0.015, 0.11, 0, 0.01, 0.22, w - 0.01)
   // Center meeting edge rubber seal & safety yellow stripe
   box(leaf, rubber, cx, 1.07, -dir * (w * 0.5 - 0.01), 0.036, 2.01, 0.022)
   box(leaf, safetyYellow, cx + sideSign * 0.016, 1.07, -dir * (w * 0.5 - 0.028), 0.008, 1.9, 0.026)
@@ -255,9 +254,10 @@ function cabNose(g: T.Group, lead: boolean, art: ReturnType<typeof trainArt>) {
 
   // Tapered lower nose underframe & aerodynamic cowcatcher skirt (0..2.75m)
   slab(n, aluminum, 0, 0.44, 0.72, 2.82, 0.82, 1.48, 0.16)
-  slab(n, metroBlue, 0, 0.36, 1.88, 2.52, 0.66, 1.48, 0.18, 0.06, 0, 0)
-  slab(n, metroBlue, 0, 0.32, 2.45, 2.14, 0.52, 0.56, 0.18, 0.12, 0, 0)
-  box(n, azureStripe, 0, 0.56, 1.65, 2.56, 0.075, 1.45)
+  slab(n, aluminum, 0, 0.36, 1.88, 2.52, 0.66, 1.48, 0.18, 0.06, 0, 0)
+  slab(n, aluminum, 0, 0.32, 2.45, 2.14, 0.52, 0.56, 0.18, 0.12, 0, 0)
+  box(n, metroBlue, 0, 0.42, 1.65, 2.56, 0.3, 1.45)
+  box(n, darkSteel, 0, 0.14, 1.9, 2.4, 0.2, 1.3)
 
   box(n, darkChassis, 0, -0.06, 1.08, 2.46, 0.24, 2.15)
   box(n, darkSteel, 0, -0.18, 2.32, 2.04, 0.14, 0.44, 0.22, 0, 0)
@@ -284,14 +284,15 @@ function cabNose(g: T.Group, lead: boolean, art: ReturnType<typeof trainArt>) {
 
   // Raked streamlined nose brow & laminated panoramic windscreen (rake = -0.45 rad)
   const rake = -0.45
-  slab(n, rubber, 0, 1.5, 1.54, 2.44, 1.38, 0.16, 0.08, rake, 0, 0)
-  slab(n, windscreen, 0, 1.5, 1.62, 2.22, 1.12, 0.06, 0.04, rake, 0, 0)
+  // Blue surround frame, black glass inset smaller than before (V24-06)
+  slab(n, metroBlue, 0, 1.52, 1.54, 2.44, 1.3, 0.16, 0.08, rake, 0, 0)
+  slab(n, windscreen, 0, 1.52, 1.62, 2.02, 0.94, 0.06, 0.04, rake, 0, 0)
   box(n, darkSteel, 0, 1.5, 1.66, 0.045, 1.14, 0.03, rake, 0, 0)
 
   // Sculpted tapered aluminum nose tip & roof brow shroud
   slab(n, aluminum, 0, 0.84, 2.18, 2.38, 0.56, 0.88, 0.18, -0.58, 0, 0)
   slab(n, aluminum, 0, 2.38, 0.56, 2.74, 0.48, 1.22, 0.18, 0.18, 0, 0)
-  box(n, metroBlue, 0, 2.54, 0.36, 2.78, 0.14, 0.86, 0.1, 0, 0)
+  box(n, metroBlue, 0, 2.48, 0.36, 2.78, 0.34, 0.86, 0.1, 0, 0)
 
   // Front emblem & unit ID badge
   box(n, aluminum, 0, 0.76, 2.62, 0.46, 0.18, 0.02, -0.35, 0, 0)
@@ -348,19 +349,20 @@ export function buildTrainCarriage(
     const xWall = s * CAR_HALF_W
     const xInner = s * (CAR_HALF_W - 0.05)
 
-    // Continuous header lintel above all doors and windows (y = 2.08 .. 2.64)
+    // Continuous header lintel above all doors and windows (y = 2.08 .. 2.64):
+    // real Hitachi livery carries a thick blue band above the black window band
     box(parent, aluminum, xWall, 2.36, 0, 0.05, 0.56, BODY_LEN)
-    box(parent, metroBlue, xWall + s * 0.028, 2.46, 0, 0.014, 0.14, BODY_LEN)
+    box(parent, metroBlue, xWall + s * 0.028, 2.42, 0, 0.014, 0.42, BODY_LEN)
     box(parent, warmWallMat, xInner, 2.34, 0, 0.02, 0.48, BODY_LEN - 0.1)
 
     // Non-door wall segments (leaving genuine 1.40m walk-in openings at DOOR_ZS!)
     for (const [z0, z1, hasWindow] of WALL_SPANS) {
       const span = z1 - z0
       const zMid = (z0 + z1) * 0.5
-      // Lower skirt panel + Metro livery stripes
+      // Lower body panel: white, blue stripe, grey skirt below (T24-01)
       box(parent, aluminum, xWall, 0.47, zMid, 0.05, 0.9, span)
-      box(parent, metroBlue, xWall + s * 0.028, 0.34, zMid, 0.014, 0.25, span + 0.005)
-      box(parent, azureStripe, xWall + s * 0.028, 0.5, zMid, 0.014, 0.075, span + 0.005)
+      box(parent, metroBlue, xWall + s * 0.028, 0.38, zMid, 0.014, 0.3, span + 0.005)
+      box(parent, darkSteel, xWall + s * 0.028, 0.11, zMid, 0.014, 0.22, span + 0.005)
       box(parent, warmWallMat, xInner, 0.48, zMid, 0.02, 0.88, span - 0.04)
 
       if (hasWindow) {

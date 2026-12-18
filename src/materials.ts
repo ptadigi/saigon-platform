@@ -293,7 +293,7 @@ class StationLightingModel extends PhysicalLightingModel {
     super.direct(lightData, builder)
     const { reflectedLight, lightDirection, lightColor } = lightData
     if (this.opts.finish === 'tensile') {
-      // Translucent PTFE glass-fibre membrane: sun transmitted to the shaded underside
+      // Translucent resin-coated glass-fibre membrane: sun transmitted to the shaded underside
       const transmit = max(0, normalView.dot(lightDirection).negate())
       reflectedLight.directDiffuse.addAssign(lightColor.mul(diffuseColor.rgb).mul(transmit.mul(0.42)))
     }

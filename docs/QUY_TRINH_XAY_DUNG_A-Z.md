@@ -28,6 +28,7 @@
 | `8cd9fb8` | 15/12 | Nâng cấp đại lộ, giao lộ, hạ tầng đường phố và kiến trúc nhà 3D. |
 | `9c065e3` | 15/12 | Đại tu thành bản sao số 1:1; 3 chế độ sáng/chiều/tối; đi bộ được nhiều tầng; thêm lớp "Sài Gòn sống" (xe, người, buôn bán). |
 | `8b0fa00` | 17/12 | Người và xe được điêu khắc lại, hoa giấy thật, sửa nước ngập đường phố năm 2126, tối ưu tam giác. |
+| `9eb8c0b` | 18/12 | Checkpoint: áp 7 bộ texture PBR CC0 Poly Haven; kiểm chứng bằng 49 ảnh thật (bảng P0/P1/P2); sửa sàn/cột/trần theo ảnh thật. |
 
 ---
 
@@ -54,7 +55,7 @@ flowchart TD
   main["main.ts (khởi động, vòng lặp render)"] --> model["model.ts buildModels()"]
   model --> raw["buildRawStation()"]
   raw --> deck["deck.ts (sàn ga, thang, thang máy)"]
-  raw --> canopy["canopy.ts (mái vòm thép + màng PTFE)"]
+  raw --> canopy["canopy.ts (mái vòm thép + màng sợi thủy tinh phủ nhựa)"]
   raw --> rails["rails.ts (4 đường ray, PSD, cột điện)"]
   raw --> city["city.ts + cityStreet.ts + cityAtlas.ts (đô thị)"]
   raw --> station["station.ts (sảnh 1F, cổng soát vé, biển báo)"]
@@ -71,7 +72,7 @@ flowchart TD
 
 | Nhóm | File | Vai trò |
 |---|---|---|
-| Kết cấu ga | `deck.ts`, `canopy.ts`, `rails.ts`, `station.ts` | Sàn hai sân ga đảo ở tầng 2F, mái 17 nhịp, 4 đường ray khổ 1435 mm, cửa chắn sân ga (PSD), sảnh 1F với cổng AFC, máy bán vé (TVM), phòng vé, kiosk. |
+| Kết cấu ga | `deck.ts`, `canopy.ts`, `rails.ts`, `station.ts` | Sàn hai sân ga đảo ở tầng 2F, mái 17 nhịp (ước lượng, xem P1-2 trong KIEM_CHUNG_ANH_THAT.md), cột nghiêng chữ V ngoài mặt tiền, 4 đường ray khổ 1435 mm, cửa chắn sân ga (PSD), sảnh 1F với cổng AFC, máy bán vé (TVM), phòng vé, kiosk. |
 | Thư viện chi tiết | `parts.ts` | `box`, `slab` (hộp vát cạnh), `rod`, `tube`… Mỗi loại hình học chỉ tạo một lần rồi dùng lại. |
 | Đô thị | `city.ts`, `cityStreet.ts`, `cityAtlas.ts` | Điện Biên Phủ, cầu Sài Gòn 1 và 2, cầu bộ hành, nhà phố Bình Thạnh, sông Sài Gòn, Landmark 81, Vinhomes, Bitexco, cột điện cao thế, xe máy đậu, hoa giấy. |
 | Thời gian | `chronology.ts`, `transit.ts`, `future.ts` | Sóng chuyển 2026 ⇄ 2126 (phím T) và các biến đổi hoang phế. |
@@ -90,19 +91,20 @@ flowchart TD
 3. Những kích thước chưa có bản vẽ công khai (nhịp mái, độ cao sàn, bố trí sảnh) thì **ước lượng từ ảnh và video**, và ghi rõ trong bảng ở mục F.
 
 ### Bước 2: Dựng kết cấu ga (2026)
-1. Hệ trục toạ độ: 1 đơn vị = 1 m. Sàn 2F ở `y = 0`, sảnh 1F ở `y = -5,4`, đường phố tầng G ở `y = -11,2`. Mặt sông Sài Gòn ở `y = -12,6`.
+1. Hệ trục toạ độ: 1 đơn vị = 1 m. Quy ước tầng: **G** = đường phố/tầng trệt (`y = -11,2`), **1F** = sảnh vé (`y = -5,4`), **2F** = ke ga (`y = 0`); ga trên cao không có tầng hầm B1. Mặt sông Sài Gòn ở `y = -12,6`.
 2. `deck.ts`: sàn granite, mép an toàn tối màu, gạch xúc giác vàng, rãnh thoát nước, thang bộ, thang cuốn, thang máy kính. Các ô cầu thang và thang máy được đục lỗ trên sàn và đăng ký làm vật cản cho `nav`.
-3. `canopy.ts`: cột thép ống có chân đế bắt bu-lông, nút "cây" phân nhánh 4 thanh chống, giàn không gian vòm (chord trên/dưới), giằng gió, xà gồ, máng cáp, đèn LED hắt lên màng PTFE, cột đèn sân ga. Tổng cộng 17 nhịp.
+3. `canopy.ts`: cột thép ống có chân đế bắt bu-lông, nút "cây" phân nhánh 4 thanh chống, giàn không gian vòm (chord trên/dưới), giằng gió, xà gồ, máng cáp, đèn LED hắt lên màng sợi thủy tinh phủ nhựa (xuất xứ Nhật Bản theo VnExpress, xuyên sáng), đường seam chia panel lớn cách nhau 16 m, 4 cặp cột nghiêng chữ V mỗi phía ngoài mặt tiền, cột đèn sân ga. Tổng cộng 17 nhịp — số nhịp là ước lượng: đếm seam panel trên ảnh flycam (W-06, V24-02, V22-06) cho khoảng 9–13 vệt chia panel, chưa đủ chắc để chốt số nhịp kết cấu, xem P1-2 trong `KIEM_CHUNG_ANH_THAT.md`.
 4. `rails.ts`: ray bê tông (không đá ba-lát), ray hàn liền UIC60, kẹp ray đàn hồi mỗi 0,65 m, balise CBTC, cột điện tiếp xúc, ghi chuyển hướng, trụ chắn cuối ray. PSD gồm cánh cửa inox và kính, tủ motor, nhãn số cửa.
 5. `station.ts`: cổng soát vé AFC (2 cụm × 5 cổng), 6 máy bán vé, phòng vé, kiosk 24H, sơ đồ tuyến 14 ga, biển lối ra, đồng hồ LED, ghế, bình PCCC.
 
 ### Bước 3: Dựng đô thị xung quanh
-1. `cityStreet.ts`: mặt đất châu thổ, sông, đại lộ nhiều làn có vạch sơn, giao lộ và đèn tín hiệu, vỉa hè, cầu Sài Gòn 1 và 2 đi song song, trụ chữ V của cầu cạn metro, cầu bộ hành mái vòm, cột điện cao thế, bãi xe, xe máy đậu, hàng quán vỉa hè.
+1. `cityStreet.ts`: mặt đất châu thổ, sông, đại lộ nhiều làn có vạch sơn, giao lộ và đèn tín hiệu, vỉa hè, cầu Sài Gòn 1 và 2 đi song song, trụ chữ V của cầu cạn metro, cầu bộ hành, cột điện cao thế, bãi xe, xe máy đậu, hàng quán vỉa hè.
 2. `cityAtlas.ts`: atlas mặt tiền vẽ bằng canvas, gồm cửa cuốn, mặt tiền tiệm sáng đèn, gạch bông gió, cửa sổ có rèm, vệt nước mưa.
 3. `city.ts`: dãy nhà phố hai bên Điện Biên Phủ, khu Thảo Điền, bờ kè sông, sà lan, và đường chân trời gồm Landmark 81, 16 tháp Vinhomes, Bitexco, Pearl Plaza, Saigon Pearl.
 
 ### Bước 4: Vật liệu và texture
-- Texture PBR tạo bằng AI, lưu ở `public/textures/*.webp`: granite, bê tông, nhựa đường (có normal map), rêu, gỉ sét, bầu trời hoàng hôn và bầu trời mùa mưa. Poster ở `public/station/`.
+- Texture PBR CC0 của Poly Haven ở `public/textures/pbr/*.webp`: 7 bộ (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn sóng, kim loại), mỗi bộ diffuse/normal/roughness 1K, chiếu theo tọa độ thế giới qua `userData.pbr`; bảng áp dụng và nguồn tại `docs/PBR_TEXTURES.md`.
+- Texture tạo bằng AI ở `public/textures/*.webp`: granite, bê tông, nhựa đường (có normal map), rêu, gỉ sét, bầu trời hoàng hôn và bầu trời mùa mưa. Poster ở `public/station/`.
 - Phần còn lại sinh bằng code: hoạ tiết atlas, biển báo song ngữ, bảng LED, hoa giấy (canvas alpha-cutout).
 - `materials.ts`: vật liệu TSL có kênh `age` (lão hoá theo năm), độ ướt, phủ rêu. Vật liệu có `userData.noAge` thì không bị lão hoá.
 
@@ -165,12 +167,12 @@ Thứ tự các pass: chuyển depth sang dạng tuyến tính → SSAO 16 mẫu
 | Hạng mục | Trạng thái | Ghi chú |
 |---|---|---|
 | Ga trên cao, 2 sân ga đảo, 4 đường ray | ✅ Thật | Theo hình ảnh và thông tin công khai của Tuyến 1. |
-| Mái thép ống trắng + màng căng trắng | ✅ Thật (hình thái) | Số nhịp (17) và kích thước 137,5 × 46 m là **ước lượng** từ ảnh. |
+| Mái thép ống trắng + màng sợi thủy tinh phủ nhựa (Nhật Bản) | ✅ Thật (hình thái + vật liệu) | Số nhịp (17) và kích thước 137,5 × 46 m là **ước lượng** từ ảnh; seam panel trên ảnh flycam chưa đủ chắc để chốt số nhịp (P1-2). |
 | Cửa chắn sân ga nửa chiều cao, gạch xúc giác vàng | ✅ Thật | Số cửa và khoảng cách cửa là ước lượng theo chiều dài tàu. |
 | Khổ ray 1435 mm, ray bê tông không đá ba-lát | ✅ Thật | Đúng tiêu chuẩn của Tuyến 1. |
 | Tàu Hitachi 3 toa, sơn trắng–xanh | ✅ Thật | Chiều dài 61,5 m trong mô hình là xấp xỉ. |
 | Bố trí sảnh 1F (cổng AFC, TVM, phòng vé, kiosk) | ⚠️ Ước lượng | Có các hạng mục này trên thực tế, nhưng vị trí chính xác chưa có bản vẽ công khai. |
-| Cầu bộ hành nối ga | ✅ Thật (có tồn tại) | Hình dạng mái vòm là diễn giải từ ảnh. |
+| Cầu bộ hành nối ga | ✅ Thật (có tồn tại) | Ảnh thật: mái phẳng/một dốc kim loại, lan can song dọc inox, không hoa giấy (P0-3 trong KIEM_CHUNG_ANH_THAT.md). |
 | Landmark 81 (461,2 m, bó 36 ống), Bitexco (262 m) | ✅ Thật | Số liệu công bố. Vị trí trên bản đồ là xấp xỉ. |
 | Cầu Sài Gòn 1 và 2, sông Sài Gòn, Điện Biên Phủ | ✅ Thật (vị trí tương đối) | Khoảng cách đã được nén cho vừa khung cảnh. |
 | Nhà phố, hàng quán, người, xe | 🎨 Minh hoạ | Đại diện cho đời sống Bình Thạnh, không tương ứng với từng căn nhà thật. |
@@ -232,4 +234,4 @@ Agent điều phối gộp kết quả, chạy build và verify, xem ảnh QA r�
 - [ ] `npm run build` → `npm run verify` → xem 8 ảnh QA → commit cục bộ.
 - [ ] Ghi số draw/tris của lần verify mới nhất vào mô tả commit.
 
-**Kết quả verify mới nhất (commit `8b0fa00`):** năm 2026 có **420 draw call / 776K tam giác**, `ALL VERIFICATION CHECKS PASSED`.
+**Kết quả verify gần nhất:** checkpoint `9eb8c0b` build đạt; chạy thật trên devbox-6 (SwiftShader) năm 2026 có **425 draw call / 776K tam giác**, chụp QA 1–7, QA 8 chưa chụp kịp do timeout. Đợt sửa P0/P1 sau checkpoint cần verify lại đủ 8 ảnh QA trên máy có Chrome thật trước khi commit.

@@ -11,6 +11,11 @@ const blackTrim = paint(0x14181c, 0.65, 0.35)
 const metroBlue = paint(0x0077c8, 0.4, 0.2)
 const redFire = paint(0xdc2626, 0.38, 0.25)
 const whiteShell = paint(0xf1f5f9, 0.42, 0.14)
+// Real AFC cabinets / TVM bodies are bright yellow with green+red side stripes (V24-08/09)
+const afcYellow = paint(0xf5b301, 0.38, 0.12)
+const afcStripeGreen = paint(0x1a9e4b, 0.42, 0.1)
+// Standing station-name boards: deep navy posts/frame (V24-05, W-04)
+const signNavy = paint(0x0b2a6b, 0.45, 0.2)
 
 const afcGreenLed = new T.MeshStandardMaterial({
   color: 0x22c55e,
@@ -99,6 +104,169 @@ function stationSignMat(trackNum: 1 | 2 | 3 | 4, destVi: string, destEn: string,
   }, 0.72)
 }
 
+// Outer platforms 1 & 4 are not in service (reserved for Metro Line 5); only the
+// inner platforms 2 (Ben Thanh) and 3 (Suoi Tien) operate. See docs/KIEM_CHUNG_ANH_THAT.md P0-1.
+function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
+  return label(1024, 300, ctx => {
+    ctx.fillStyle = '#e8eaed'
+    ctx.fillRect(0, 0, 1024, 300)
+    ctx.fillStyle = '#475569'
+    ctx.fillRect(0, 0, 1024, 54)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 26px "DejaVu Sans", sans-serif'
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    ctx.fillText(`TUYẾN METRO SỐ 1  ·  KÈ GA ${trackNum}`, 34, 28)
+    ctx.textAlign = 'right'
+    ctx.fillText(`LINE 1 · PLATFORM ${trackNum}`, 990, 28)
+
+    ctx.beginPath()
+    ctx.arc(112, 162, 62, 0, Math.PI * 2)
+    ctx.fillStyle = '#64748b'
+    ctx.fill()
+    ctx.lineWidth = 6
+    ctx.strokeStyle = '#cbd5e1'
+    ctx.stroke()
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 28px "DejaVu Sans", sans-serif'
+    ctx.fillText('L1', 112, 140)
+    ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
+    ctx.fillText('05', 112, 184)
+
+    ctx.fillStyle = '#334155'
+    ctx.textAlign = 'left'
+    ctx.font = 'bold 58px "DejaVu Sans", sans-serif'
+    ctx.fillText('Kè ga chưa khai thác', 206, 132)
+    ctx.fillStyle = '#64748b'
+    ctx.font = 'bold 27px "DejaVu Sans", sans-serif'
+    ctx.fillText('Dự phòng tuyến Metro số 5  ·  Platform not in use', 208, 196)
+
+    ctx.fillStyle = '#cbd5e1'
+    ctx.fillRect(0, 244, 1024, 56)
+    ctx.fillStyle = '#1e293b'
+    ctx.font = 'bold 25px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(`Vui lòng dùng kè ga ${usePlatform}  ·  Please use Platform ${usePlatform}`, 512, 273)
+  }, 0.5)
+}
+
+// Suspended royal-blue gate signs over each AFC bank (V24-08/09): entry side vs no-entry side
+function gateSignMat(entry: boolean) {
+  return label(1024, 192, ctx => {
+    ctx.fillStyle = '#2438e8'
+    ctx.fillRect(0, 0, 1024, 192)
+    ctx.textBaseline = 'middle'
+    if (!entry) {
+      ctx.beginPath()
+      ctx.arc(120, 96, 52, 0, Math.PI * 2)
+      ctx.fillStyle = '#dc2626'
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(84, 84, 72, 24)
+    }
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 64px "DejaVu Sans", sans-serif'
+    ctx.fillText(entry ? 'Cửa vào' : 'Cấm vào', 512, 72)
+    ctx.font = 'bold 40px "DejaVu Sans", sans-serif'
+    ctx.fillText(entry ? 'Gate' : 'No Entry', 512, 142)
+  }, 0.9)
+}
+
+// Standing navy station-name board on two posts (V24-05, W-04). nextSide: which
+// label the travel-direction arrow points to (-1 left / +1 right).
+function stationNameBoardMat(
+  leftVi: string,
+  leftEn: string,
+  leftCode: string,
+  rightVi: string,
+  rightEn: string,
+  rightCode: string,
+  nextSide: -1 | 1
+) {
+  return label(1024, 420, ctx => {
+    ctx.fillStyle = '#0b2a6b'
+    ctx.fillRect(0, 0, 1024, 420)
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#ffffff'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 92px "DejaVu Sans", sans-serif'
+    ctx.fillText('Tân Cảng', 512, 92)
+    ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
+    ctx.fillText('Tan Cang', 512, 168)
+    ctx.fillStyle = '#3b82c4'
+    ctx.fillRect(0, 216, 1024, 8)
+
+    // Centre L1-05 badge + direction arrow toward the next station
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(472, 240, 80, 64)
+    ctx.fillStyle = '#0b2a6b'
+    ctx.font = 'bold 24px "DejaVu Sans", sans-serif'
+    ctx.fillText('L1', 512, 262)
+    ctx.font = 'bold 30px "DejaVu Sans", sans-serif'
+    ctx.fillText('05', 512, 292)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 56px "DejaVu Sans", sans-serif'
+    ctx.fillText(nextSide < 0 ? '◀' : '▶', 512 + nextSide * 92, 272)
+
+    const side = (cx: number, vi: string, en: string, code: string) => {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(cx - 170, 240, 56, 56)
+      ctx.fillStyle = '#0b2a6b'
+      ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
+      ctx.fillText('L1', cx - 142, 260)
+      ctx.font = 'bold 24px "DejaVu Sans", sans-serif'
+      ctx.fillText(code, cx - 142, 284)
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 31px "DejaVu Sans", sans-serif'
+      ctx.fillText(vi, cx - 100, 262)
+      ctx.font = 'bold 24px "DejaVu Sans", sans-serif'
+      ctx.fillText(en, cx - 100, 300)
+      ctx.textAlign = 'center'
+    }
+    side(200, leftVi, leftEn, leftCode)
+    side(730, rightVi, rightEn, rightCode)
+  }, 0.55)
+}
+
+function stationNameBoard(
+  parent: T.Group,
+  x: number,
+  z: number,
+  worldX: number,
+  mat: T.Material
+) {
+  block(worldX, z, 0.34, 2.8)
+  const g = group(parent, x, 0, z)
+  for (const pz of [-1.12, 1.12]) {
+    box(g, signNavy, 0, 1.05, pz, 0.14, 2.1, 0.14)
+  }
+  box(g, signNavy, 0, 1.68, 0, 0.1, 1.14, 2.68)
+  for (const s of [-1, 1]) {
+    const face = box(g, mat, s * 0.056, 1.68, 0, 2.56, 1.05, 0.01, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
+    Object.assign(face.material, signFaceDepth)
+  }
+}
+
+// Round stainless information counter sign (V24-09)
+function infoCounterSignMat() {
+  return label(256, 256, ctx => {
+    ctx.fillStyle = '#0b2a6b'
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.beginPath()
+    ctx.arc(128, 128, 92, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fill()
+    ctx.fillStyle = '#0b2a6b'
+    ctx.font = 'bold 150px "DejaVu Sans", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('?', 128, 136)
+  }, 0.8)
+}
+
 function pidBoardMat(towardBenThanh: boolean) {
   const m = label(1024, 280, ctx => {
     ctx.fillStyle = '#0b1116'
@@ -169,22 +337,23 @@ function digitalClockMat() {
   return m
 }
 
+// Real platform exit signs are plain yellow boards with black text (V24-04)
 function exitBoardMat() {
   return label(1024, 240, ctx => {
-    ctx.fillStyle = '#facc15'
+    ctx.fillStyle = '#f7c948'
     ctx.fillRect(0, 0, 1024, 240)
     ctx.fillStyle = '#111827'
-    ctx.fillRect(14, 14, 996, 62)
-    ctx.fillStyle = '#facc15'
-    ctx.font = 'bold 32px "DejaVu Sans", sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    ctx.fillText('LỐI RA  /  EXIT  ↓  SẢNH VÉ 1F & CẦU BỘ HÀNH', 34, 46)
-
-    ctx.fillStyle = '#111827'
-    ctx.font = 'bold 32px "DejaVu Sans", sans-serif'
-    ctx.fillText('Lối ra 1–2   Landmark 81 · Vinhomes Central Park · Nguyễn Hữu Cảnh', 36, 122)
-    ctx.fillText('Lối ra 3–4   Cầu Sài Gòn · Điện Biên Phủ · Xe buýt kết nối', 36, 188)
+    ctx.font = 'bold 76px "DejaVu Sans", sans-serif'
+    ctx.fillText('↓ Lối ra', 44, 82)
+    ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
+    ctx.fillText('Exit', 118, 168)
+    ctx.fillRect(500, 28, 6, 184)
+    ctx.font = 'bold 64px "DejaVu Sans", sans-serif'
+    ctx.fillText('Thang máy ↑', 548, 82)
+    ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
+    ctx.fillText('Elevator', 548, 168)
   }, 0.55)
 }
 
@@ -429,13 +598,14 @@ function bench(parent: T.Group, x: number, z: number, facingSide = 1, worldX = x
     rod(g, inox, 0.2, 0.44, lz, -0.18, 0.44, lz, 0.024, 6)
   }
   box(g, darkFrame, -0.06, 0.36, 0, 0.09, 0.07, 2.34)
-  for (const az of [-1.2, 0, 1.2]) {
+  for (const az of [-0.96, 0, 0.96]) {
     rod(g, inox, 0.18, 0.44, az, 0.18, 0.62, az, 0.015, 6)
     rod(g, inox, 0.18, 0.62, az, -0.18, 0.62, az, 0.015, 6)
   }
 
-  for (let i = 0; i < 5; i++) {
-    const sz = -0.96 + i * 0.48
+  // Real benches are 4 perforated stainless seats with no cushion (V24-05)
+  for (let i = 0; i < 4; i++) {
+    const sz = -0.72 + i * 0.48
     const shell = new T.Mesh(seatShellGeo, doubleBenchMat)
     shell.position.set(0, 0, sz)
     shell.castShadow = true
@@ -443,7 +613,6 @@ function bench(parent: T.Group, x: number, z: number, facingSide = 1, worldX = x
     shell.userData.benchSeat = true
     g.add(shell)
     box(g, darkFrame, -0.03, 0.415, sz, 0.24, 0.024, 0.045)
-    slab(g, metroBlue, 0.02, 0.46, sz, 0.33, 0.014, 0.34, 0.006)
   }
 }
 
@@ -590,7 +759,11 @@ function infoTotem(
 function buildTicketVendingMachine(parent: T.Group, x: number, z: number, ry: number, screenMat: T.Material) {
   blockAt(x, z, 1.05, 0.72, -5.4, -3.2)
   const g = group(parent, x, 0, z, ry)
-  slab(g, inox, 0, 0.96, 0, 0.96, 1.92, 0.62, 0.025)
+  // Ticket machines share the bright-yellow AFC livery (V24-08)
+  slab(g, afcYellow, 0, 0.96, 0, 0.96, 1.92, 0.62, 0.025)
+  box(g, blackTrim, 0, 0.06, 0, 0.98, 0.12, 0.64)
+  box(g, afcStripeGreen, 0, 0.34, 0.312, 0.9, 0.035, 0.012)
+  box(g, redFire, 0, 0.29, 0.312, 0.9, 0.035, 0.012)
   box(g, metroBlue, 0, 1.76, 0.312, 0.9, 0.3, 0.015)
 
   const tvmHeader = label(256, 64, ctx => {
@@ -617,7 +790,7 @@ function buildTicketVendingMachine(parent: T.Group, x: number, z: number, ry: nu
   box(g, inox, 0, 0.56, 0.33, 0.62, 0.08, 0.01, 0.18, 0, 0)
 }
 
-function buildAFCGateBank(parent: T.Group, zGate: number) {
+function buildAFCGateBank(parent: T.Group, zGate: number, gateEntryMat: T.Material, gateNoEntryMat: T.Material) {
   // 5 walkable AFC smartcard flap-gate lanes across x in [-11.4, -5.4] (6 cabinets spaced 1.20m apart -> 0.96m clear lanes!)
   const cabXs = [-11.4, -10.2, -9.0, -7.8, -6.6, -5.4]
   const flapRed = paint(0xdc2626, 0.32, 0.18)
@@ -626,9 +799,12 @@ function buildAFCGateBank(parent: T.Group, zGate: number) {
     const cx = cabXs[i]
     blockAt(cx, zGate, 0.24, 1.52, -5.4, -3.8)
     const g = group(parent, cx, 0, zGate)
-    slab(g, inox, 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
-    box(g, darkFrame, 0, 0.52, 0, 0.23, 0.12, 1.5)
-    box(g, metroBlue, 0, 0.94, 0, 0.23, 0.08, 1.44)
+    // Bright-yellow cabinet with green/red side stripes and black plinth (V24-08/09)
+    slab(g, afcYellow, 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
+    box(g, blackTrim, 0, 0.05, 0, 0.23, 0.1, 1.5)
+    box(g, afcStripeGreen, 0, 0.9, 0, 0.235, 0.04, 1.46)
+    box(g, redFire, 0, 0.845, 0, 0.235, 0.04, 1.46)
+    box(g, blackTrim, 0, 1.0, 0, 0.23, 0.05, 1.44)
 
     // Contactless IC / VietQR card reader pads on top at both ends
     for (const endZ of [-0.52, 0.52]) {
@@ -647,6 +823,21 @@ function buildAFCGateBank(parent: T.Group, zGate: number) {
       box(g, flapRed, -0.12, 0.56, 0, 0.025, 0.62, 0.28)
     }
   }
+
+  // Suspended blue "Cửa vào / Gate" sign over the bank; the paid-area side reads
+  // "Cấm vào / No Entry" (V24-08/09). Paid area is between the two banks.
+  const entryOnPlusZ = zGate > 0
+  suspendBoard(
+    parent,
+    -8.4,
+    2.02,
+    zGate,
+    3.6,
+    0.52,
+    entryOnPlusZ ? gateEntryMat : gateNoEntryMat,
+    entryOnPlusZ ? gateNoEntryMat : gateEntryMat,
+    2.52
+  )
 
   // Flanking glass/stainless AFC barrier screens from x = -24.3 to -11.6 and x = -5.2 to +7.6
   for (const [x0, x1] of [
@@ -698,9 +889,39 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
   tvmScreenMat.userData.screen = true
   tvmScreenMat.userData.noAtlas = true
 
-  // 2 Banks of 5 Stainless AFC Smartcard Flap-Gates (10 gates total at z = -24.5m & z = +24.5m)
-  buildAFCGateBank(conc, -24.5)
-  buildAFCGateBank(conc, 24.5)
+  // 2 banks of 5 yellow AFC flap-gates (10 gates total at z = -24.5m & z = +24.5m)
+  const gateEntryMat = gateSignMat(true)
+  const gateNoEntryMat = gateSignMat(false)
+  buildAFCGateBank(conc, -24.5, gateEntryMat, gateNoEntryMat)
+  buildAFCGateBank(conc, 24.5, gateEntryMat, gateNoEntryMat)
+
+  // Round stainless information counter mid-concourse with suspended "?" sign (V24-09).
+  // Sits between the two AFC banks at x = -8.4, z = 0, clear of both gate lines.
+  {
+    const cx = -8.4
+    const cz = 0
+    blockAt(cx, cz, 3.7, 3.7, -5.4, -3.4)
+    const counter = group(conc, cx, 0, cz)
+    rod(counter, inox, 0, 0.02, 0, 0, 1.02, 0, 1.7, 28)
+    rod(counter, blackTrim, 0, 0.0, 0, 0, 0.07, 0, 1.72, 28)
+    rod(counter, blackTrim, 0, 1.02, 0, 0, 1.1, 0, 1.8, 28)
+    rod(counter, inox, 0, 0.86, 0, 0, 1.04, 0, 1.28, 24)
+    rod(counter, darkFrame, 0, 0.84, 0, 0, 0.88, 0, 1.3, 24)
+    // Small flower arrangement in the counter well, as in the reference photo
+    const leafGreen = paint(0x16a34a, 0.35, 0.15)
+    for (const [fx, fz] of [
+      [0, 0],
+      [0.22, 0.1],
+      [-0.2, 0.14],
+      [0.12, -0.2],
+      [-0.14, -0.16]
+    ]) {
+      slab(counter, leafGreen, fx, 1.06, fz, 0.24, 0.14, 0.24, 0.05)
+    }
+    slab(counter, whiteShell, 0, 1.15, 0, 0.3, 0.08, 0.3, 0.03)
+    const qMat = infoCounterSignMat()
+    suspendBoard(conc, cx, 2.0, cz, 0.56, 0.56, qMat, qMat, 2.52)
+  }
 
   // 6 Touchscreen TVMs (3 South unpaid hall + 3 North unpaid hall)
   for (const tx of [-16.4, -14.9, -13.4]) {
@@ -778,8 +999,8 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
     ctx.fillText('Lối ra 4: Cầu Sài Gòn · Trạm Xe Buýt', 24, 222)
   }, 0.65)
 
+  // Centre totem omitted: the round information counter now occupies (-8.4, 0)
   for (const [mx, mz] of [
-    [-8.4, 0.0],
     [-8.4, -30.5],
     [-8.4, 30.5]
   ]) {
@@ -820,7 +1041,7 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
     ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText('↑ LÊN KÈ GA 2F (1·2·3·4)   |   CẦU BỘ HÀNH ⇄   |   LỐI RA G ↓', 512, 84)
+    ctx.fillText('↑ LÊN KÈ GA 2F (2·3)   |   CẦU BỘ HÀNH ⇄   |   LỐI RA G ↓', 512, 84)
     ctx.fillStyle = '#fde047'
     ctx.font = 'bold 26px "DejaVu Sans", sans-serif'
     ctx.fillText('PLATFORMS 2F  ·  PEDESTRIAN SKYBRIDGE  ·  STREET EXITS 1–4', 512, 166)
@@ -843,10 +1064,31 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
   const g = group(scene, 0, 0, 0)
   g.name = 'Ga Tân Cảng L1-05'
 
-  const signT1 = stationSignMat(1, 'Đi Bến xe Suối Tiên', 'To Suoi Tien', 'Văn Thánh (L1-04)', 'Thảo Điền (L1-06)')
+  // Only inner platforms 2 (Ben Thanh) and 3 (Suoi Tien) operate; outer 1 & 4
+  // are reserved for Metro Line 5 and signed as not in use (P0-1)
+  const signT1 = closedPlatformSignMat(1, 2)
   const signT2 = stationSignMat(2, 'Đi Bến Thành', 'To Ben Thanh', 'Thảo Điền (L1-06)', 'Văn Thánh (L1-04)')
   const signT3 = stationSignMat(3, 'Đi Bến xe Suối Tiên', 'To Suoi Tien', 'Văn Thánh (L1-04)', 'Thảo Điền (L1-06)')
-  const signT4 = stationSignMat(4, 'Đi Bến Thành', 'To Ben Thanh', 'Thảo Điền (L1-06)', 'Văn Thánh (L1-04)')
+  const signT4 = closedPlatformSignMat(4, 3)
+  // Standing navy name boards: arrow points to the next station in travel direction
+  const nameBoardA = stationNameBoardMat(
+    'Công viên Văn Thánh',
+    'Van Thanh Park',
+    '04',
+    'Thảo Điền',
+    'Thao Dien',
+    '06',
+    -1
+  )
+  const nameBoardB = stationNameBoardMat(
+    'Thảo Điền',
+    'Thao Dien',
+    '06',
+    'Công viên Văn Thánh',
+    'Van Thanh Park',
+    '04',
+    -1
+  )
   const pidSuoiTien = pidBoardMat(false)
   const pidBenThanh = pidBoardMat(true)
   const clockMat = digitalClockMat()
@@ -861,11 +1103,16 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
     suspendBoard(g, 2.35, 3.25, z, 2.45, 0.7, signT1, signT1, lowerArchY(2.35))
     suspendBoard(g, -2.35, 3.25, z, 2.45, 0.7, signT2, signT2, lowerArchY(-2.35))
   }
+  // PID only over operating platform 2 (inner edge); none over closed platform 1
   for (const z of [-40, -4, 36]) {
-    suspendBoard(g, 2.15, 3.15, z, 2.15, 0.6, pidSuoiTien, pidSuoiTien, lowerArchY(2.15))
     suspendBoard(g, -2.15, 3.15, z, 2.15, 0.6, pidBenThanh, pidBenThanh, lowerArchY(-2.15))
   }
+  // Yellow exit/elevator boards at both stair cores (V24-04)
   suspendBoard(g, 0, 3.05, -7.2, 2.65, 0.64, exitBoard, exitBoard, lowerArchY(0))
+  suspendBoard(g, 0, 3.05, 7.2, 2.65, 0.64, exitBoard, exitBoard, lowerArchY(0))
+  for (const z of [-24, 24]) {
+    stationNameBoard(g, -2.7, z, -2.7, nameBoardA)
+  }
   for (const z of [-34, 4, 34]) {
     digitalClock(g, 0, 3.25, z, 0, clockMat)
   }
@@ -893,9 +1140,14 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
     suspendBoard(oppositePlat, 2.35, 3.25, z, 2.45, 0.7, signT3, signT3, lowerArchY(-16.8 + 2.35))
     suspendBoard(oppositePlat, -2.35, 3.25, z, 2.45, 0.7, signT4, signT4, lowerArchY(-16.8 - 2.35))
   }
+  // PID only over operating platform 3 (inner edge); none over closed platform 4
   for (const z of [-40, -4, 36]) {
     suspendBoard(oppositePlat, 2.15, 3.15, z, 2.15, 0.6, pidSuoiTien, pidSuoiTien, lowerArchY(-16.8 + 2.15))
-    suspendBoard(oppositePlat, -2.15, 3.15, z, 2.15, 0.6, pidBenThanh, pidBenThanh, lowerArchY(-16.8 - 2.15))
+  }
+  suspendBoard(oppositePlat, 0, 3.05, -7.2, 2.65, 0.64, exitBoard, exitBoard, lowerArchY(-16.8))
+  suspendBoard(oppositePlat, 0, 3.05, 7.2, 2.65, 0.64, exitBoard, exitBoard, lowerArchY(-16.8))
+  for (const z of [-24, 24]) {
+    stationNameBoard(oppositePlat, 2.7, z, -16.8 + 2.7, nameBoardB)
   }
   for (const z of [-34, 34]) {
     digitalClock(oppositePlat, 0, 3.25, z, -16.8, clockMat)

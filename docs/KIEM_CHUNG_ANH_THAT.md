@@ -87,3 +87,12 @@ Cột "Chắc chắn" = thấy rõ trong ảnh thật; "Suy đoán" = ước lư
 - Ảnh 2022 là thi công dở dang; không dùng để chốt màu hoàn thiện.
 - Góc chưa có ảnh thật đủ rõ: mặt tiền phía Nguyễn Hữu Cảnh toàn cảnh, nội thất phòng vé/kiosk, lối ra từng cửa, mặt dưới cầu bộ hành. Cần bổ sung ảnh hiện trường nếu muốn nâng các mục P1-8/P1-9/P2-6 từ suy đoán lên chắc chắn.
 - Verify runtime mới nhất chỉ chụp QA 1–7 (QA 8 timeout), nên một số nhận xét màu lấy từ previews cũ + code; đợt sửa sau nên chụp lại đủ 8 góc rồi đối chiếu lại bảng này.
+
+## 6. Trạng thái sửa P0+P1 (18/12/2026, sau checkpoint 9eb8c0b)
+
+Đã sửa trong code, build PASS (JS 1.134,86 kB, gzip 337,68 kB), **chưa verify runtime/soi mắt** (devbox-6 offline, VM Muse chặn Chrome headless WebGL):
+
+- P0-1…P0-5: ke 2/3 khai thác + biển ke 1/4 chưa khai thác, bỏ PID mặt ngoài, PSD mặt ngoài "KHÔNG SỬ DỤNG CỬA NÀY"; AFC/TVM vàng + biển Gate/No Entry; cầu bộ hành mái phẳng + lan can song inox, bỏ hoa giấy; PSD charcoal + kính trong + vạch đỏ + poster generic; quầy thông tin tròn inox + biển "?".
+- P1-1 tên vật liệu màng sợi thủy tinh phủ nhựa + seam panel; P1-3 bỏ đai đen giữa thân cột ke ga, bổ sung cột V nghiêng ngoài mặt tiền (1 bộ duy nhất ở canopy.ts); P1-4 ghế 4 chỗ không đệm; P1-5 bảng tên ga navy 2 trụ; P1-6 biển lối ra vàng; P1-7 ray/nền ray bớt gỉ; P1-8 mặt tiền dải kính + biển xanh + gờ bê tông; P1-9 bãi xe vạch vàng + canopy lối vào; P1-10 dải xanh tàu trên cửa sổ, mũi tàu bớt đen.
+- **Chưa sửa có lý do:** P1-2 số nhịp vòm giữ 17 (ảnh refs không đủ chắc để đếm, cần ảnh độ phân giải cao/bản vẽ MAUR); mái nhô mô hình ~6,8 m so với công bố ~5 m (chưa sửa hình học mái); chiều dài toa giữ 18 m/toa (kéo dài vỡ căn cửa PSD).
+- Ước lượng hiệu năng gộp 3 luồng: draws +≤16, tris giảm ròng — vẫn trong trần 460/800K, cần đo runtime xác nhận.
