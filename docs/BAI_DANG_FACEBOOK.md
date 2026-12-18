@@ -11,7 +11,7 @@ Trong bản tái tạo này, mọi người có thể:
 🚇 Đi bộ qua ba tầng của ga: đường phố tầng G, sảnh vé 1F, ke ga 2F và cầu bộ hành qua đường Điện Biên Phủ
 🚇 Xem đoàn tàu Hitachi xanh – trắng chạy vào ga, cửa chắn sân ga, bảng LED lịch tàu, biển báo song ngữ Việt – Anh
 🚇 Ngắm Landmark 81, Vinhomes Central Park, sông Sài Gòn và cầu Sài Gòn ở phía xa
-🚇 Chuyển giữa ba thời điểm trong ngày: sáng 07:30, chiều 17:26 và tối 20:30 (phím 1/2/3)
+🚇 Chuyển giữa ba thời điểm trong ngày: sáng 07:30, chiều 17:26 và tối 20:30 (phím 1/2/3), với hiệu ứng timelapse tua nhanh — mặt trời chạy vòng cung, bóng nắng quét qua ga, đồng hồ chạy theo từng phút
 🚇 Và một phần hơi "mơ mộng": bấm phím **T** để nhảy tới năm **2126**, khi nhà ga đã ngập nước, phủ rêu và cây cỏ mọc um tùm sau 100 năm
 
 Về kỹ thuật, dự án dùng Three.js (WebGPU, tự lùi về WebGL 2 nếu máy chưa hỗ trợ), TypeScript và Vite. Mình có đối chiếu mô hình với 49 ảnh thật của ga từ Wikimedia, VnExpress, Tuổi Trẻ và Znews để sửa dần những chỗ chưa đúng — từ màu vàng của cổng soát vé, khung cửa chắn sân ga, cho tới việc chỉ ke ga 2 và 3 mới khai thác, ke 1 và 4 còn chờ tuyến Metro số 5. Dù vậy đây vẫn là sản phẩm của một người làm vì đam mê, chắc chắn còn nhiều chỗ chưa hoàn thiện, mong mọi người thông cảm và góp ý thêm.
@@ -32,6 +32,6 @@ Mình vừa làm xong một dự án nhỏ: **Ga Tân Cảng 3D** — đi bộ g
 
 Mọi người vào đi thử nhé: https://tancang.leadsfinder.vn/
 
-Đi được cả ba tầng G/1F/2F, xem tàu Hitachi vào ga, ngắm Landmark 81. Bấm phím T là nhảy tới năm 2126, ga ngập nước phủ rêu sau 100 năm. Điện thoại xoay ngang màn hình chơi cũng được.
+Đi được cả ba tầng G/1F/2F, xem tàu Hitachi vào ga, ngắm Landmark 81. Chuyển sáng/chiều/tối có hiệu ứng timelapse tua nhanh, bấm phím T là nhảy tới năm 2126, ga ngập nước phủ rêu sau 100 năm. Điện thoại xoay ngang màn hình chơi cũng được.
 
 Dự án làm vì đam mê nên chắc còn nhiều chỗ chưa hoàn thiện, mong mọi người góp ý thêm. Cảm ơn mọi người!
