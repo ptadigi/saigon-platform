@@ -71,7 +71,17 @@ import {
   sunDirU,
   trainLength
 } from './daylight'
-import { scuffMap, surfaceMap, type AgeMaps } from './textures'
+import { PBR_MEAN, PBR_MEAN_ROUGH, pbrMaps, scuffMap, surfaceMap, type AgeMaps, type PbrName } from './textures'
+
+/** userData.pbr contract: CC0 set name, metres per texture repeat, detail strengths. */
+export type PbrSpec = {
+  set: PbrName
+  scale: number
+  albedo?: number
+  rough?: number
+  normal?: number
+  tint?: boolean
+}
 import { collapse, transit } from './transit'
 import { puddleLevel, trackLevel, waterMargin, waterMarginTSL } from './waterline'
 
@@ -282,6 +292,11 @@ class StationLightingModel extends PhysicalLightingModel {
   direct(lightData: any, builder: any) {
     super.direct(lightData, builder)
     const { reflectedLight, lightDirection, lightColor } = lightData
+    if (this.opts.finish === 'tensile') {
+      // Translucent PTFE glass-fibre membrane: sun transmitted to the shaded underside
+      const transmit = max(0, normalView.dot(lightDirection).negate())
+      reflectedLight.directDiffuse.addAssign(lightColor.mul(diffuseColor.rgb).mul(transmit.mul(0.42)))
+    }
     if (this.opts.organic) {
       // Soft tropical subsurface scatter through foliage & tensile canopy leaves
       const backScatter = max(0, dot(positionViewDirection, lightDirection.negate())).pow(2)
@@ -314,6 +329,13 @@ class StationLightingModel extends PhysicalLightingModel {
     if (organic && back) {
       builder.context.reflectedLight.indirectDiffuse.addAssign(back.mul(diffuseColor.rgb).mul(0.18))
     }
+    if (this.opts.finish === 'tensile') {
+      const skyCol: any = summer ? vec3(0.48, 0.58, 0.74) : ambientSkyU
+      const down = max(0, normalWorld.y.negate())
+      builder.context.reflectedLight.indirectDiffuse.addAssign(
+        skyCol.mul(diffuseColor.rgb).mul(down.mul(Math.PI * 0.55))
+      )
+    }
   }
 }
 
@@ -325,11 +347,15 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
   private reflClipped: StationNodeMaterial | null = null
   private pavingSlope: any = null
   private surfaceRelief: any = null
+  private pbrDelta: any = null
+  private pbr: ReturnType<typeof pbrMaps> = null
 
   constructor(source: T.MeshStandardMaterial, opts: StationMaterialOptions) {
     super()
     this.source = source
     this.opts = opts
+    const pbrSpec = source.userData.pbr as PbrSpec | undefined
+    this.pbr = pbrSpec ? pbrMaps(pbrSpec.set) : null
     const lampTier = source.userData.alwaysLit
       ? 'always'
       : source.userData.exteriorEmissive || source.userData.cityFacade || source.userData.billboardFace
@@ -350,7 +376,9 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       !!source.userData.atlasEmissive,
       lampTier,
       !!opts.clipFloor,
-      !!opts.reflection
+      !!opts.reflection,
+      pbrSpec && this.pbr ? `${pbrSpec.set}:${pbrSpec.scale}:${pbrSpec.tint ? 1 : 0}` : 'nopbr',
+      JSON.stringify(source.userData.tile ?? null) + String(source.userData.stagger ?? '')
     ].join('-')
 
     this.color.copy(source.color)
@@ -488,8 +516,11 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
 
     if (isFloor) {
       const st = positionWorld.xz
-      const tiles = st.div(finish === 'edge' ? vec2(0.32, 0.45) : vec2(0.59, 0.59)).toVar()
-      if (finish !== 'edge') {
+      const tileSpec = this.source.userData.tile as [number, number] | undefined
+      const tileSize = tileSpec ?? (finish === 'edge' ? [0.32, 0.45] : [0.59, 0.59])
+      const stagger = this.source.userData.stagger ?? finish !== 'edge'
+      const tiles = st.div(vec2(tileSize[0], tileSize[1])).toVar()
+      if (stagger) {
         tiles.x.addAssign(mod(floor(tiles.y), 2).mul(0.5))
       }
       const square = floor(tiles)
@@ -557,6 +588,75 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       this.surfaceRelief = fine.mul(0.0014).add(cracks.mul(0.0012)).toVar()
     }
 
+    // 1F concourse suspended ceiling: white 600×600 metal tray panels + round LED downlights on a 2.4m grid
+    if (finish === 'ceiling') {
+      const st = positionWorld.xz
+      const tiles = st.div(0.6)
+      const g = fract(tiles).sub(0.5)
+      const dist = float(0.5).sub(abs(g))
+      const width = min(fwidth(tiles), vec2(0.3))
+      const joint = smoothstep(vec2(0.004).sub(width.mul(0.5)), vec2(0.012).add(width.mul(0.5)), dist).oneMinus()
+      const groove = max(joint.x, joint.y)
+      diffuseColor.rgb.mulAssign(float(1).sub(groove.mul(0.42)))
+      const cell = fract(st.div(2.4).add(0.5)).sub(0.5).mul(2.4)
+      const r = cell.length()
+      const fw = max(fwidth(r), 0.002)
+      const lamp = smoothstep(float(0.085), float(0.085).sub(fw.mul(1.5)), r)
+      const rim = smoothstep(float(0.105), float(0.105).sub(fw.mul(1.5)), r).sub(lamp)
+      diffuseColor.rgb.mulAssign(float(1).sub(rim.mul(0.35)))
+      if (!weather) {
+        this.emissiveNode = vec3(1.0, 0.97, 0.9)
+          .mul(lamp.mul(4.2))
+          .mul(max(float(0.85), stationLampGainU))
+          .mul(eclipseElectricalTSL(positionWorld))
+      }
+      roughVar.assign(mix(float(0.42), float(0.2), lamp))
+      this.surfaceRelief = groove.mul(-0.0015).toVar()
+    }
+
+    // CC0 photogrammetry PBR detail, world-projected per dominant axis (no UV dependency, survives batching)
+    const pbr = this.pbr
+    if (pbr) {
+      const spec = this.source.userData.pbr as PbrSpec
+      const nG = normalWorldGeometry
+      const absN = abs(nG)
+      const topF = absN.y.greaterThan(max(absN.x, absN.z))
+      const xF = absN.x.greaterThan(absN.z)
+      const sY = select(nG.y.greaterThanEqual(0), float(1), float(-1))
+      const sX = select(nG.x.greaterThanEqual(0), float(1), float(-1))
+      const sZ = select(nG.z.greaterThanEqual(0), float(1), float(-1))
+      const p = positionWorld
+      const uvTop = vec2(p.x, p.z.mul(sY).negate())
+      const uvX = vec2(p.z.mul(sX).negate(), p.y)
+      const uvZ = vec2(p.x.mul(sZ), p.y)
+      const uv = select(topF, uvTop, select(xF, uvX, uvZ)).div(spec.scale).toVar()
+      const tanW = select(topF, vec3(1, 0, 0), select(xF, vec3(0, 0, sX.negate()), vec3(sZ, 0, 0))).toVar()
+      const bitW = select(topF, vec3(0, 0, sY.negate()), vec3(0, 1, 0)).toVar()
+
+      const mean = vec3(...PBR_MEAN[spec.set])
+      const macro = texture(aggregate, uv.mul(0.061)).r
+      const alb0 = texture(pbr.diff, uv).rgb
+      const alb1 = texture(pbr.diff, uv.mul(0.37).add(vec2(0.31, 0.57))).rgb
+      const detailRGB = mix(alb0, alb1, 0.32).div(mean)
+      const detail = spec.tint ? detailRGB : vec3(dot(detailRGB, vec3(0.2126, 0.7152, 0.0722)))
+      const strength = float(spec.albedo ?? 0.7).mul(float(0.75).add(macro.mul(0.5)))
+      diffuseColor.rgb.mulAssign(mix(vec3(1), clamp(detail, vec3(0.2), vec3(2.4)), strength))
+
+      const rTex = texture(pbr.rough, uv).r
+      roughVar.assign(
+        clamp(roughVar.add(rTex.sub(PBR_MEAN_ROUGH[spec.set]).mul(spec.rough ?? 0.8)), 0.04, 1.0)
+      )
+
+      const nt = texture(pbr.nor, uv).xyz.mul(2).sub(1)
+      this.pbrDelta = tanW
+        .mul(nt.x)
+        .add(bitW.mul(nt.y))
+        .mul(spec.normal ?? 1.0)
+        .toVar()
+    } else {
+      this.pbrDelta = null
+    }
+
     // 2126 tropical moss, oxidation, rainwater drips, and wet rims matching waterline SDF
     if (weather && !organic) {
       const absN = abs(normalWorldGeometry)
@@ -621,9 +721,12 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
 
   setupNormal() {
     let n: any = super.setupNormal()
+    const viewRot: any = mat3(cameraViewMatrix)
     if (this.pavingSlope) {
-      const viewRot: any = mat3(cameraViewMatrix)
       n = normalize(n.add(viewRot.mul(this.pavingSlope).mul(0.19)))
+    }
+    if (this.pbrDelta) {
+      n = normalize(n.add(viewRot.mul(this.pbrDelta)))
     }
     if (this.surfaceRelief && !this.opts.reflection) {
       n = applyReliefNormalTSL(n, this.surfaceRelief)

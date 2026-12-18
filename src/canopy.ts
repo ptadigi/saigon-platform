@@ -5,6 +5,7 @@ import { surfaceMap } from './textures'
 
 const archWhite = paint(0xf2f4f6, 0.38, 0.28)
 const trimSteel = paint(0xd4dae0, 0.34, 0.58)
+trimSteel.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
 const darkIron = paint(0x303740, 0.52, 0.56)
 const metroBlue = paint(0x0077c8, 0.38, 0.22)
 const warmLamp = paint(0xfff5e0, 0.32, 0.08, 2.2)

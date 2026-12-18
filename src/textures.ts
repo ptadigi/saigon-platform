@@ -124,8 +124,57 @@ export async function preloadTextures() {
       return t
     }),
     loadWebP(loader, 'poster_metro', 'station/poster_metro.webp', true, false),
-    loadWebP(loader, 'poster_caphe', 'station/poster_caphe.webp', true, false)
+    loadWebP(loader, 'poster_caphe', 'station/poster_caphe.webp', true, false),
+    ...Object.entries(PBR_SOURCES).flatMap(([name, id]) => [
+      loadWebP(loader, `pbr_${name}_diff`, `textures/pbr/${id}_diff.webp`, true, true),
+      loadWebP(loader, `pbr_${name}_nor`, `textures/pbr/${id}_nor_gl.webp`, false, true),
+      loadWebP(loader, `pbr_${name}_rough`, `textures/pbr/${id}_rough.webp`, false, true)
+    ])
   ])
+}
+
+/**
+ * CC0 photogrammetry PBR sets from Poly Haven (polyhaven.com, CC0 1.0), 1K WebP.
+ * meanLinear = average linear albedo, used to normalise albedo into a tint-preserving detail layer.
+ */
+const PBR_SOURCES = {
+  concrete: 'concrete_wall_008',
+  granite: 'granite_tile_04',
+  corrugated: 'corrugated_iron',
+  asphalt: 'asphalt_02',
+  metal: 'metal_plate',
+  porcelain: 'concrete_floor_01',
+  brick: 'brick_pavement_02'
+} as const
+
+export type PbrName = keyof typeof PBR_SOURCES
+
+export const PBR_MEAN: Record<PbrName, [number, number, number]> = {
+  concrete: [0.271, 0.241, 0.163],
+  granite: [0.166, 0.129, 0.091],
+  corrugated: [0.409, 0.457, 0.434],
+  asphalt: [0.102, 0.101, 0.088],
+  metal: [0.044, 0.028, 0.008],
+  porcelain: [0.185, 0.149, 0.099],
+  brick: [0.077, 0.063, 0.05]
+}
+
+export const PBR_MEAN_ROUGH: Record<PbrName, number> = {
+  concrete: 0.737,
+  granite: 0.77,
+  corrugated: 0.702,
+  asphalt: 0.77,
+  metal: 0.589,
+  porcelain: 0.525,
+  brick: 0.88
+}
+
+export function pbrMaps(name: PbrName) {
+  const diff = loadedImages.get(`pbr_${name}_diff`)
+  const nor = loadedImages.get(`pbr_${name}_nor`)
+  const rough = loadedImages.get(`pbr_${name}_rough`)
+  if (!diff || !nor || !rough) return null
+  return { diff, nor, rough }
 }
 
 export function posterTexture(name: 'metro' | 'caphe'): T.Texture {

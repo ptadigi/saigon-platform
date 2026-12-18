@@ -4,3 +4,5 @@ dist/
 previews/
 *.local
 .DS_Store
+
+previews-local/

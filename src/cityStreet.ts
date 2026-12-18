@@ -755,13 +755,21 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   const drainIron = paint(0x1f252b, 0.68, 0.45)
   const greenVane = paint(0x15803d, 0.65, 0.05)
   const planterBrick = paint(0x7c4a3a, 0.86, 0.04)
+  planterBrick.userData = {
+    noAtlas: true,
+    pbr: { set: 'brick', scale: 1.2, albedo: 0.65, rough: 0.5, normal: 0.7, tint: true }
+  }
   const lotAsphaltMat = new T.MeshStandardMaterial({
     map: surfaceMap('asphalt'),
     color: 0x5d646b,
     roughness: 0.88,
     metalness: 0.04
   })
-  lotAsphaltMat.userData = { noAtlas: true, finish: 'asphalt' }
+  lotAsphaltMat.userData = {
+    noAtlas: true,
+    finish: 'asphalt',
+    pbr: { set: 'asphalt', scale: 3.2, albedo: 0.55, rough: 0.6, normal: 0.5 }
+  }
 
   const skybridgeSoffitMat = new T.MeshStandardMaterial({
     color: 0xffe4ad,
@@ -787,6 +795,10 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     metalness: 0.52,
     side: T.DoubleSide
   })
+  corrugatedRoofMat.userData = {
+    noAtlas: true,
+    pbr: { set: 'corrugated', scale: 1.35, albedo: 0.45, rough: 0.55, normal: 0.85 }
+  }
 
   // =========================================================================
   // 1. Base Delta Earth, Urban Concrete Aprons & Saigon River Channel Cut
@@ -812,7 +824,11 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     roughness: 0.82,
     metalness: 0.04
   })
-  slabConcreteMat.userData = { noAtlas: true, finish: 'concrete' }
+  slabConcreteMat.userData = {
+    noAtlas: true,
+    finish: 'concrete',
+    pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.6 }
+  }
   const railFootMat = paint(0x3a2e28, 0.78, 0.42)
   const railWebMat = paint(0x614434, 0.74, 0.48)
   const chainageMat = label(160, 96, c => {
@@ -1474,6 +1490,10 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   {
     const grassParkMat = paint(0x3a6e32, 0.92, 0.02)
     const pathStoneMat = paint(0xc4b8a8, 0.85, 0.04)
+    pathStoneMat.userData = {
+      noAtlas: true,
+      pbr: { set: 'granite', scale: 2.0, albedo: 0.4, rough: 0.5, normal: 0.4 }
+    }
     // Riverfront granite promenade & concrete balustrade along South Saigon River edge (z = 107..114m)
     paving(g, pathStoneMat, -18, groundY + 0.08, 110.0, 148, 7.2, 4)
     box(g, curbMat, -18, groundY + 0.45, 113.8, 148, 0.9, 0.36)

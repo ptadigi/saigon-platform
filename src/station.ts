@@ -4,6 +4,8 @@ import { block, box, label, paint, rod, signFaceDepth, slab } from './parts'
 import { posterTexture } from './textures'
 
 const inox = paint(0xcfd5da, 0.28, 0.74)
+// Brushed stainless: metal PBR rough/normal detail only (albedo 0 keeps the bright inox tone)
+inox.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
 const darkFrame = paint(0x283038, 0.5, 0.56)
 const blackTrim = paint(0x14181c, 0.65, 0.35)
 const metroBlue = paint(0x0077c8, 0.4, 0.2)

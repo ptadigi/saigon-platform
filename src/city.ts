@@ -99,7 +99,11 @@ export async function buildCity(root: T.Group) {
     roughness: 0.86,
     metalness: 0.04
   })
-  asphaltMat.userData = { noAtlas: true, finish: 'asphalt' }
+  asphaltMat.userData = {
+    noAtlas: true,
+    finish: 'asphalt',
+    pbr: { set: 'asphalt', scale: 3.2, albedo: 0.55, rough: 0.6, normal: 0.5 }
+  }
 
   const concreteMat = new T.MeshStandardMaterial({
     map: surfaceMap('concrete'),
@@ -108,7 +112,11 @@ export async function buildCity(root: T.Group) {
     roughness: 0.82,
     metalness: 0.05
   })
-  concreteMat.userData = { noAtlas: true, finish: 'concrete' }
+  concreteMat.userData = {
+    noAtlas: true,
+    finish: 'concrete',
+    pbr: { set: 'concrete', scale: 4.8, albedo: 0.45, rough: 0.5, normal: 0.5 }
+  }
 
   const sidewalkMat = new T.MeshStandardMaterial({
     map: surfaceMap('concrete'),
@@ -116,7 +124,12 @@ export async function buildCity(root: T.Group) {
     roughness: 0.85,
     metalness: 0.03
   })
-  sidewalkMat.userData = { noAtlas: true, finish: 'concrete' }
+  // HCMC sidewalks are interlocking brick pavers: brick PBR detail, tint keeps the warm paver variation
+  sidewalkMat.userData = {
+    noAtlas: true,
+    finish: 'concrete',
+    pbr: { set: 'brick', scale: 2.4, albedo: 0.5, rough: 0.5, normal: 0.6, tint: true }
+  }
 
   const riverMat = new T.MeshStandardMaterial({
     color: 0x1e4a52,
@@ -126,8 +139,13 @@ export async function buildCity(root: T.Group) {
   riverMat.userData = { noAge: true, saigonRiver: true }
   const metal = paint(0x6c7379, 0.45, 0.62)
   const silver = paint(0xc4c9ce, 0.28, 0.78)
+  silver.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
   const darkSteel = paint(0x2d333a, 0.54, 0.58)
   const bridgeConcrete = paint(0xa5aaae, 0.78, 0.06)
+  bridgeConcrete.userData = {
+    noAtlas: true,
+    pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.6 }
+  }
   const metroBlue = paint(0x0077c8, 0.4, 0.2)
   const railSteel = paint(0x6e7378, 0.34, 0.8)
   const curbMat = paint(0xbcb9b2, 0.82, 0.04)
@@ -135,6 +153,13 @@ export async function buildCity(root: T.Group) {
   const tintRoofA = paint(0x1f4e78, 0.48, 0.45)
   const tintRoofB = paint(0x88382c, 0.54, 0.38)
   const slateRoof = paint(0x475055, 0.56, 0.42)
+  // Shophouse sheet-metal roofs: corrugated rib relief, luma-only detail keeps each roof colour
+  for (const roofMat of [tintRoofA, tintRoofB, slateRoof]) {
+    roofMat.userData = {
+      noAtlas: true,
+      pbr: { set: 'corrugated', scale: 1.35, albedo: 0.45, rough: 0.55, normal: 0.85 }
+    }
+  }
 
   // Dedicated exterior emissive materials (never pooled via paint() so userData stays isolated)
   const lampGlow = new T.MeshStandardMaterial({

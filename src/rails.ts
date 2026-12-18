@@ -8,6 +8,7 @@ export const PSD_STEP_Z = 4.5
 export const PSD_STOP_START_IDX = 8
 
 const inox = paint(0xcad0d4, 0.28, 0.76)
+inox.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
 const satin = paint(0x8a9298, 0.48, 0.55)
 const whitePanel = paint(0xe8edf0, 0.42, 0.16)
 const metroBlue = paint(0x0077c8, 0.36, 0.2)
@@ -57,7 +58,11 @@ const slabConcreteMat = new T.MeshStandardMaterial({
   roughness: 0.82,
   metalness: 0.04
 })
-slabConcreteMat.userData = { noAtlas: true, finish: 'concrete' }
+slabConcreteMat.userData = {
+  noAtlas: true,
+  finish: 'concrete',
+  pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.6 }
+}
 
 const plinthConcreteMat = new T.MeshStandardMaterial({
   map: surfaceMap('concrete'),

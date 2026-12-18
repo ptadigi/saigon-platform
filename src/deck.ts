@@ -1,27 +1,34 @@
 import * as T from 'three'
 import { addNavZone, blockAt, type NavHole } from './nav'
 import { block, box, label, paint, rod, slab } from './parts'
-import { normalMap, surfaceMap } from './textures'
 
 const concreteMat = new T.MeshStandardMaterial({
-  map: surfaceMap('concrete'),
-  normalMap: normalMap('concrete') ?? undefined,
-  color: 0xc2c6c8,
-  roughness: 0.78,
-  metalness: 0.04
+  color: 0xc4c1ba,
+  roughness: 0.8,
+  metalness: 0.02
 })
-concreteMat.userData = { noAtlas: true, finish: 'concrete' }
+concreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.7, normal: 0.8 } }
 
 const darkConcreteMat = new T.MeshStandardMaterial({
-  map: surfaceMap('concrete'),
-  normalMap: normalMap('concrete') ?? undefined,
-  color: 0x8a9095,
+  color: 0x9a9890,
   roughness: 0.84,
-  metalness: 0.05
+  metalness: 0.02
 })
-darkConcreteMat.userData = { noAtlas: true, finish: 'concrete' }
+darkConcreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.75, normal: 0.8 } }
 
 const steel = paint(0xcdd3d8, 0.34, 0.72)
+steel.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
+const columnCladMat = paint(0x262b33, 0.36, 0.55)
+columnCladMat.userData.pbr = { set: 'metal', scale: 1.4, albedo: 0, rough: 0.35, normal: 0.25 }
+columnCladMat.userData.noAtlas = true
+const cladJointMat = paint(0x0d0f12, 0.6, 0.3)
+const columnLightboxMat = new T.MeshStandardMaterial({
+  color: 0xf3f5f7,
+  roughness: 0.3,
+  metalness: 0.0,
+  emissive: 0xeef2f6,
+  emissiveIntensity: 0.85
+})
 const darkSteel = paint(0x373e45, 0.54, 0.6)
 const rubberBlack = paint(0x191d22, 0.72, 0.12)
 const tactileYellow = paint(0xeab308, 0.56, 0.04)
@@ -55,22 +62,37 @@ const glassBalustrade = new T.MeshStandardMaterial({
   depthWrite: false
 })
 
-const floorMat = graniteMat('floor')
+// Real 2F platform floor: sand-beige large-format porcelain (sampled ≈ #c0a891 in daylight photos)
+const floorMat = graniteMat('floor', 0xd6c2a8, [1.2, 0.6], true)
 const edgeMat = graniteMat('edge')
-const safetyCopingMat = graniteMat('edge', 0x3b4248)
+const safetyCopingMat = graniteMat('edge', 0x8e9194)
+// 1F concourse: warm light-grey 600×600 porcelain grid (vnx24_06/07)
+const concourseFloorMat = graniteMat('floor', 0xd3ccc2, [0.6, 0.6], false)
+// Ground G entrance plaza: flamed grey granite pavers (vnx24_10 ≈ #adadb2)
+const plazaFloorMat = graniteMat('floor', 0xbfc0c4, [0.6, 0.6], false, 'granite')
+// 1F concourse suspended ceiling: white metal tray panels + downlights (procedural 'ceiling' finish)
+const ceilingMat = new T.MeshStandardMaterial({ color: 0xeef0f0, roughness: 0.42, metalness: 0.18 })
+ceilingMat.userData = { finish: 'ceiling', noAtlas: true, noAge: true }
 
-function graniteMat(finish: 'floor' | 'edge', color = finish === 'edge' ? 0xd9dee2 : 0xe9ecee) {
-  const map = surfaceMap('granite')
-  const norm = normalMap('granite')
+function graniteMat(
+  finish: 'floor' | 'edge',
+  color = finish === 'edge' ? 0xd9dee2 : 0xe9ecee,
+  tile?: [number, number],
+  stagger?: boolean,
+  set: 'porcelain' | 'granite' = finish === 'edge' ? 'granite' : 'porcelain'
+) {
   const m = new T.MeshStandardMaterial({
-    map,
-    normalMap: norm ?? undefined,
-    normalScale: new T.Vector2(0.45, 0.45),
     color,
-    roughness: finish === 'edge' ? 0.58 : 0.64,
-    metalness: 0.04
+    roughness: finish === 'edge' ? 0.58 : 0.5,
+    metalness: 0.02
   })
-  m.userData = { finish, noAtlas: true }
+  m.userData = {
+    finish,
+    noAtlas: true,
+    tile,
+    stagger,
+    pbr: { set, scale: set === 'granite' ? 1.2 : 1.6, albedo: set === 'granite' ? 0.55 : 0.28, rough: 0.5, normal: 0.35 }
+  }
   return m
 }
 
@@ -518,7 +540,7 @@ function build1FConcourseAndGPlaza(root: T.Group) {
     { minX: -5.32, maxX: -2.28, minZ: 36.0, maxZ: 46.25 }, // Stair #6 North (1F <-> G)
     { minX: -10.6, maxX: -7.8, minZ: -39.4, maxZ: -36.6 } // Elevator #3 (1F <-> G)
   ]
-  buildSlabWithHoles(root, floorMat, -24.5, 7.8, -5.52, 0.24, -56.0, 56.0, concourseHoles, 3.2)
+  buildSlabWithHoles(root, concourseFloorMat, -24.5, 7.8, -5.52, 0.24, -56.0, 56.0, concourseHoles, 3.2)
   buildSlabWithHoles(root, concreteMat, -24.5, 7.8, -5.845, 0.41, -56.0, 56.0, concourseHoles, 5.0)
 
   // Brushed steel expansion strips on 1F concourse
@@ -575,8 +597,10 @@ function build1FConcourseAndGPlaza(root: T.Group) {
     tileBoxWorld(root, concreteMat, -25.8, 9.0, -2.45, 0.55, pz - 0.65, pz + 0.65, 5.0)
     if (inConcourse) {
       for (const px of upperColXs) {
-        rod(root, concreteMat, px, -5.4, pz, px, -2.18, pz, 0.42, 12)
-        box(root, darkSteel, px, -5.32, pz, 0.96, 0.16, 0.96)
+        // Real 1F columns: square dark navy-charcoal metal cladding + inset white lightbox panels (vnx24_06/07)
+        box(root, columnCladMat, px, -4.12, pz, 1.0, 2.56, 1.0)
+        for (const jy of [-4.55, -3.7]) box(root, cladJointMat, px, jy, pz, 1.012, 0.012, 1.012)
+        for (const s of [-1, 1]) box(root, columnLightboxMat, px, -4.18, pz + s * 0.503, 0.56, 1.5, 0.012)
         blockAt(px, pz, 1.0, 1.0, -5.9, -2.0)
       }
       tileBoxWorld(root, darkConcreteMat, -23.2, 6.2, -6.38, 0.66, pz - 0.55, pz + 0.55, 5.0)
@@ -595,7 +619,7 @@ function build1FConcourseAndGPlaza(root: T.Group) {
   }
 
   // Ground G Under-Station Plaza sub-base apron (top at -11.205m, cleanly beneath cityStreet.ts parking paving)
-  tileBoxWorld(root, floorMat, -27.5, 10.5, -11.345, 0.28, -68.0, 68.0, 4.0)
+  tileBoxWorld(root, plazaFloorMat, -27.5, 10.5, -11.345, 0.28, -68.0, 68.0, 4.0)
 
   // 1F <-> G Staircase #5 (South: x in [-5.2, -2.4], z in [-46.0, -36.0])
   buildFlightStair(root, -3.8, 2.8, -36.0, -5.4, -46.0, -11.2, 28, true)
@@ -725,6 +749,15 @@ export function buildDeck(root: T.Group) {
 
   // Continuous y = -1.28m prestressed concrete viaduct box-girder deck across all 4 tracks & both islands
   buildViaductBoxGirder(root, [...platAHoles, ...platBHoles])
+
+  // 1F suspended white metal-panel ceiling with round downlights (real concourse, vnx24_06/07) at y = -2.88
+  const ceilingHoles = [...platAHoles, ...platBHoles].map(h => ({
+    minX: h.minX - 0.12,
+    maxX: h.maxX + 0.12,
+    minZ: h.minZ - 0.12,
+    maxZ: h.maxZ + 0.12
+  }))
+  buildSlabWithHoles(root, ceilingMat, -24.4, 7.7, -2.88, 0.05, -55.9, 55.9, ceilingHoles, 3.2)
 
   // Platform A Vertical Circulation (2F <-> 1F): Stair #1 & #2, Escalator #1 & #2, Elevator #1
   buildFlightStair(root, -0.95, 1.56, -8.5, 0.0, -20.5, -5.4, 26)
