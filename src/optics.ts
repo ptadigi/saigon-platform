@@ -41,8 +41,7 @@ import {
 } from 'three/tsl'
 import { createTimeFrontTSL } from './chronology'
 import {
-  TIME_PRESET_LIGHT,
-  currentTimeOfDay,
+  displayedTimeLight,
   exposurePresetU,
   lensHaloGainU,
   nose,
@@ -575,7 +574,8 @@ export function optics(
       camera.position.distanceTo(lastCamPos) > 1.2 || Math.abs(camera.quaternion.dot(lastCamQuat)) < 0.992
     const resetTAA = !singleEra || taaLastEra !== eraId || camMoved
 
-    sunDirU.value.copy(after ? summerSun : TIME_PRESET_LIGHT[currentTimeOfDay.value].sunVec)
+    // 2026 sun direction is the animated timelapse state, not the destination preset
+    sunDirU.value.copy(after ? summerSun : displayedTimeLight.sunVec)
     shadowTex.value = world.sun.shadow.map!.depthTexture!
     worldToSun.value.copy(world.sun.shadow.matrix)
     abandoned.value = after ? 1 : 0

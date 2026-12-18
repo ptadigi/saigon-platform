@@ -37,7 +37,7 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
   * Bấm **`T`** để kích hoạt sóng chuyển thời gian (`src/chronology.ts`) biến nhà ga thành khung cảnh 100 năm sau: mái bạt rách đón nắng nhiệt đới, đoàn tàu Hitachi phủ rêu nằm yên giữa lòng ray ngập nước, **rễ cây đa**, dây leo, dương xỉ, **lục bình trôi**, đàn cá bơi (`src/future.ts`).
   * Bấm **`F`** ở năm `2126` để chuyển đổi tức thì giữa phản chiếu mặt nước **SSR** (Screen-Space Reflections) và **Planar** (gương phẳng theo thời gian thực), kèm gợn sóng bước chân tương tác (`src/water.ts`, `src/waterline.ts`).
 * **Ba chế độ thời gian & lớp "Sài Gòn sống"**:
-  * Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** với hướng nắng, màu trời và đèn riêng từng chế độ (`src/daylight.ts`).
+  * Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** bằng hiệu ứng **timelapse ~4,5 giây**: nắng quét vòng cung, màu trời/đèn/sương mù nội suy mượt, đồng hồ HUD chạy theo giờ (`src/daylight.ts`, `src/illumination.ts`).
   * Xe cộ, người đi lại, hàng quán vỉa hè và đèn đường sống động quanh ga (`src/life.ts`), toàn bộ dùng InstancedMesh để giữ ngân sách hiệu năng.
 * **Texture PBR CC0, ánh sáng GI 3D & Âm thanh Web Audio (`src/textures.ts`, `src/probes.ts`, `src/materials.ts`, `src/audio.ts`)**:
   * Bề mặt chính (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn, kim loại) dùng bộ **PBR CC0 của Poly Haven**, chiếu theo tọa độ thế giới; chi tiết tại [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) tạo bằng code, hỗ trợ cả **WebGPU** và **WebGL 2**.
@@ -51,7 +51,7 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
 |---|---|---|
 | **Click / Kéo chuột** | Bắt đầu & nhìn quanh | Start & look around |
 | **`WASD`** / Stick | Di chuyển nhiều tầng G / 1F / 2F / cầu bộ hành | Walk across G / 1F / 2F / skybridge |
-| **`1` / `2` / `3`, `L`** | Sáng 07:30 / Chiều 17:26 / Tối 20:30, xoay vòng giờ | Morning / sunset / night, cycle time |
+| **`1` / `2` / `3`, `L`** | Sáng 07:30 / Chiều 17:26 / Tối 20:30, chuyển timelapse ~4,5 giây, xoay vòng giờ | Morning / sunset / night with a ~4.5s timelapse transition, cycle time |
 | **`5` / `6` / `7` / `8`** | Nhảy khu vực 2F Ke ga / 1F Sảnh vé / Cầu bộ hành / Đường phố G | Jump to platform / concourse / skybridge / street |
 | **`Shift`** | Đi nhanh | Walk faster |
 | **`C`** | Ngồi thấp | Crouch |

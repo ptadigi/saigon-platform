@@ -6,7 +6,7 @@ import { type TimeOfDay, trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
-import { applySceneTime, illuminate } from './illumination'
+import { advanceSceneTime, applySceneTime, illuminate } from './illumination'
 import { createLivingSaigon } from './life'
 import { breeze, lightMaterials } from './materials'
 import { buildModels } from './model'
@@ -133,8 +133,8 @@ async function boot() {
   ui.bindPerf(() => perf.toggle())
   ui.syncPerf(showPerf)
 
-  function setTimeMode(mode: TimeOfDay) {
-    applySceneTime(scene, sun, mode)
+  function setTimeMode(mode: TimeOfDay, instant = false) {
+    applySceneTime(scene, sun, mode, instant)
     ui.syncTime(mode)
   }
 
@@ -159,7 +159,8 @@ async function boot() {
     ui.acknowledgeTravel()
     ui.display(0, transit.age.value, transit.future)
   }
-  win.__setTime = setTimeMode
+  // Verify script screenshots right after __setTime: keep it instant.
+  win.__setTime = (mode: TimeOfDay) => setTimeMode(mode, true)
   win.__setZone = (spot: TeleportSpotId) => walk.teleport(spot)
 
   function layout() {
@@ -196,6 +197,7 @@ async function boot() {
       return
     }
     elapsed += dt
+    advanceSceneTime(dt)
     transit.advance(dt, camera.position.z)
     breeze.value = elapsed
     ui.display(elapsed, transit.age.value, transit.future)

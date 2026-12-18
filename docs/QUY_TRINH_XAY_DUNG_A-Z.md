@@ -114,7 +114,7 @@ flowchart TD
 - Cảnh 2126 được dựng thành một bản riêng (`future.ts` biến đổi trước khi gộp), nên chuyển năm diễn ra tức thì.
 
 ### Bước 6: Ánh sáng và 3 chế độ thời gian
-- `daylight.ts` có 3 chế độ: **Sáng 07:30**, **Chiều 17:26**, **Tối 20:30**, phím 1/2/3 hoặc L để xoay vòng. Mỗi chế độ có hướng nắng, màu trời, mật độ sương mù và cường độ emissive riêng (đèn đường, cửa sổ, LED Landmark 81).
+- `daylight.ts` có 3 chế độ: **Sáng 07:30**, **Chiều 17:26**, **Tối 20:30**, phím 1/2/3 hoặc L để xoay vòng. Chuyển chế độ chạy hiệu ứng timelapse ~4,5 giây (smoothstep): toàn bộ uniform ánh sáng, hướng nắng quét vòng cung nâng cao giữa chừng, màu/mật độ sương mù, exposure và đồng hồ HUD nội suy từ trạng thái đang hiển thị sang đích — bấm đổi giữa chừng thì chuyển tiếp từ trạng thái hiện tại, không nhảy; `__setTime` của verify vẫn áp tức thì. Mỗi chế độ có hướng nắng, màu trời, mật độ sương mù và cường độ emissive riêng (đèn đường, cửa sổ, LED Landmark 81).
 - `probes.ts`: lưới GI 3D giải tích, mô phỏng ánh sáng lọt dưới mái, ánh sáng hắt từ granite và sông, ánh hoàng hôn phía tây.
 - `illumination.ts`: cubemap môi trường 256 px (PMREM) cho phản chiếu kim loại và kính.
 

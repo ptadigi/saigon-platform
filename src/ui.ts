@@ -1,4 +1,11 @@
-import { TIME_LABELS, type TimeOfDay, currentTimeOfDay } from './daylight'
+import {
+  TIME_LABELS,
+  type TimeOfDay,
+  clockPeriod,
+  currentTimeOfDay,
+  displayClock,
+  formatClock
+} from './daylight'
 import { isMobile } from './device'
 import { type TeleportSpotId, currentZoneLabel } from './nav'
 import { waterSSR } from './waterline'
@@ -110,6 +117,7 @@ export function stationUI(startInFuture: boolean) {
   let onTimeSelect: ((mode: TimeOfDay) => void) | undefined
   let onZoneSelect: ((spot: TeleportSpotId) => void) | undefined
   let lastZoneText = ''
+  let lastClockMinute = -1
   const travelKey = 'saigon.travelUsed'
   let travelUsed = false
   try {
@@ -131,7 +139,6 @@ export function stationUI(startInFuture: boolean) {
     btnMorning.setAttribute('aria-pressed', String(mode === 'morning'))
     btnSunset.setAttribute('aria-pressed', String(mode === 'sunset'))
     btnNight.setAttribute('aria-pressed', String(mode === 'night'))
-    if (loadClock) loadClock.textContent = TIME_LABELS[mode].timeStr
   }
 
   btnMorning.onclick = () => onTimeSelect?.('morning')
@@ -151,13 +158,18 @@ export function stationUI(startInFuture: boolean) {
     year.textContent = String(2026 + Math.round(age * 100))
     const lang = document.documentElement.lang === 'en' ? 'en' : 'vi'
     const mode = currentTimeOfDay.value
-    const meta = TIME_LABELS[mode]
-    era.textContent = age === 1 ? text.future : age === 0 ? meta[lang] : text.station
+    // HUD clock timelapses with the lighting: label follows the running
+    // clock, buttons (aria-pressed) already point at the destination.
+    const clockStr = formatClock(displayClock.minutes)
+    const periodName = TIME_LABELS[clockPeriod(displayClock.minutes)][lang].split(' · ')[0]
+    if (loadClock) loadClock.textContent = clockStr
+    era.textContent =
+      age === 1 ? text.future : age === 0 ? `${periodName} · ${clockStr}` : text.station
     const dest = future ? text.back : text.forward
     next.textContent = dest
     mobileCross.textContent = dest
     syncTimeButtons(mode)
-    const nowTitle = `${text.nowTitlePrefix} ${meta.timeStr} | ${lang === 'en' ? 'HCMC Metro' : 'Metro TP.HCM'}`
+    const nowTitle = `${text.nowTitlePrefix} ${clockStr} | ${lang === 'en' ? 'HCMC Metro' : 'Metro TP.HCM'}`
     const title = age >= 0.5 ? text.futureTitle : nowTitle
     if (document.title !== title) document.title = title
   }
@@ -252,6 +264,11 @@ export function stationUI(startInFuture: boolean) {
       line.setAttribute('aria-valuenow', String(Math.round(percent)))
     },
     display(t: number, value: number, target: boolean) {
+      const clockMinute = Math.round(displayClock.minutes)
+      if (clockMinute !== lastClockMinute) {
+        lastClockMinute = clockMinute
+        if (age === value && future === target) updateTime()
+      }
       if (age !== value || future !== target) {
         returnHint.classList.toggle('show', value === 1 && target && !travelUsed)
         finish = t + 2.15

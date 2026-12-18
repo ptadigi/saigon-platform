@@ -27,13 +27,20 @@ import {
   vec4
 } from 'three/tsl'
 import {
+  TIME_MINUTES,
   TIME_PRESET_LIGHT,
+  type TimeLightState,
   type TimeOfDay,
+  applyTimeLightState,
+  cloneTimeLightState,
   cloudDarkU,
   cloudLitU,
+  copyTimeLightState,
   currentTimeOfDay,
+  displayClock,
+  displayedTimeLight,
+  lerpTimeLightState,
   photoMixU,
-  setTimePresetUniforms,
   skyHazeU,
   skyHorizonU,
   skyRadianceTSL,
@@ -44,7 +51,8 @@ import {
   sunDir,
   sunDirU,
   sunDiscColU,
-  sunDiscGainU
+  sunDiscGainU,
+  timePresetState
 } from './daylight'
 import { isMobile } from './device'
 import { breeze } from './materials'
@@ -184,17 +192,87 @@ function reflectionTarget() {
   return target
 }
 
-export function applySceneTime(scene: T.Scene, sun: T.DirectionalLight, mode: TimeOfDay): void {
-  setTimePresetUniforms(mode)
-  const cfg = TIME_PRESET_LIGHT[mode]
-  sun.position.copy(cfg.sunVec).multiplyScalar(120)
-  sun.color.copy(cfg.sunCol)
-  scene.environmentIntensity = cfg.envIntensity
-  if (scene.fog instanceof T.FogExp2) {
-    scene.fog.color.copy(cfg.fogCol)
-    scene.fog.density = cfg.fogDensity
+// Timelapse time-of-day transition: pressing 1/2/3, L or a HUD button sweeps
+// every lighting uniform, the sun arc, fog and the HUD clock from the state
+// currently on screen to the destination preset over ~4.5s (smoothstep)
+// instead of snapping. currentTimeOfDay holds the destination from the first
+// frame (HUD aria-pressed + L cycling follow it); displayedTimeLight holds
+// what is actually rendered, so interrupting mid-sweep re-aims from the
+// visible state with no jump.
+export const TIME_TRANSITION_SECONDS = 4.5
+
+let presentScene: T.Scene | undefined
+let presentSun: T.DirectionalLight | undefined
+let appliedOnce = false
+let transition:
+  | { from: TimeLightState; to: TimeLightState; fromMinutes: number; toMinutes: number; elapsed: number }
+  | undefined
+
+function writeDisplayedTime(): void {
+  if (!presentScene || !presentSun) return
+  applyTimeLightState(displayedTimeLight)
+  presentSun.position.copy(displayedTimeLight.sunVec).multiplyScalar(120)
+  presentSun.color.copy(displayedTimeLight.sunCol)
+  presentScene.environmentIntensity = displayedTimeLight.envIntensity
+  if (presentScene.fog instanceof T.FogExp2) {
+    presentScene.fog.color.copy(displayedTimeLight.fogCol)
+    presentScene.fog.density = displayedTimeLight.fogDensity
   }
-  sun.shadow.needsUpdate = true
+}
+
+export function applySceneTime(
+  scene: T.Scene,
+  sun: T.DirectionalLight,
+  mode: TimeOfDay,
+  instant = false
+): void {
+  presentScene = scene
+  presentSun = sun
+  if (instant || !appliedOnce) {
+    // Boot and the verify script (__setTime) apply immediately.
+    appliedOnce = true
+    transition = undefined
+    currentTimeOfDay.value = mode
+    copyTimeLightState(displayedTimeLight, timePresetState(mode))
+    displayClock.minutes = TIME_MINUTES[mode]
+    displayClock.active = false
+    writeDisplayedTime()
+    sun.shadow.needsUpdate = true
+    return
+  }
+  if (mode === currentTimeOfDay.value) return // already there / already heading there
+  transition = {
+    from: cloneTimeLightState(displayedTimeLight),
+    to: timePresetState(mode),
+    fromMinutes: displayClock.minutes,
+    toMinutes: TIME_MINUTES[mode],
+    elapsed: 0
+  }
+  currentTimeOfDay.value = mode
+  displayClock.active = true
+}
+
+// Called once per frame from main.ts. Shadow maps are manual
+// (autoUpdate=false), so flag needsUpdate every frame while the sun sweeps;
+// once settled the shadow map goes back to updating only on demand.
+export function advanceSceneTime(dt: number): void {
+  if (!transition || !presentSun) return
+  transition.elapsed += dt
+  const t = Math.min(1, transition.elapsed / TIME_TRANSITION_SECONDS)
+  const e = t * t * (3 - 2 * t) // smoothstep
+  lerpTimeLightState(displayedTimeLight, transition.from, transition.to, e)
+  displayClock.minutes =
+    transition.fromMinutes + (transition.toMinutes - transition.fromMinutes) * e
+  writeDisplayedTime()
+  presentSun.shadow.needsUpdate = true
+  if (t >= 1) {
+    copyTimeLightState(displayedTimeLight, transition.to)
+    displayClock.minutes = transition.toMinutes
+    displayClock.active = false
+    transition = undefined
+    writeDisplayedTime()
+    presentSun.shadow.needsUpdate = true
+  }
 }
 
 export async function illuminate(
@@ -216,13 +294,14 @@ export async function illuminate(
       fog.density = 0.0036
       return
     }
-    const cfg = TIME_PRESET_LIGHT[currentTimeOfDay.value]
     const fade = transit.field.value.y
-    fog.color.lerpColors(cfg.fogCol, night, fade)
-    fog.density = cfg.fogDensity + 0.002 * fade
+    fog.color.lerpColors(displayedTimeLight.fogCol, night, fade)
+    fog.density = displayedTimeLight.fogDensity + 0.002 * fade
   }
 
+  if (!future) presentScene = scene
   const sun = new T.DirectionalLight(future ? summerPower : initCfg.sunCol, 1)
+  if (!future) presentSun = sun
   sun.position.copy(future ? summerSun : initCfg.sunVec).multiplyScalar(120)
   sun.castShadow = true
   const { shadow } = sun
