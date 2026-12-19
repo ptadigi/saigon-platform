@@ -29,10 +29,10 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
   * Cấu trúc **2 sân ga đảo – 4 làn ray trên cao** (`src/deck.ts`, `src/rails.ts`); chỉ **ke ga 2 (đi Bến Thành) và ke ga 3 (đi Suối Tiên)** ở hai làn ray trong khai thác, ke 1 và 4 là làn ngoài chờ kết nối Metro số 5.
   * **Mái vòm thép ống uốn cong màu trắng phủ màng sợi thủy tinh phủ nhựa** (vật liệu xuất xứ Nhật Bản theo VnExpress), có đường seam chia panel lớn và các cặp cột nghiêng chữ V lớn ngoài mặt tiền (`src/canopy.ts`).
   * Hệ thống **cửa chắn sân ga nửa chiều cao (PSD)**, gạch dẫn hướng vàng cho người khiếm thị, cầu thang, thang cuốn và thang máy nối ke ga 2F xuống sảnh vé 1F và đường phố tầng G.
-  * Hệ thống **biển báo song ngữ Việt / Anh**, bảng LED lịch tàu `L1 Bến Thành` / `L1 BX Suối Tiên`, bảng chỉ dẫn lối ra màu vàng, sơ đồ 14 ga tuyến Metro số 1, máy bán nước và ghế chờ inox (`src/station.ts`).
+  * Hệ thống **biển báo song ngữ Việt / Anh**, bảng LED lịch tàu sống `L1 Bến Thành` / `L1 BX Suối Tiên` (chuyến kế tiếp, đếm ngược, trạng thái tàu), bảng chỉ dẫn lối ra màu vàng, sơ đồ 14 ga tuyến Metro số 1, máy bán nước và ghế chờ inox (`src/station.ts`).
 * **Cảnh quan Sài Gòn & Đoàn tàu Hitachi (`src/city.ts`, `src/train.ts`)**:
   * Đường chân trời với **Landmark 81**, **Vinhomes Central Park**, **Bitexco**, **Sông Sài Gòn**, **Cầu Sài Gòn**, đại lộ Điện Biên Phủ / Võ Nguyên Giáp và **cầu bộ hành** nối hai phía đường.
-  * Đoàn tàu **Hitachi Metro số 1 (3 toa màu xanh dương – trắng)** chạy ngang sân ga kèm âm thanh khớp ray stereo.
+  * Đoàn tàu **Hitachi Metro số 1 (3 toa màu xanh dương – trắng)** chạy theo **biểu đồ thật áp dụng 02/12/2026** (Quyết định 1848/QĐ-TTQLGTCC 01/12/2026, đến hết 31/12/2026): đồng hồ cảnh chạy x60 từ giờ preset, tàu hai chiều vào ke 2/ke 3 đúng phút lịch qua Tân Cảng, PSD mở/đóng đồng bộ, bảng LED ở ke ga và sảnh hiện chuyến kế tiếp thật; nguồn lịch, phần suy ra và giới hạn tại [`docs/LICH_TAU.md`](docs/LICH_TAU.md).
 * **Chuyển đổi niên đại `2026` ⇄ `2126` (`T`) & Phản chiếu nước (`F`)**:
   * Bấm **`T`** để kích hoạt sóng chuyển thời gian (`src/chronology.ts`) biến nhà ga thành khung cảnh 100 năm sau: mái bạt rách đón nắng nhiệt đới, đoàn tàu Hitachi phủ rêu nằm yên giữa lòng ray ngập nước, **rễ cây đa**, dây leo, dương xỉ, **lục bình trôi**, đàn cá bơi (`src/future.ts`).
   * Bấm **`F`** ở năm `2126` để chuyển đổi tức thì giữa phản chiếu mặt nước **SSR** (Screen-Space Reflections) và **Planar** (gương phẳng theo thời gian thực), kèm gợn sóng bước chân tương tác (`src/water.ts`, `src/waterline.ts`).

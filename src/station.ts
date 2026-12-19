@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { clockBoardMaterial, pidBoardMaterial } from './boards'
 import { blockAt } from './nav'
 import { block, box, label, paint, rod, signFaceDepth, slab } from './parts'
 import { photoTexture, posterTexture } from './textures'
@@ -102,7 +103,7 @@ function stationSignMat(trackNum: 1 | 2 | 3 | 4, destVi: string, destEn: string,
     ctx.font = 'bold 26px "DejaVu Sans", sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    ctx.fillText(`TUYẾN METRO SỐ 1  ·  KÈ GA ${trackNum}`, 34, 28)
+    ctx.fillText(`TUYẾN METRO SỐ 1  ·  KE GA ${trackNum}`, 34, 28)
     ctx.textAlign = 'right'
     ctx.fillText(`LINE 1 · PLATFORM ${trackNum}`, 990, 28)
 
@@ -126,7 +127,7 @@ function stationSignMat(trackNum: 1 | 2 | 3 | 4, destVi: string, destEn: string,
     ctx.fillText('Ga Tân Cảng', 206, 132)
     ctx.fillStyle = '#475569'
     ctx.font = 'bold 30px "DejaVu Sans", sans-serif'
-    ctx.fillText(`Kè ga ${trackNum}: ${destVi}  ·  ${destEn}`, 208, 196)
+    ctx.fillText(`Ke ga ${trackNum}: ${destVi}  ·  ${destEn}`, 208, 196)
 
     ctx.fillStyle = '#e2e8f0'
     ctx.fillRect(0, 244, 1024, 56)
@@ -151,7 +152,7 @@ function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
     ctx.font = 'bold 26px "DejaVu Sans", sans-serif'
     ctx.textBaseline = 'middle'
     ctx.textAlign = 'left'
-    ctx.fillText(`TUYẾN METRO SỐ 1  ·  KÈ GA ${trackNum}`, 34, 28)
+    ctx.fillText(`TUYẾN METRO SỐ 1  ·  KE GA ${trackNum}`, 34, 28)
     ctx.textAlign = 'right'
     ctx.fillText(`LINE 1 · PLATFORM ${trackNum}`, 990, 28)
 
@@ -172,7 +173,7 @@ function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
     ctx.fillStyle = '#334155'
     ctx.textAlign = 'left'
     ctx.font = 'bold 58px "DejaVu Sans", sans-serif'
-    ctx.fillText('Kè ga chưa khai thác', 206, 132)
+    ctx.fillText('Ke ga chưa khai thác', 206, 132)
     ctx.fillStyle = '#64748b'
     ctx.font = 'bold 27px "DejaVu Sans", sans-serif'
     ctx.fillText('Dự phòng tuyến Metro số 5  ·  Platform not in use', 208, 196)
@@ -182,7 +183,7 @@ function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
     ctx.fillStyle = '#1e293b'
     ctx.font = 'bold 25px "DejaVu Sans", sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`Vui lòng dùng kè ga ${usePlatform}  ·  Please use Platform ${usePlatform}`, 512, 273)
+    ctx.fillText(`Vui lòng dùng ke ga ${usePlatform}  ·  Please use Platform ${usePlatform}`, 512, 273)
   }, 0.5)
 }
 
@@ -273,12 +274,34 @@ function stationNameBoardMat(
   }, 0.55)
 }
 
+// A standing board is read from both sides, and the two faces mirror each
+// other along Z: on the -X face (ry=-PI/2) canvas-left points to -Z, while
+// on the +X face (ry=+PI/2) canvas-left points to +Z. One shared material
+// therefore puts the neighbouring stations (and the arrow) backwards on
+// one face, so each face gets its own material derived from geography:
+// negZ/posZ are the stations lying toward -Z/+Z, next is the one the
+// travel-direction arrow must point to.
+type AdjacentStation = readonly [vi: string, en: string, code: string]
+
+function stationNameBoardMats(
+  negZ: AdjacentStation,
+  posZ: AdjacentStation,
+  next: 'negZ' | 'posZ'
+): { negX: T.Material; posX: T.Material } {
+  return {
+    // -X face: canvas left = -Z, canvas right = +Z
+    negX: stationNameBoardMat(...negZ, ...posZ, next === 'negZ' ? -1 : 1),
+    // +X face: canvas left = +Z, canvas right = -Z
+    posX: stationNameBoardMat(...posZ, ...negZ, next === 'posZ' ? -1 : 1)
+  }
+}
+
 function stationNameBoard(
   parent: T.Group,
   x: number,
   z: number,
   worldX: number,
-  mat: T.Material
+  mats: { negX: T.Material; posX: T.Material }
 ) {
   block(worldX, z, 0.34, 2.8)
   const g = group(parent, x, 0, z)
@@ -287,7 +310,7 @@ function stationNameBoard(
   }
   box(g, signNavy, 0, 1.68, 0, 0.1, 1.14, 2.68)
   for (const s of [-1, 1]) {
-    const face = box(g, mat, s * 0.056, 1.68, 0, 2.56, 1.05, 0.01, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
+    const face = box(g, s > 0 ? mats.posX : mats.negX, s * 0.056, 1.68, 0, 2.56, 1.05, 0.01, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2, 0)
     Object.assign(face.material, signFaceDepth)
   }
 }
@@ -307,76 +330,6 @@ function infoCounterSignMat() {
     ctx.textBaseline = 'middle'
     ctx.fillText('?', 128, 136)
   }, 0.8)
-}
-
-function pidBoardMat(towardBenThanh: boolean) {
-  const m = label(1024, 280, ctx => {
-    ctx.fillStyle = '#0b1116'
-    ctx.fillRect(0, 0, 1024, 280)
-    ctx.fillStyle = '#0077c8'
-    ctx.fillRect(0, 0, 1024, 58)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 28px "DejaVu Sans", sans-serif'
-    ctx.textBaseline = 'middle'
-    ctx.textAlign = 'left'
-    ctx.fillText(
-      towardBenThanh ? 'HƯỚNG BẾN THÀNH  ·  TO BEN THANH' : 'HƯỚNG BẾN XE SUỐI TIÊN  ·  TO SUOI TIEN',
-      28,
-      30
-    )
-    ctx.textAlign = 'right'
-    ctx.font = 'bold 28px ui-monospace, Consolas, monospace'
-    ctx.fillText('17:26', 994, 30)
-
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#fbbf24'
-    ctx.font = 'bold 46px "DejaVu Sans", sans-serif'
-    ctx.fillText(towardBenThanh ? '01  L1  Ga Bến Thành' : '01  L1  BX Suối Tiên', 32, 128)
-    ctx.textAlign = 'right'
-    ctx.fillStyle = '#4ade80'
-    ctx.font = 'bold 44px "DejaVu Sans", sans-serif'
-    ctx.fillText(towardBenThanh ? '1 phút · Sắp đến' : '3 phút', 990, 128)
-
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#cbd5e1'
-    ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
-    ctx.fillText(towardBenThanh ? '02  L1  Ga Bến Thành' : '02  L1  BX Suối Tiên', 32, 214)
-    ctx.textAlign = 'right'
-    ctx.fillStyle = '#94a3b8'
-    ctx.fillText(towardBenThanh ? '7 phút (17:33)' : '9 phút (17:35)', 990, 214)
-
-    ctx.fillStyle = 'rgba(2, 6, 14, 0.45)'
-    for (let x = 0; x < 1024; x += 5) ctx.fillRect(x, 60, 1.5, 220)
-    for (let y = 60; y < 280; y += 5) ctx.fillRect(0, y, 1024, 1.5)
-  }, 1.45)
-  m.userData.screen = true
-  m.userData.noAtlas = true
-  return m
-}
-
-function digitalClockMat() {
-  const m = label(512, 192, ctx => {
-    ctx.fillStyle = '#090d12'
-    ctx.fillRect(0, 0, 512, 192)
-    ctx.fillStyle = '#0077c8'
-    ctx.fillRect(0, 0, 512, 42)
-    ctx.fillStyle = '#f8fafc'
-    ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('HURC1  ·  L1-05 GA TÂN CẢNG', 256, 21)
-
-    ctx.fillStyle = '#38bdf8'
-    ctx.font = 'bold 76px ui-monospace, Consolas, monospace'
-    ctx.fillText('17:26:08', 256, 108)
-
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
-    ctx.fillText('TÀU ĐÚNG GIỜ · ON SCHEDULE', 256, 166)
-  }, 1.55)
-  m.userData.screen = true
-  m.userData.noAtlas = true
-  return m
 }
 
 // Real platform exit signs are plain yellow boards with black text (V24-04)
@@ -1092,7 +1045,7 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
     ctx.font = 'bold 34px "DejaVu Sans", sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText('↑ LÊN KÈ GA 2F (2·3)   |   CẦU BỘ HÀNH ⇄   |   LỐI RA G ↓', 512, 84)
+    ctx.fillText('↑ LÊN KE GA 2F (2·3)   |   CẦU BỘ HÀNH ⇄   |   LỐI RA G ↓', 512, 84)
     ctx.fillStyle = '#fde047'
     ctx.font = 'bold 26px "DejaVu Sans", sans-serif'
     ctx.fillText('PLATFORMS 2F  ·  PEDESTRIAN SKYBRIDGE  ·  STREET EXITS 1–4', 512, 166)
@@ -1111,7 +1064,7 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
   }
 }
 
-export function buildStation(scene: T.Group, oppositePlat: T.Group) {
+export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards = true) {
   const g = group(scene, 0, 0, 0)
   g.name = 'Ga Tân Cảng L1-05'
 
@@ -1121,28 +1074,17 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group) {
   const signT2 = stationSignMat(2, 'Đi Bến Thành', 'To Ben Thanh', 'Thảo Điền (L1-06)', 'Văn Thánh (L1-04)')
   const signT3 = stationSignMat(3, 'Đi Bến xe Suối Tiên', 'To Suoi Tien', 'Văn Thánh (L1-04)', 'Thảo Điền (L1-06)')
   const signT4 = closedPlatformSignMat(4, 3)
-  // Standing navy name boards: arrow points to the next station in travel direction
-  const nameBoardA = stationNameBoardMat(
-    'Công viên Văn Thánh',
-    'Van Thanh Park',
-    '04',
-    'Thảo Điền',
-    'Thao Dien',
-    '06',
-    -1
-  )
-  const nameBoardB = stationNameBoardMat(
-    'Thảo Điền',
-    'Thao Dien',
-    '06',
-    'Công viên Văn Thánh',
-    'Van Thanh Park',
-    '04',
-    -1
-  )
-  const pidSuoiTien = pidBoardMat(false)
-  const pidBenThanh = pidBoardMat(true)
-  const clockMat = digitalClockMat()
+  // Standing navy name boards (two face materials each, see
+  // stationNameBoardMats): Van Thanh (L1-04) lies toward -Z, Thao Dien
+  // (L1-06) toward +Z. Ke 2 runs Ben Thanh-bound (-Z), so its next station
+  // is Van Thanh; ke 3 runs Suoi Tien-bound (+Z), next is Thao Dien.
+  const vanThanh: AdjacentStation = ['Công viên Văn Thánh', 'Van Thanh Park', '04']
+  const thaoDien: AdjacentStation = ['Thảo Điền', 'Thao Dien', '06']
+  const nameBoardA = stationNameBoardMats(vanThanh, thaoDien, 'negZ')
+  const nameBoardB = stationNameBoardMats(vanThanh, thaoDien, 'posZ')
+  const pidSuoiTien = pidBoardMaterial('suoiTien', liveBoards)
+  const pidBenThanh = pidBoardMaterial('benThanh', liveBoards)
+  const clockMat = clockBoardMaterial(liveBoards)
   const exitBoard = exitBoardMat()
   const totemMat = hurc1TotemMat()
   const routeMap = line1MapMat()

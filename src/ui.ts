@@ -38,7 +38,8 @@ const messages = {
     webgpu: 'Không thể khởi động WebGPU hoặc WebGL 2 trên trình duyệt này.',
     hdr: 'Trình duyệt cần hỗ trợ đồ họa WebGL 2 hoặc WebGPU.',
     lost: 'Kết nối đồ họa GPU bị gián đoạn. Vui lòng tải lại trang.',
-    load: 'Không thể tải dữ liệu sân ga. Vui lòng tải lại trang.'
+    load: 'Không thể tải dữ liệu sân ga. Vui lòng tải lại trang.',
+    reload: 'Tải lại trang'
   },
   en: {
     controls: {
@@ -66,8 +67,9 @@ const messages = {
     back: 'Back to 2026',
     webgpu: 'Could not start WebGPU or WebGL 2 in this browser.',
     hdr: 'This scene requires a GPU with WebGL 2 or WebGPU support.',
-    lost: 'The graphics context was lost during startup. Reload the page.',
-    load: 'Could not load the station. Reload the page.'
+    lost: 'The graphics connection was lost. Reload the page.',
+    load: 'Could not load the station. Reload the page.',
+    reload: 'Reload page'
   }
 }
 
@@ -104,13 +106,14 @@ export function stationUI(startInFuture: boolean) {
   const cross = document.querySelector<HTMLButtonElement>('#cross')!
   const returnHint = document.getElementById('returnHint')!
   const loading = document.getElementById('loading')!
+  const reloadBtn = document.getElementById('reloadBtn') as HTMLButtonElement | null
+  if (reloadBtn) reloadBtn.onclick = () => location.reload()
   const line = loading.querySelector<HTMLElement>('.line')!
 
   let text = messages.vi
   let age = startInFuture ? 1 : 0
   let future = startInFuture
   let finish = 0
-  let crossed = startInFuture
   let failure: StartupError | 'load' | undefined
   let peekTimer = 0
   let onPerfToggle: (() => boolean) | undefined
@@ -153,8 +156,10 @@ export function stationUI(startInFuture: boolean) {
     reflections.hidden = age === 0
     timeGroup.hidden = age >= 0.5
     btnZoneStreet.hidden = age >= 0.5
-    if (age === 1) crossed = true
-    mobileCross.hidden = !crossed
+    // Mobile era switch is available from the start (2026 -> 2126 and
+    // back), not only after the first crossing. #touchUI itself stays
+    // hidden until ready + mobile, so this never shows on desktop.
+    mobileCross.hidden = false
     year.textContent = String(2026 + Math.round(age * 100))
     const lang = document.documentElement.lang === 'en' ? 'en' : 'vi'
     const mode = currentTimeOfDay.value
@@ -185,6 +190,7 @@ export function stationUI(startInFuture: boolean) {
     btnRestart.setAttribute('aria-label', text.touch.restart)
     btnPerf.setAttribute('aria-label', text.touch.perf)
     document.querySelector('canvas')!.setAttribute('aria-label', text.canvas)
+    if (reloadBtn) reloadBtn.textContent = text.reload
     updateTime()
     if (failure) {
       document.getElementById('status')!.textContent =
@@ -201,8 +207,9 @@ export function stationUI(startInFuture: boolean) {
       document.body.classList.add('ready')
     },
     resetCrossing() {
-      crossed = false
-      mobileCross.hidden = true
+      // Restart returns to 2026 but must not take the mobile era
+      // switch away: keep it visible, label re-syncs via display().
+      mobileCross.hidden = false
     },
     acknowledgeTravel() {
       if (travelUsed) return
@@ -282,6 +289,12 @@ export function stationUI(startInFuture: boolean) {
       if (failure instanceof StartupError && failure.reason === 'lost') return
       failure = error instanceof StartupError ? error : 'load'
       loading.classList.add('failed')
+      // Fatal after ready too (e.g. GPU device lost mid-session):
+      // drop .ready so HUD/touch UI hide and the error overlay —
+      // forced visible by #loading.failed CSS — is what the visitor
+      // sees, with a working reload button.
+      document.body.classList.remove('ready')
+      if (reloadBtn) reloadBtn.hidden = false
       localize()
     }
   }

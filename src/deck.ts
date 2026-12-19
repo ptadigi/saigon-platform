@@ -459,12 +459,17 @@ function buildWellGuardrail(
   }
 }
 
+// operatingSide: which island edge serves an operating platform (-1 = -X
+// edge, +1 = +X edge). Only that edge gets boarding decals and the red
+// safety line; the closed outer platforms (ke 1/4, reserved for Line 5)
+// have neither.
 function buildIslandSlab(
   renderParent: T.Group,
   worldCX: number,
   width: number,
   length: number,
   holes: NavHole[],
+  operatingSide: -1 | 1,
   localCX = worldCX
 ) {
   const halfW = width * 0.5
@@ -493,17 +498,22 @@ function buildIslandSlab(
     // Yellow tactile warning strip inboard of PSD line (x_edge ± 0.72m -> PSD at ±0.12m, tactile at ±0.72m)
     const tacX = localCX + s * (halfW - 0.72)
     box(renderParent, tactilePhotoMat, tacX, 0.005, 0, 0.36, 0.012, length - 1.2)
-    // Red safety line just inboard of the tactile strip (W-07)
-    box(renderParent, safetyRedLine, localCX + s * (halfW - 1.02), 0.006, 0, 0.08, 0.008, length - 1.2)
+    // Red safety line just inboard of the tactile strip (W-07), operating edge only
+    if (s === operatingSide) {
+      box(renderParent, safetyRedLine, localCX + s * (halfW - 1.02), 0.006, 0, 0.08, 0.008, length - 1.2)
+    }
     for (const cOff of [-0.1, -0.034, 0.034, 0.1]) {
       box(renderParent, tactileYellow, tacX + cOff, 0.012, 0, 0.016, 0.004, length - 1.6)
     }
 
-    // 28 PSD boarding/alighting floor decals at z = -60.75 + i * 4.5
-    const decalX = localCX + s * (halfW - 0.56)
-    for (let i = 0; i < 28; i++) {
-      const bz = -60.75 + i * 4.5
-      box(renderParent, boardingDecalMat, decalX, 0.004, bz, 0.62, 0.004, 1.55, 0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0)
+    // 28 PSD boarding/alighting floor decals at z = -60.75 + i * 4.5,
+    // operating edge only (none on closed ke 1/4)
+    if (s === operatingSide) {
+      const decalX = localCX + s * (halfW - 0.56)
+      for (let i = 0; i < 28; i++) {
+        const bz = -60.75 + i * 4.5
+        box(renderParent, boardingDecalMat, decalX, 0.004, bz, 0.62, 0.004, 1.55, 0, s > 0 ? -Math.PI / 2 : Math.PI / 2, 0)
+      }
     }
 
     // Slotted rainwater drainage channel inboard of tactile strip
@@ -768,7 +778,7 @@ export function buildDeck(root: T.Group) {
   ]
 
   // 2F Platform A (East Island: x = 0, w = 8.7m, l = 136m)
-  buildIslandSlab(root, 0, 8.7, 136.0, platAHoles)
+  buildIslandSlab(root, 0, 8.7, 136.0, platAHoles, -1) // ke 2 operating (-X edge), ke 1 closed
 
   // Continuous y = -1.28m prestressed concrete viaduct box-girder deck across all 4 tracks & both islands
   buildViaductBoxGirder(root, [...platAHoles, ...platBHoles])
@@ -886,7 +896,7 @@ export function opposite(root: T.Group) {
   ]
 
   // 2F Platform B (West Island: x = -16.8, w = 8.7m, l = 136m)
-  buildIslandSlab(opp, -16.8, 8.7, 136.0, platBHoles, 0)
+  buildIslandSlab(opp, -16.8, 8.7, 136.0, platBHoles, 1, 0) // ke 3 operating (+X edge), ke 4 closed
 
   // Platform B Vertical Circulation (2F <-> 1F): Stair #3 & #4, Escalator #3, Elevator #2
   buildFlightStair(opp, -0.95, 1.56, -8.5, 0.0, -20.5, -5.4, 26)

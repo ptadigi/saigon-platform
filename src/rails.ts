@@ -599,8 +599,10 @@ export function buildRails(root: T.Group, includeStopLeaves = true) {
   for (let i = 0; i < PSD_COUNT; i++) {
     const z = PSD_FIRST_Z + i * PSD_STEP_Z
     const isStopBay = i >= PSD_STOP_START_IDX && i < PSD_STOP_START_IDX + 12
-    for (const [px, facing, isPlatA, inUse] of psdEdges) {
-      const includeLeaves = includeStopLeaves || !isPlatA || !isStopBay
+    for (const [px, facing, , inUse] of psdEdges) {
+      // Present: stop-bay leaves on operating ke 2/3 are animated in life.ts;
+      // closed ke 1/4 keep static leaves. Future keeps everything static.
+      const includeLeaves = includeStopLeaves || !inUse || !isStopBay
       buildPSDBay(root, px, z, facing, i, art, includeLeaves, inUse)
       box(root, strobeAmber, px, 1.29, z - 1.18, 0.06, 0.032, 0.09)
       box(root, strobeAmber, px, 1.29, z + 1.18, 0.06, 0.032, 0.09)

@@ -56,6 +56,7 @@ import {
 } from './daylight'
 import { isMobile } from './device'
 import { breeze } from './materials'
+import { sceneClock } from './schedule'
 import { gpuReady, uploadCanvases } from './startup'
 import { transit } from './transit'
 
@@ -241,11 +242,29 @@ export function applySceneTime(
     return
   }
   if (mode === currentTimeOfDay.value) return // already there / already heading there
+  // The clock always timelapses forward. Interrupting a sweep that
+  // already crossed midnight leaves displayClock.minutes >= 1440: bank
+  // those whole days into the scene calendar (sceneClock.dayOffset,
+  // which the x60 clock and the timetable share) so minutes stay
+  // in-day and the date does not slip back.
+  let fromMinutes = displayClock.minutes
+  const sweptDays = Math.floor(fromMinutes / 1440)
+  if (sweptDays > 0) {
+    sceneClock.dayOffset += sweptDays
+    fromMinutes -= sweptDays * 1440
+    displayClock.minutes = fromMinutes
+    sceneClock.minutes = fromMinutes
+  }
+  // A destination earlier than the displayed time is tomorrow's
+  // occurrence: night 20:30 -> morning 07:30 sweeps forward through
+  // midnight (07:30 + 1440) instead of running the clock backwards.
+  let toMinutes = TIME_MINUTES[mode]
+  while (toMinutes < fromMinutes) toMinutes += 1440
   transition = {
     from: cloneTimeLightState(displayedTimeLight),
     to: timePresetState(mode),
-    fromMinutes: displayClock.minutes,
-    toMinutes: TIME_MINUTES[mode],
+    fromMinutes,
+    toMinutes,
     elapsed: 0
   }
   currentTimeOfDay.value = mode
@@ -267,7 +286,16 @@ export function advanceSceneTime(dt: number): void {
   presentSun.shadow.needsUpdate = true
   if (t >= 1) {
     copyTimeLightState(displayedTimeLight, transition.to)
-    displayClock.minutes = transition.toMinutes
+    // Land on the new day: unwrap whole days swept past midnight into
+    // sceneClock.dayOffset and set both clocks together, so the HUD
+    // clock, the x60 scene clock and the timetable all agree on the
+    // date. (Leaving sceneClock.minutes >= 1440 would also wrap in
+    // advanceSceneClock, but normalising only the display clock here
+    // would make that wrap double-count the day.)
+    const sweptDays = Math.floor(transition.toMinutes / 1440)
+    if (sweptDays > 0) sceneClock.dayOffset += sweptDays
+    displayClock.minutes = transition.toMinutes - sweptDays * 1440
+    sceneClock.minutes = displayClock.minutes
     displayClock.active = false
     transition = undefined
     writeDisplayedTime()

@@ -104,38 +104,47 @@ async function loadWebP(
 
 export async function preloadTextures() {
   const loader = new T.TextureLoader()
+  // Every load is tolerant: one missing/broken file must not reject the
+  // whole preload and stall boot. Consumers already fall back when a
+  // texture is absent — surfaceMap() procedural, normalMap() null,
+  // skyTexture() procedural panorama, posterTexture() concrete,
+  // pbrMaps()/photoTexture() null (material keeps its base look).
+  const tolerant = (p: Promise<T.Texture>) => p.catch(() => null)
   await Promise.all([
-    loadWebP(loader, 'granite_diff', 'textures/granite_diff.webp', true, true),
-    loadWebP(loader, 'granite_norm', 'textures/granite_norm.webp', false, true),
-    loadWebP(loader, 'concrete_diff', 'textures/concrete_diff.webp', true, true),
-    loadWebP(loader, 'concrete_norm', 'textures/concrete_norm.webp', false, true),
-    loadWebP(loader, 'asphalt_diff', 'textures/asphalt_diff.webp', true, true),
-    loadWebP(loader, 'asphalt_norm', 'textures/asphalt_norm.webp', false, true),
-    loadWebP(loader, 'moss_diff', 'textures/moss_diff.webp', true, true),
-    loadWebP(loader, 'rust_diff', 'textures/rust_diff.webp', true, true),
-    loadWebP(loader, 'sky_sunset', 'textures/saigon_sunset_sky.webp', true, false).then(t => {
-      t.wrapS = T.RepeatWrapping
-      t.wrapT = T.ClampToEdgeWrapping
-      return t
-    }),
-    loadWebP(loader, 'sky_summer', 'textures/saigon_monsoon_sky.webp', true, false).then(t => {
-      t.wrapS = T.RepeatWrapping
-      t.wrapT = T.ClampToEdgeWrapping
-      return t
-    }),
-    loadWebP(loader, 'poster_metro', 'station/poster_metro.webp', true, false),
-    loadWebP(loader, 'poster_caphe', 'station/poster_caphe.webp', true, false),
+    tolerant(loadWebP(loader, 'granite_diff', 'textures/granite_diff.webp', true, true)),
+    tolerant(loadWebP(loader, 'granite_norm', 'textures/granite_norm.webp', false, true)),
+    tolerant(loadWebP(loader, 'concrete_diff', 'textures/concrete_diff.webp', true, true)),
+    tolerant(loadWebP(loader, 'concrete_norm', 'textures/concrete_norm.webp', false, true)),
+    tolerant(loadWebP(loader, 'asphalt_diff', 'textures/asphalt_diff.webp', true, true)),
+    tolerant(loadWebP(loader, 'asphalt_norm', 'textures/asphalt_norm.webp', false, true)),
+    tolerant(loadWebP(loader, 'moss_diff', 'textures/moss_diff.webp', true, true)),
+    tolerant(loadWebP(loader, 'rust_diff', 'textures/rust_diff.webp', true, true)),
+    tolerant(
+      loadWebP(loader, 'sky_sunset', 'textures/saigon_sunset_sky.webp', true, false).then(t => {
+        t.wrapS = T.RepeatWrapping
+        t.wrapT = T.ClampToEdgeWrapping
+        return t
+      })
+    ),
+    tolerant(
+      loadWebP(loader, 'sky_summer', 'textures/saigon_monsoon_sky.webp', true, false).then(t => {
+        t.wrapS = T.RepeatWrapping
+        t.wrapT = T.ClampToEdgeWrapping
+        return t
+      })
+    ),
+    tolerant(loadWebP(loader, 'poster_metro', 'station/poster_metro.webp', true, false)),
+    tolerant(loadWebP(loader, 'poster_caphe', 'station/poster_caphe.webp', true, false)),
     // Real-photo textures extracted from docs/refs-tancang (see docs/PHOTO_TEXTURES.md).
-    // Loaded tolerantly: a missing file falls back to the procedural/PBR material.
     ...Object.entries(PHOTO_SOURCES).map(([name, file]) =>
-      loadWebP(loader, `photo_${name}`, `textures/photo/${file}`, true, PHOTO_TILE.has(name as PhotoName)).catch(
-        () => null
+      tolerant(
+        loadWebP(loader, `photo_${name}`, `textures/photo/${file}`, true, PHOTO_TILE.has(name as PhotoName))
       )
     ),
     ...Object.entries(PBR_SOURCES).flatMap(([name, id]) => [
-      loadWebP(loader, `pbr_${name}_diff`, `textures/pbr/${id}_diff.webp`, true, true),
-      loadWebP(loader, `pbr_${name}_nor`, `textures/pbr/${id}_nor_gl.webp`, false, true),
-      loadWebP(loader, `pbr_${name}_rough`, `textures/pbr/${id}_rough.webp`, false, true)
+      tolerant(loadWebP(loader, `pbr_${name}_diff`, `textures/pbr/${id}_diff.webp`, true, true)),
+      tolerant(loadWebP(loader, `pbr_${name}_nor`, `textures/pbr/${id}_nor_gl.webp`, false, true)),
+      tolerant(loadWebP(loader, `pbr_${name}_rough`, `textures/pbr/${id}_rough.webp`, false, true))
     ])
   ])
 }
@@ -166,23 +175,19 @@ const PBR_SOURCES = {
 const PHOTO_SOURCES = {
   facade_band: 'facade_band.webp',
   facade_glass: 'facade_glass.webp',
-  station_sign: 'station_sign.webp',
   entrance_sign: 'entrance_sign.webp',
   membrane: 'membrane.webp',
-  membrane_seam: 'membrane_seam.webp',
   skybridge_roof: 'skybridge_roof.webp',
   psd_panel: 'psd_panel.webp',
   psd_door: 'psd_door.webp',
   afc_front: 'afc_front.webp',
   afc_side: 'afc_side.webp',
-  tvm_front: 'tvm_front.webp',
   info_counter: 'info_counter.webp',
   gate_sign: 'gate_sign.webp',
   floor_platform: 'floor_platform.webp',
   floor_concourse: 'floor_concourse.webp',
   floor_plaza: 'floor_plaza.webp',
   column_clad: 'column_clad.webp',
-  column_platform: 'column_platform.webp',
   tactile: 'tactile.webp'
 } as const
 
@@ -192,7 +197,6 @@ const PHOTO_TILE = new Set<PhotoName>([
   'facade_band',
   'facade_glass',
   'membrane',
-  'membrane_seam',
   'skybridge_roof',
   'psd_panel',
   'afc_side',
@@ -200,7 +204,6 @@ const PHOTO_TILE = new Set<PhotoName>([
   'floor_concourse',
   'floor_plaza',
   'column_clad',
-  'column_platform',
   'tactile'
 ])
 

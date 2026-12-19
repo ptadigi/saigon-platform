@@ -101,7 +101,10 @@ function maxRectsPack(items: { tex: T.CanvasTexture; w: number; h: number }[]) {
 }
 
 function packAtlasTextures(textures: T.CanvasTexture[]) {
-  const fresh = textures.filter(t => !slotCache.has(t))
+  // The same texture can be shared by many meshes; pack each unique
+  // texture once, otherwise it is placed (and drawn) repeatedly and the
+  // slot cache keeps only the last placement.
+  const fresh = [...new Set(textures)].filter(t => !slotCache.has(t))
   if (!fresh.length) return
   const pages = maxRectsPack(
     fresh.map(tex => {
@@ -209,6 +212,24 @@ function isAtlasCandidate(mat: T.Material, geo: T.BufferGeometry): mat is T.Mesh
   return hasClampedUVs(geo)
 }
 
+// Fallback when mergeGeometries returns null (attribute mismatch etc.):
+// keep the original meshes, with their original material/geometry, as
+// passthrough clones in world space instead of dropping them silently.
+function addPassthroughFallback(out: T.Group, meshes: T.Mesh[], context: string) {
+  console.warn(
+    `[batch] mergeGeometries returned null for ${context} group of ${meshes.length} mesh(es); keeping original meshes unbatched`
+  )
+  for (const m of meshes) {
+    const clone = new T.Mesh(m.geometry, m.material)
+    clone.applyMatrix4(m.matrixWorld)
+    clone.castShadow = m.castShadow
+    clone.receiveShadow = m.receiveShadow
+    clone.renderOrder = m.renderOrder
+    clone.userData = { ...m.userData }
+    out.add(clone)
+  }
+}
+
 export async function batchScene(root: T.Group) {
   root.updateMatrixWorld(true)
   const out = new T.Group()
@@ -312,6 +333,12 @@ export async function batchScene(root: T.Group) {
       batch.castShadow = grp.castShadow
       batch.receiveShadow = true
       out.add(batch)
+    } else {
+      addPassthroughFallback(
+        out,
+        grp.items.map(it => it.mesh),
+        'atlas'
+      )
     }
   }
 
@@ -359,6 +386,8 @@ export async function batchScene(root: T.Group) {
         batch.receiveShadow = grp.receiveShadow
         batch.renderOrder = grp.meshes[0].renderOrder
         out.add(batch)
+      } else {
+        addPassthroughFallback(out, grp.meshes, 'regular')
       }
     }
     if (++step % 20 === 0) await yieldPage()

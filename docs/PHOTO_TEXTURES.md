@@ -83,12 +83,13 @@ từng ảnh gốc trong `docs/refs-tancang/sources.md`. Màu hoàn thiện lấ
 - Chưa verify runtime/soi mắt trong cảnh (sáng/chiều/tối, timelapse, 2126,
   draws/tris thật) — VM không chạy được Chrome GPU.
 
-## ⚠️ Giấy phép — cần chốt trước khi phát hành
+## ⚠️ Giấy phép — đã chốt giữ repo public (19/12/2026)
 
 Texture phái sinh từ ảnh báo chí VnExpress (V24-03/04/05/07/08/09/10/11) đang
 nằm trong `public/textures/photo/` và **sẽ ship theo bản build**. Chính
 `docs/refs-tancang/sources.md` ghi ảnh báo chí "chỉ tham chiếu nội bộ, không
 tái sử dụng thương mại, không đưa vào sản phẩm phát hành". Việc trích xuất
-làm theo yêu cầu trực tiếp của anh Thành (19/12/2026); anh cần chốt giữ/gỡ
-trước khi deploy public hoặc đẩy repo. Texture từ Wikimedia (W-06/W-07/W-08,
-CC BY 4.0) cần ghi công tác giả theo `sources.md` khi phát hành.
+làm theo yêu cầu trực tiếp của anh Thành (19/12/2026); anh đã chốt giữ
+nguyên repo public như hiện tại ngày 19/12/2026, kể cả các texture phái
+sinh này — không gỡ. Texture từ Wikimedia (W-06/W-07/W-08, CC BY 4.0) cần
+ghi công tác giả theo `sources.md` khi phát hành.

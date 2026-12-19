@@ -707,6 +707,7 @@ type PersonSpec = {
   ry: number
   scale: number
   boardSide?: 1 | -1
+  boardDoor?: 'benThanh' | 'suoiTien'
   crossStartDir?: 1 | -1
 }
 
@@ -721,7 +722,7 @@ export function createLivingSaigon(
   const rnd = random(202605)
 
   // -------------------------------------------------------------------------
-  // 1. Synced Platform A PSDs (48 leaves) & Amber Warning LEDs
+  // 1. Synced PSDs on operating ke 2/3 (48 leaves) & amber warning LEDs
   // -------------------------------------------------------------------------
   const psdGlassMat = makeInstMat({
     color: 0xa2d6e8,
@@ -1081,7 +1082,7 @@ export function createLivingSaigon(
       phase: rnd() * Math.PI * 2,
       ry: (isEast ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 0.28,
       scale: 0.96 + rnd() * 0.08,
-      boardSide: isEast ? 1 : -1
+      ...(isEast ? {} : { boardSide: -1 as const, boardDoor: 'benThanh' as const })
     })
   }
   for (let i = 0; i < 10; i++) {
@@ -1123,7 +1124,8 @@ export function createLivingSaigon(
       speed: isWalk ? 1.05 + rnd() * 0.35 : 0,
       phase: rnd() * Math.PI * 2,
       ry: i < 4 ? Math.PI * 0.5 : -Math.PI * 0.5,
-      scale: 0.95 + rnd() * 0.09
+      scale: 0.95 + rnd() * 0.09,
+      ...(i < 4 && !isWalk ? { boardSide: 1 as const, boardDoor: 'suoiTien' as const } : {})
     })
   }
 
@@ -1386,7 +1388,7 @@ export function createLivingSaigon(
     const isVehRed = sigT >= 16
 
     // -----------------------------------------------------------------------
-    // A. Platform A Synced PSD Leaves & Amber Warning LEDs
+    // A. Synced PSD leaves on operating ke 2/3 & amber warning LEDs
     // -----------------------------------------------------------------------
     const movingA = doors.doorOpenA > 0.01 && doors.doorOpenA < 0.99
     const movingB = doors.doorOpenB > 0.01 && doors.doorOpenB < 0.99
@@ -1396,7 +1398,9 @@ export function createLivingSaigon(
     for (let k = 0; k < PSD_BAYS; k++) {
       const bayZ = PSD_FIRST_Z + (PSD_STOP_START_IDX + k) * PSD_STEP_Z
       for (const side of [0, 1] as const) {
-        const xEdge = side === 0 ? 4.23 : -4.23
+        // Operating edges only: ke 2 (Platform A inner, to Ben Thanh) and
+        // ke 3 (Platform B inner, to Suoi Tien); ke 1/4 leaves stay static.
+        const xEdge = side === 0 ? -4.23 : -12.57
         const openVal = side === 0 ? doors.doorOpenA : doors.doorOpenB
         const isMoving = side === 0 ? movingA : movingB
         const slide = 0.62 * openVal
@@ -1586,7 +1590,7 @@ export function createLivingSaigon(
           stridePhase = p.phase + elapsed * 7.2
         }
       } else if (p.boardSide !== undefined) {
-        const doorAmt = p.boardSide > 0 ? doors.doorOpenA : doors.doorOpenB
+        const doorAmt = p.boardDoor === 'suoiTien' ? doors.doorOpenB : doors.doorOpenA
         const stepOffset = doorAmt > 0.45 ? 0.42 * Math.sin((doorAmt - 0.45) * 2.5) : 0
         px = p.x + p.boardSide * stepOffset
         ry = p.boardSide > 0 ? Math.PI * 0.5 : -Math.PI * 0.5

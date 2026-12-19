@@ -22,7 +22,7 @@ async function buildRawStation(forFuture: boolean) {
   buildRails(raw, forFuture)
   await yieldPage()
   await buildCity(raw)
-  buildStation(raw, opp)
+  buildStation(raw, opp, !forFuture)
   return raw
 }
 

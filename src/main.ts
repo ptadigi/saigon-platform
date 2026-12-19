@@ -2,7 +2,8 @@ import * as T from 'three'
 import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 import { setMaxAtlasSize } from './batch'
 import { createDistantClouds } from './clouds'
-import { type TimeOfDay, trainSpeed } from './daylight'
+import { updateBoards } from './boards'
+import { displayClock, type TimeOfDay, trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
@@ -16,6 +17,7 @@ import { perfMonitor } from './perf'
 import { buildProbes } from './probes'
 import { yieldPage } from './startup'
 import { loadAgeMaps, preloadTextures, skyTexture } from './textures'
+import { advanceSceneClock, sceneClock, sceneNow } from './schedule'
 import { passingTrain } from './train'
 import { transit } from './transit'
 import { StartupError, stationUI } from './ui'
@@ -121,8 +123,9 @@ async function boot() {
   const drift2126 = createDistantClouds(later, true)
   const train = await passingTrain(scene, probes)
   const living = createLivingSaigon(scene, probes)
-  const initialDoors = train(0)
+  const initialDoors = train.update(0, sceneNow(), false)
   living(0, initialDoors)
+  updateBoards(sceneNow(), train.status)
   const particles = dustMotes(scene, 0xffd7a3)
   const pollen = dustMotes(later, 0xd8f5b8)
   ui.progress(91)
@@ -190,6 +193,10 @@ async function boot() {
   let dustTime = 0
 
   function frame(now: number) {
+    // GPU device lost (after ready the error overlay is up): stop the
+    // loop instead of rendering into a dead device every frame. The
+    // pre-ready WebGL fallback in onDeviceLost is unaffected.
+    if (lost) return
     const dt = Math.max(0, Math.min((now - prev) * 0.001, 0.072))
     prev = now
     if (document.hidden) {
@@ -198,13 +205,22 @@ async function boot() {
     }
     elapsed += dt
     advanceSceneTime(dt)
+    // Scene clock runs x60 from the chosen preset; timelapse sweeps and
+    // instant preset jumps re-sync trains/boards instead of chasing them.
+    const clockJumped = advanceSceneClock(dt, displayClock.minutes, displayClock.active)
+    if (!displayClock.active) displayClock.minutes = sceneClock.minutes
     transit.advance(dt, camera.position.z)
     breeze.value = elapsed
     ui.display(elapsed, transit.age.value, transit.future)
     dustTime += dt * (transit.running ? transit.velocity.value / trainSpeed : 1)
 
     if (transit.age.value < 1) {
-      const doors = train(transit.railSeconds)
+      const doors = train.update(
+        dt,
+        sceneNow(),
+        clockJumped || displayClock.active || transit.age.value > 0.02
+      )
+      updateBoards(sceneNow(), train.status)
       living(elapsed, doors)
       particles(dustTime)
       drift2026(elapsed)

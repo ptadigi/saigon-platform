@@ -79,7 +79,13 @@
     @media(orientation:portrait){.mobile #loading:not(.failed) #rotateHint{display:flex}}
     @media(pointer:coarse) and (orientation:portrait){#loading:not(.failed) #rotateHint{display:flex}}
     #loading.failed .line:after{display:none}
+    /* Fatal error after ready (GPU device lost mid-session): the overlay
+       must come back over the scene — .ready #loading{opacity:0} below
+       would otherwise keep it invisible. Higher specificity wins. */
+    #loading.failed,.ready #loading.failed{opacity:1;pointer-events:auto}
     #loading.failed #status{max-width:360px;letter-spacing:.02em;font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:#fca5a5;text-transform:none}
+    #reloadBtn{grid-column:1/-1;justify-self:center;min-height:44px;padding:10px 24px;border:1px solid #ffce91;border-radius:22px;background:#ffce91;color:#1d150c;font-size:14px;font-weight:700;letter-spacing:.03em;touch-action:manipulation}
+    #reloadBtn:hover,#reloadBtn:focus-visible{background:#fff;color:#1d150c}
     #guide,#reflections,#returnHint,.hud-pill{position:fixed;background:#0e171eb8;border:1px solid #ffffff30;border-radius:7px;box-shadow:0 4px 22px #0004;backdrop-filter:blur(12px);font-size:12px;letter-spacing:.04em;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;white-space:nowrap;z-index:10}
     #hudRight{position:fixed;top:max(20px,calc(12px + env(safe-area-inset-top)));right:max(20px,calc(12px + env(safe-area-inset-right)));display:flex;flex-direction:column;align-items:flex-end;gap:7px;pointer-events:none;z-index:10}
     #hudRight #reflections{position:static}
@@ -161,6 +167,12 @@
       #stick{width:96px;height:96px}
       #stickKnob{width:38px;height:38px}
     }
+    /* Touch targets: time/zone pill buttons at least 44px tall on
+       phones/tablets (small viewport or coarse pointer). Desktop mouse
+       layout above is untouched. */
+    @media(max-width:640px),(max-height:500px),(pointer:coarse){
+      #timeGroup .methods button,#zoneGroup .methods button{min-height:44px}
+    }
   </style>
 </head>
 <body class="help">
@@ -175,6 +187,7 @@
         <span lang="vi">Xoay ngang màn hình để trải nghiệm tốt nhất</span>
         <span lang="en">Landscape orientation recommended</span>
       </div>
+      <button id="reloadBtn" type="button" hidden>Tải lại trang</button>
     </div>
   </div>
   <div id="perf" aria-hidden="true">
@@ -245,7 +258,7 @@
   <div id="touchUI" aria-hidden="true">
     <div id="stick" role="presentation"><div id="stickKnob"></div></div>
     <div id="touchActions">
-      <button id="mobileCross" type="button" hidden></button>
+      <button id="mobileCross" type="button"></button>
       <div class="touch-row">
         <button id="btnCrouch" class="touch-btn" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v11M7 12l5 5 5-5M6 20h12"/></svg>

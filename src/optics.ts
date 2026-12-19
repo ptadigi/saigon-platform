@@ -40,6 +40,7 @@ import {
   viewportSize
 } from 'three/tsl'
 import { createTimeFrontTSL } from './chronology'
+import { isMobile } from './device'
 import {
   displayedTimeLight,
   exposurePresetU,
@@ -659,8 +660,19 @@ export function optics(
   return {
     resize(width: number, height: number) {
       const dpr = renderer.getPixelRatio()
-      const w = Math.max(1, Math.round(width * dpr))
-      const h = Math.max(1, Math.round(height * dpr))
+      let w = Math.max(1, Math.round(width * dpr))
+      let h = Math.max(1, Math.round(height * dpr))
+      // Cap total render-target pixels at ~2560x1440 on desktop: a large
+      // display at DPR 2 would otherwise allocate e.g. 5120x2880 for every
+      // full-res target in the chain. Scale both axes by the same factor so
+      // the aspect ratio is preserved; the final film pass upscales to the
+      // canvas. Mobile keeps its existing behaviour (DPR already <= 1.5).
+      const maxPixels = 2560 * 1440
+      if (!isMobile && w * h > maxPixels) {
+        const scale = Math.sqrt(maxPixels / (w * h))
+        w = Math.max(1, Math.floor(w * scale))
+        h = Math.max(1, Math.floor(h * scale))
+      }
       frame.setSize(w, h)
       linearZ.setSize(w, h)
       flooded.setSize(w, h)

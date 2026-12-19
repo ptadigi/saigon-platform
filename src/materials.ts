@@ -404,7 +404,13 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       lampTier,
       !!opts.clipFloor,
       !!opts.reflection,
-      pbrSpec && this.pbr ? `${pbrSpec.set}:${pbrSpec.scale}:${pbrSpec.tint ? 1 : 0}` : 'nopbr',
+      // Strengths are baked into the shader as constants (defaults match
+      // setupVariants), so they must be part of the program cache key:
+      // specs sharing set+scale+tint+finish but differing here compile
+      // different shaders and must not reuse each other's program.
+      pbrSpec && this.pbr
+        ? `${pbrSpec.set}:${pbrSpec.scale}:${pbrSpec.tint ? 1 : 0}:${pbrSpec.albedo ?? 0.7}:${pbrSpec.rough ?? 0.8}:${pbrSpec.normal ?? 1.0}`
+        : 'nopbr',
       photoSpec && this.photo
         ? `photo:${photoSpec.set}:${JSON.stringify(photoSpec.scale)}:${photoSpec.strength ?? 1}:${photoSpec.gain ?? 1}`
         : 'nophoto',

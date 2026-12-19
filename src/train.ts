@@ -3,6 +3,7 @@ import { batchScene } from './batch'
 import { nose, trainLength } from './daylight'
 import { lightMaterials } from './materials'
 import { box, label, rod, slab } from './parts'
+import { nextDepartures, sceneDayTypeAt, type Direction } from './schedule'
 import { transit } from './transit'
 
 function makeNoAgePaint(
@@ -435,51 +436,111 @@ function smoothstep(x: number, a: number, b: number) {
   return t * t * (3 - 2 * t)
 }
 
-type CycleSample = {
-  visible: boolean
-  travel: number
-  speed: number
+export type TrainPhase = 'idle' | 'arriving' | 'dwelling' | 'departing'
+
+export interface TrainStatus {
+  phase: TrainPhase
+  // Absolute scene minute of the departure this train is serving.
+  departureAt: number
   doorOpen: number
 }
 
-// 36-second stop-and-go metro cycle:
-// 0..8s stopped at 0m (doors open 0..1.1s, hold 1.1..6.7s, close 6.7..7.8s)
-// 8..19s smooth zero-jerk departure (0 -> +240m)
-// 19..25s offscreen
-// 25..36s smooth zero-jerk arrival (-240m -> 0m)
-function sampleCycle(seconds: number, shift: number): CycleSample {
-  const t = (((seconds + shift) % 36) + 36) % 36
-  if (t < 8) {
-    let doorOpen = 1
-    if (t < 1.1) doorOpen = smoothstep(t, 0, 1.1)
-    else if (t > 6.7) doorOpen = 1 - smoothstep(t, 6.7, 7.8)
-    return { visible: true, travel: 0, speed: 0, doorOpen }
-  }
-  const tAcc = 4.5
-  const cruiseV = 240 / (0.5 * tAcc + (11 - tAcc))
-  if (t < 19) {
-    const tau = t - 8
-    if (tau < tAcc) {
-      const k = (Math.PI * tau) / tAcc
-      const travel = cruiseV * 0.5 * (tau - (tAcc / Math.PI) * Math.sin(k))
-      const speed = cruiseV * 0.5 * (1 - Math.cos(k))
-      return { visible: true, travel, speed, doorOpen: 0 }
+// Timetable-driven service. The scene clock runs x60, so a real 30 s dwell
+// would flash past in 0.5 s: train motion is stretched in real time
+// (8 s arrival + 7 s dwell + 8 s departure, doors fully open ~4.6 s) and
+// anchored so the train is at the platform around its scheduled minute.
+// Arrival starts when the departure is <=10 scene minutes away; in the
+// 6-minute peak headway the next train follows as soon as the previous
+// one clears, so not every peak departure gets its own visible train.
+const ARRIVE_SECONDS = 8
+const DWELL_SECONDS = 7
+const DEPART_SECONDS = 8
+const APPROACH_METRES = 190
+const LEAD_MINUTES = 10
+
+function smootherstep(t: number): number {
+  const x = Math.max(0, Math.min(1, t))
+  return x * x * x * (x * (x * 6 - 15) + 10)
+}
+
+interface DirectionTrain {
+  dir: Direction
+  root: T.Group
+  negDoors: T.Group
+  posDoors: T.Group
+  // World Z sign of travel: Suoi Tien-bound +Z, Ben Thanh-bound -Z.
+  travelSign: 1 | -1
+  phase: TrainPhase
+  phaseTime: number
+  departureAt: number
+  doorOpen: number
+  speed: number
+  travel: number
+}
+
+function stepDirectionTrain(tr: DirectionTrain, dt: number, now: number): void {
+  if (tr.phase === 'idle') {
+    tr.root.visible = false
+    tr.doorOpen = 0
+    tr.speed = 0
+    const next = nextDepartures(tr.dir, now - 2, 3, sceneDayTypeAt)
+    const due = next.find(d => d.at - now <= LEAD_MINUTES)
+    if (!due) return
+    tr.departureAt = due.at
+    if (Math.abs(due.at - now) <= 1.5) {
+      tr.phase = 'dwelling'
+      tr.phaseTime = 1.2 // doors already opening at the scheduled minute
+    } else {
+      tr.phase = 'arriving'
+      tr.phaseTime = 0
     }
-    const travel = cruiseV * (0.5 * tAcc + (tau - tAcc))
-    return { visible: true, travel, speed: cruiseV, doorOpen: 0 }
   }
-  if (t < 25) {
-    return { visible: false, travel: 260, speed: 0, doorOpen: 0 }
+
+  tr.phaseTime += dt
+  tr.root.visible = true
+  if (tr.phase === 'arriving') {
+    const t = tr.phaseTime / ARRIVE_SECONDS
+    const e = smootherstep(t)
+    tr.travel = -APPROACH_METRES * (1 - e)
+    tr.speed = (APPROACH_METRES / ARRIVE_SECONDS) * 30 * Math.pow(Math.max(0, Math.min(1, t)), 2) *
+      Math.pow(1 - Math.max(0, Math.min(1, t)), 2)
+    tr.doorOpen = 0
+    if (t >= 1) {
+      tr.phase = 'dwelling'
+      tr.phaseTime = 0
+      tr.travel = 0
+      tr.speed = 0
+    }
+  } else if (tr.phase === 'dwelling') {
+    tr.travel = 0
+    tr.speed = 0
+    const t = tr.phaseTime
+    tr.doorOpen =
+      t < 1.2 ? smoothstep(t, 0, 1.2) : t > DWELL_SECONDS - 1.2 ? 1 - smoothstep(t, DWELL_SECONDS - 1.2, DWELL_SECONDS) : 1
+    if (t >= DWELL_SECONDS) {
+      tr.phase = 'departing'
+      tr.phaseTime = 0
+      tr.doorOpen = 0
+    }
+  } else if (tr.phase === 'departing') {
+    const t = tr.phaseTime / DEPART_SECONDS
+    tr.travel = APPROACH_METRES * smootherstep(t)
+    tr.speed = (APPROACH_METRES / DEPART_SECONDS) * 30 * Math.pow(Math.max(0, Math.min(1, t)), 2) *
+      Math.pow(1 - Math.max(0, Math.min(1, t)), 2)
+    tr.doorOpen = 0
+    if (t >= 1) {
+      tr.phase = 'idle'
+      tr.phaseTime = 0
+      tr.root.visible = false
+      tr.speed = 0
+    }
   }
-  const rem = 36 - t
-  if (rem < tAcc) {
-    const k = (Math.PI * rem) / tAcc
-    const distLeft = cruiseV * 0.5 * (rem - (tAcc / Math.PI) * Math.sin(k))
-    const speed = cruiseV * 0.5 * (1 - Math.cos(k))
-    return { visible: true, travel: -distLeft, speed, doorOpen: 0 }
-  }
-  const distLeft = cruiseV * (0.5 * tAcc + (rem - tAcc))
-  return { visible: true, travel: -distLeft, speed: cruiseV, doorOpen: 0 }
+
+  tr.root.position.z = tr.travelSign * tr.travel
+  const pop = -0.035 * Math.min(1, tr.doorOpen * 4)
+  const slide = 0.62 * tr.doorOpen
+  tr.negDoors.position.set(pop, 0, -slide)
+  tr.posDoors.position.set(pop, 0, slide)
 }
 
 async function buildThreeCarTrain(probes: T.Data3DTexture, unitText: string) {
@@ -526,63 +587,72 @@ async function buildThreeCarTrain(probes: T.Data3DTexture, unitText: string) {
   return { root, negDoors, posDoors }
 }
 
-export async function passingTrain(
-  scene: T.Scene,
-  probes: T.Data3DTexture
-): Promise<(seconds: number) => { doorOpenA: number; doorOpenB: number }> {
-  const [trainA, trainB] = await Promise.all([
+export interface TrainService {
+  // dt = real seconds; now = absolute scene minutes; resync hides and
+  // resets both trains (preset jump / timelapse sweep / era change).
+  update: (dt: number, now: number, resync: boolean) => { doorOpenA: number; doorOpenB: number }
+  status: (dir: Direction) => TrainStatus
+}
+
+export async function passingTrain(scene: T.Scene, probes: T.Data3DTexture): Promise<TrainService> {
+  const [toSuoiTien, toBenThanh] = await Promise.all([
     buildThreeCarTrain(probes, 'L1-05 · T01'),
     buildThreeCarTrain(probes, 'L1-08 · T02')
   ])
 
-  // Track 1 (East outer, northbound +Z) at x = +6.05m
-  trainA.root.position.set(6.05, 0, 0)
-  trainA.root.rotation.y = 0
+  // Operating inner tracks only: ke 3 (Track 3, x=-10.75) to Suoi Tien (+Z),
+  // ke 2 (Track 2, x=-6.05) to Ben Thanh (-Z). Outer ke 1/4 stay empty for
+  // the future Metro 5. Door leaves face the island platforms either way:
+  // local -X faces Platform B for Suoi Tien; the 180-degree turn puts local
+  // -X toward Platform A for Ben Thanh.
+  toSuoiTien.root.position.set(-10.75, 0, 0)
+  toSuoiTien.root.rotation.y = 0
+  toBenThanh.root.position.set(-6.05, 0, 0)
+  toBenThanh.root.rotation.y = Math.PI
+  scene.add(toSuoiTien.root, toBenThanh.root)
 
-  // Track 2 (West inner, southbound -Z) at x = -6.05m, rotated 180 deg so -X still faces Platform A
-  trainB.root.position.set(-6.05, 0, 0)
-  trainB.root.rotation.y = Math.PI
+  const trains: DirectionTrain[] = [
+    { dir: 'suoiTien', ...toSuoiTien, travelSign: 1, phase: 'idle', phaseTime: 0, departureAt: -Infinity, doorOpen: 0, speed: 0, travel: 0 },
+    { dir: 'benThanh', ...toBenThanh, travelSign: -1, phase: 'idle', phaseTime: 0, departureAt: -Infinity, doorOpen: 0, speed: 0, travel: 0 }
+  ]
 
-  scene.add(trainA.root, trainB.root)
+  const update = (dt: number, now: number, resync: boolean) => {
+    for (const tr of trains) {
+      if (resync) {
+        tr.phase = 'idle'
+        tr.phaseTime = 0
+        tr.doorOpen = 0
+        tr.speed = 0
+        tr.root.visible = false
+        continue
+      }
+      stepDirectionTrain(tr, dt, now)
+    }
 
-  const update = (seconds: number) => {
-    const stA = sampleCycle(seconds, 0)
-    const stB = sampleCycle(seconds, 18)
-
-    const zA = stA.travel
-    const zB = -stB.travel
-
-    trainA.root.visible = stA.visible
-    trainA.root.position.z = zA
-    const popA = -0.035 * Math.min(1, stA.doorOpen * 4)
-    const slideA = 0.62 * stA.doorOpen
-    trainA.negDoors.position.set(popA, 0, -slideA)
-    trainA.posDoors.position.set(popA, 0, slideA)
-
-    trainB.root.visible = stB.visible
-    trainB.root.position.z = zB
-    const popB = -0.035 * Math.min(1, stB.doorOpen * 4)
-    const slideB = 0.62 * stB.doorOpen
-    trainB.negDoors.position.set(popB, 0, -slideB)
-    trainB.posDoors.position.set(popB, 0, slideB)
-
-    // Track active/closer train for shadow span and spatial web-audio velocity
-    const distA = stA.visible ? Math.abs(zA) : Infinity
-    const distB = stB.visible ? Math.abs(zB) : Infinity
-    if (distB <= distA && distB < Infinity) {
-      nose.value = zB + trainLength * 0.5
-      transit.velocity.value = stB.speed
-    } else if (distA < Infinity) {
-      nose.value = zA + trainLength * 0.5
-      transit.velocity.value = stA.speed
+    // Track the nearer visible train for shadow span and spatial audio.
+    let best: DirectionTrain | undefined
+    for (const tr of trains) {
+      if (!tr.root.visible) continue
+      if (!best || Math.abs(tr.travel) < Math.abs(best.travel)) best = tr
+    }
+    if (best) {
+      nose.value = best.root.position.z + best.travelSign * trainLength * 0.5
+      transit.velocity.value = best.speed
     } else {
       nose.value = -160
       transit.velocity.value = 0
     }
 
-    return { doorOpenA: stA.doorOpen, doorOpenB: stB.doorOpen }
+    return {
+      doorOpenA: trains[1].doorOpen, // ke 2, Platform A, to Ben Thanh
+      doorOpenB: trains[0].doorOpen // ke 3, Platform B, to Suoi Tien
+    }
   }
 
-  update(0)
-  return update
+  const status = (dir: Direction): TrainStatus => {
+    const tr = trains.find(t => t.dir === dir)!
+    return { phase: tr.phase, departureAt: tr.departureAt, doorOpen: tr.doorOpen }
+  }
+
+  return { update, status }
 }
