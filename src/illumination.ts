@@ -310,9 +310,13 @@ export async function illuminate(
   shadow.mapSize.set(w, w / 2)
   Object.assign(shadow.camera, { left: -72, right: 72, bottom: -48, top: 48, near: 2, far: 300 })
   shadow.camera.updateProjectionMatrix()
-  shadow.normalBias = 0.015
+  shadow.normalBias = 0.025
   shadow.bias = -0.0002
-  shadow.radius = 1.6
+  // PCF radius is in shadow-map texels (Three r187 removed PCFSoft; its PCF
+  // is a 5-tap Vogel disk + hardware compare). The 144m ortho span makes one
+  // texel ~3.5cm at 4096 / ~7cm at 2048, so scale the radius to keep a
+  // ~0.25m penumbra on both — 1.6 texels gave a hard ~6cm edge.
+  shadow.radius = w >= 4096 ? 7 : 4
   shadow.autoUpdate = false
   shadow.needsUpdate = true
 

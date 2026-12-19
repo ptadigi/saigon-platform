@@ -149,8 +149,8 @@ function stationLightPairTSL(field: T.Data3DTexture, p: any, n: any, needBack: b
     1
   ).toVar()
   const ny = n.y.mul(0.5).add(0.5)
-  const gndCol: any = summer ? vec3(0.14, 0.11, 0.09) : ambientGroundU
-  const skyCol: any = summer ? vec3(0.48, 0.58, 0.74) : ambientSkyU
+  const gndCol: any = summer ? vec3(0.22, 0.18, 0.14) : ambientGroundU
+  const skyCol: any = summer ? vec3(0.60, 0.70, 0.86) : ambientSkyU
   const extFront = mix(gndCol, skyCol, ny)
   const front = extFront.toVar()
   const extBack = needBack ? mix(gndCol, skyCol, ny.oneMinus()) : null
@@ -354,7 +354,7 @@ class StationLightingModel extends PhysicalLightingModel {
       builder.context.reflectedLight.indirectDiffuse.addAssign(back.mul(diffuseColor.rgb).mul(0.18))
     }
     if (this.opts.finish === 'tensile') {
-      const skyCol: any = summer ? vec3(0.48, 0.58, 0.74) : ambientSkyU
+      const skyCol: any = summer ? vec3(0.60, 0.70, 0.86) : ambientSkyU
       const down = max(0, normalWorld.y.negate())
       builder.context.reflectedLight.indirectDiffuse.addAssign(
         skyCol.mul(diffuseColor.rgb).mul(down.mul(Math.PI * 0.55))

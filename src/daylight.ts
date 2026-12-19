@@ -13,7 +13,7 @@ export const currentTimeOfDay: { value: TimeOfDay } = { value: 'sunset' }
 
 // Low golden-hour Saigon sunset from WSW (behind downtown District 1 / Vinhomes direction)
 export const sunDir = new T.Vector3(-0.56, 0.23, -0.79).normalize()
-export const solarPower = new T.Color(14.5, 8.6, 4.6)
+export const solarPower = new T.Color(11.5, 7.2, 4.2)
 
 // High tropical monsoon summer sun in 2126
 export const summerSun = new T.Vector3(0.58, 0.88, 0.42).normalize()
@@ -32,9 +32,9 @@ export const nose = uniform(-160).setGroup(renderGroup)
 // Real-time Time-of-Day lighting, atmospheric & emissive TSL uniforms
 export const sunDirU = uniform(sunDir.clone())
 export const probeDayTintU = uniform(new T.Vector3(1.0, 1.0, 1.0))
-export const ambientSkyU = uniform(new T.Vector3(0.48, 0.58, 0.74))
-export const ambientGroundU = uniform(new T.Vector3(0.16, 0.12, 0.09))
-export const lampBounceU = uniform(0.28)
+export const ambientSkyU = uniform(new T.Vector3(0.62, 0.72, 0.88))
+export const ambientGroundU = uniform(new T.Vector3(0.25, 0.20, 0.15))
+export const lampBounceU = uniform(0.44)
 export const nightPoolGainU = uniform(0.25)
 export const stationLampGainU = uniform(1.0)
 export const exteriorLampGainU = uniform(0.95)
@@ -52,22 +52,22 @@ export const starGainU = uniform(0.0)
 export const volBeamColU = uniform(new T.Vector3(1.0, 0.55, 0.19))
 export const volBeamGainU = uniform(1.0)
 export const lensHaloGainU = uniform(1.0)
-export const exposurePresetU = uniform(1.06)
+export const exposurePresetU = uniform(1.1)
 
 export const TIME_PRESET_LIGHT = {
   morning: {
     sunVec: new T.Vector3(0.48, 0.46, 0.75).normalize(),
-    sunCol: new T.Color(9.2, 8.9, 8.2),
+    sunCol: new T.Color(8.0, 7.8, 7.4),
     fogCol: new T.Color(0.56, 0.71, 0.88),
     fogDensity: 0.0014,
-    envIntensity: 1.04
+    envIntensity: 1.12
   },
   sunset: {
     sunVec: sunDir.clone(),
-    sunCol: new T.Color(14.5, 8.6, 4.6),
+    sunCol: new T.Color(11.5, 7.2, 4.2),
     fogCol: new T.Color(0.76, 0.51, 0.36),
     fogDensity: 0.0018,
-    envIntensity: 0.86
+    envIntensity: 1.0
   },
   night: {
     sunVec: new T.Vector3(-0.32, 0.64, 0.69).normalize(),
@@ -134,8 +134,8 @@ const TIME_PRESET_UNIFORMS: Record<
 > = {
   morning: {
     probeDayTint: v3(0.95, 1.05, 1.18),
-    ambientSky: v3(0.58, 0.76, 0.98),
-    ambientGround: v3(0.24, 0.22, 0.19),
+    ambientSky: v3(0.66, 0.84, 1.05),
+    ambientGround: v3(0.30, 0.28, 0.24),
     skyZenith: v3(0.14, 0.44, 0.86),
     skyHorizon: v3(0.62, 0.8, 0.96),
     skyHaze: v3(0.56, 0.71, 0.88),
@@ -143,7 +143,7 @@ const TIME_PRESET_UNIFORMS: Record<
     cloudLit: v3(1.22, 1.24, 1.26),
     sunDiscCol: v3(1.0, 0.94, 0.8),
     volBeamCol: v3(0.95, 0.96, 0.88),
-    lampBounce: 0.06,
+    lampBounce: 0.14,
     nightPoolGain: 0.0,
     stationLampGain: 0.35,
     exteriorLampGain: 0.0,
@@ -152,12 +152,12 @@ const TIME_PRESET_UNIFORMS: Record<
     starGain: 0.0,
     volBeamGain: 0.45,
     lensHaloGain: 0.55,
-    exposure: 0.92
+    exposure: 0.95
   },
   sunset: {
-    probeDayTint: v3(1.0, 1.0, 1.0),
-    ambientSky: v3(0.48, 0.58, 0.74),
-    ambientGround: v3(0.16, 0.12, 0.09),
+    probeDayTint: v3(1.1, 1.06, 1.02),
+    ambientSky: v3(0.62, 0.72, 0.88),
+    ambientGround: v3(0.25, 0.20, 0.15),
     skyZenith: v3(0.15, 0.34, 0.68),
     skyHorizon: v3(0.86, 0.48, 0.24),
     skyHaze: v3(0.76, 0.51, 0.36),
@@ -165,7 +165,7 @@ const TIME_PRESET_UNIFORMS: Record<
     cloudLit: v3(1.16, 0.72, 0.36),
     sunDiscCol: v3(1.0, 0.54, 0.16),
     volBeamCol: v3(1.0, 0.55, 0.19),
-    lampBounce: 0.28,
+    lampBounce: 0.44,
     nightPoolGain: 0.28,
     stationLampGain: 1.0,
     exteriorLampGain: 0.95,
@@ -174,12 +174,12 @@ const TIME_PRESET_UNIFORMS: Record<
     starGain: 0.0,
     volBeamGain: 1.0,
     lensHaloGain: 1.0,
-    exposure: 1.06
+    exposure: 1.1
   },
   night: {
     probeDayTint: v3(0.18, 0.25, 0.42),
-    ambientSky: v3(0.032, 0.052, 0.11),
-    ambientGround: v3(0.025, 0.022, 0.026),
+    ambientSky: v3(0.045, 0.068, 0.13),
+    ambientGround: v3(0.034, 0.03, 0.034),
     skyZenith: v3(0.015, 0.03, 0.075),
     skyHorizon: v3(0.05, 0.07, 0.13),
     skyHaze: v3(0.032, 0.045, 0.088),
@@ -187,7 +187,7 @@ const TIME_PRESET_UNIFORMS: Record<
     cloudLit: v3(0.14, 0.17, 0.26),
     sunDiscCol: v3(0.68, 0.78, 0.96),
     volBeamCol: v3(0.45, 0.62, 0.95),
-    lampBounce: 0.92,
+    lampBounce: 1.0,
     nightPoolGain: 1.25,
     stationLampGain: 1.95,
     exteriorLampGain: 2.25,
