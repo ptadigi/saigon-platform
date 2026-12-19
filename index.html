@@ -173,6 +173,75 @@
     @media(max-width:640px),(max-height:500px),(pointer:coarse){
       #timeGroup .methods button,#zoneGroup .methods button{min-height:44px}
     }
+    /* --- Interactables (interact.ts): E prompt / touch button + panels --- */
+    #interactPrompt{position:fixed;left:50%;bottom:max(92px,calc(76px + env(safe-area-inset-bottom)));transform:translate(-50%,8px);z-index:12;display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 18px 10px 12px;border-radius:24px;background:#0e171ee0;border:1px solid #ffce9190;color:#fff9eb;font-size:14px;font-weight:600;letter-spacing:.02em;box-shadow:0 6px 24px #0008;backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .18s,transform .18s,visibility 0s .18s;touch-action:manipulation;white-space:nowrap;max-width:calc(100vw - 24px)}
+    #interactPrompt.show{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+    #interactPrompt .key{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 6px;background:#ffce91;color:#1d150c;font:700 15px Arial,sans-serif;box-shadow:0 2px #b67e47;border-radius:6px}
+    #interactPrompt:active{background:#ffce91;color:#1d150c}
+    .mobile #interactPrompt{bottom:max(168px,calc(152px + env(safe-area-inset-bottom)));min-height:56px;font-size:15px;padding:12px 22px}
+    .mobile #interactPrompt .key{display:none}
+    #interactBackdrop{position:fixed;inset:0;z-index:14;background:#050a0e66;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+    #interactBackdrop.show{opacity:1;visibility:visible;transition-delay:0s}
+    #interactPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);z-index:15;width:min(580px,calc(100vw - 24px));max-height:min(84vh,calc(100dvh - 32px));overflow-y:auto;overscroll-behavior:contain;border-radius:14px;background:#0b1620f2;border:1px solid #38bdf866;box-shadow:0 18px 60px #000c;backdrop-filter:blur(16px);color:#f6f3ed;opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility 0s .2s;user-select:text;-webkit-user-select:text}
+    #interactPanel.show{opacity:1;visibility:visible;transform:translate(-50%,-50%);transition-delay:0s}
+    #interactPanel .ip-head{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #ffffff22}
+    #interactPanel .ip-head h2{margin:0;font-size:17px;letter-spacing:.02em;flex:1}
+    #interactPanel .ip-head .sub{display:block;font-size:12px;color:#b8c7d1;font-weight:500;margin-top:2px}
+    #interactPanel .ip-close{min-width:44px;min-height:44px;justify-content:center;border-radius:10px;border:1px solid #ffffff34;color:#f6f3ed;font-size:16px;touch-action:manipulation}
+    #interactPanel .ip-body{padding:14px 16px 16px;font-size:14px;line-height:1.55}
+    #interactPanel .ip-foot{padding:10px 16px 14px;border-top:1px solid #ffffff1a;font-size:12px;color:#b8c7d1}
+    #interactPanel .ip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
+    #interactPanel .ip-btn{min-height:48px;padding:8px 10px;border-radius:10px;border:1px solid #ffffff2e;background:#ffffff0d;color:#f6f3ed;font-size:13.5px;font-weight:600;text-align:left;justify-content:flex-start;touch-action:manipulation;line-height:1.3}
+    #interactPanel .ip-btn small{display:block;color:#8cc8f0;font-weight:500;font-size:11.5px}
+    #interactPanel .ip-btn:hover{border-color:#38bdf8}
+    #interactPanel .ip-btn.sel{background:#0077c8;border-color:#7dd3fc;color:#fff}
+    #interactPanel .ip-btn.sel small{color:#e0f2fe}
+    #interactPanel .ip-btn:disabled{opacity:.45;cursor:default}
+    #interactPanel .ip-fare{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    #interactPanel .ip-fare .cell{flex:1 1 140px;border:1px solid #ffffff22;border-radius:10px;padding:10px 12px;background:#ffffff08}
+    #interactPanel .ip-fare .cell b{display:block;font-size:19px;color:#ffce91}
+    #interactPanel .ip-fare .cell span{font-size:12px;color:#b8c7d1}
+    #interactPanel .ip-passes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    #interactPanel .ip-passes .ip-btn{flex:1 1 120px;text-align:center;justify-content:center}
+    #interactPanel .ip-buy{width:100%;min-height:52px;margin-top:12px;border-radius:12px;background:#22c55e;color:#052e16;font-size:15px;font-weight:800;justify-content:center;touch-action:manipulation}
+    #interactPanel .ip-buy:active{background:#4ade80}
+    #interactPanel .ip-msg{margin-top:10px;padding:10px 12px;border-radius:10px;background:#14532d66;border:1px solid #22c55e88;color:#bbf7d0;font-weight:600}
+    #interactPanel .ip-led{background:#05080c;border:1px solid #f59e0b55;border-radius:10px;padding:12px 14px;font-family:ui-monospace,Consolas,monospace}
+    #interactPanel .ip-led h3{margin:10px 0 6px;font-size:14px;color:#fbbf24;letter-spacing:.06em}
+    #interactPanel .ip-led h3:first-child{margin-top:0}
+    #interactPanel .ip-led .row{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed #ffffff1a;color:#fde68a;font-size:15px}
+    #interactPanel .ip-led .row:last-child{border-bottom:none}
+    #interactPanel .ip-led .row .when{color:#fff;font-weight:700;white-space:nowrap}
+    #interactPanel ul.ip-info{margin:8px 0;padding-left:18px}
+    #interactPanel ul.ip-info li{margin:3px 0}
+    #interactPanel .ip-floors{display:flex;gap:10px}
+    #interactPanel .ip-floors .ip-btn{flex:1;min-height:72px;font-size:22px;font-weight:800;text-align:center;justify-content:center}
+    @media(max-width:640px){#interactPanel .ip-grid{grid-template-columns:repeat(auto-fill,minmax(138px,1fr))}}
+    /* --- Overview (key 9) hint + Google Maps panel (key G) --- */
+    #overviewHint{position:fixed;left:50%;bottom:max(76px,calc(60px + env(safe-area-inset-bottom)));transform:translateX(-50%);z-index:11;padding:8px 16px;border-radius:999px;background:#0e171eb8;border:1px solid #ffffff30;box-shadow:0 4px 22px #0004;backdrop-filter:blur(12px);color:#fff;font-size:13px;letter-spacing:.03em;white-space:nowrap;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .25s,visibility 0s .25s}
+    body.overview #overviewHint{opacity:1;visibility:visible;transition-delay:0s}
+    .mobile #overviewHint{bottom:max(158px,calc(142px + env(safe-area-inset-bottom)));font-size:12px}
+    #mapGroup .methods button{padding:4px 10px}
+    @media(max-width:640px),(max-height:500px),(pointer:coarse){
+      #mapGroup .methods button{min-height:44px;min-width:44px}
+      #zoneGroup{max-width:calc(100vw - 24px)}
+      #zoneGroup .methods{flex-wrap:wrap;justify-content:flex-end}
+    }
+    #mapBackdrop{position:fixed;inset:0;z-index:16;background:#050a0e66;opacity:0;visibility:hidden;transition:opacity .2s,visibility 0s .2s}
+    #mapBackdrop.show{opacity:1;visibility:visible;transition-delay:0s}
+    #mapPanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);z-index:17;display:flex;flex-direction:column;width:min(880px,calc(100vw - 24px));height:min(80dvh,760px);max-height:calc(100dvh - 24px);border-radius:14px;background:#0b1620f2;border:1px solid #38bdf866;box-shadow:0 18px 60px #000c;backdrop-filter:blur(16px);color:#f6f3ed;opacity:0;visibility:hidden;transition:opacity .2s,transform .2s,visibility 0s .2s}
+    #mapPanel.show{opacity:1;visibility:visible;transform:translate(-50%,-50%);transition-delay:0s}
+    #mapPanel .mp-head{display:flex;align-items:center;gap:10px;padding:12px 14px 10px;border-bottom:1px solid #ffffff22}
+    #mapPanel .mp-head h2{margin:0;font-size:16px;letter-spacing:.02em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #mapPanel .mp-close{min-width:44px;min-height:44px;justify-content:center;border-radius:10px;border:1px solid #ffffff34;color:#f6f3ed;font-size:16px;touch-action:manipulation}
+    #mapPanel .mp-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px}
+    #mapPanel .mp-tabs{display:flex;gap:2px;border-radius:6px;padding:2px;background:#050a0e85}
+    #mapPanel .mp-tabs button{min-height:44px;justify-content:center;padding:6px 14px;border-radius:5px;color:#f6f3ed;font-size:13px;font-weight:600;touch-action:manipulation}
+    #mapPanel .mp-tabs button[aria-pressed=true]{color:#1d150c;background:#ffce91}
+    #mapPanel .mp-link{display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:8px;border:1px solid #ffffff2e;background:#ffffff0d;color:#8cc8f0;font-size:13px;font-weight:600;text-decoration:none;touch-action:manipulation}
+    #mapPanel .mp-link:hover{border-color:#38bdf8;color:#fff}
+    #mapFrame{flex:1;width:100%;min-height:280px;border:0;background:#e8eef2}
+    #mapPanel .mp-note{padding:9px 14px 12px;font-size:12px;line-height:1.5;color:#b8c7d1;border-top:1px solid #ffffff1a}
   </style>
 </head>
 <body class="help">
@@ -227,9 +296,13 @@
         <button id="btnZoneConcourse" type="button" aria-keyshortcuts="6"></button>
         <button id="btnZoneSkybridge" type="button" aria-keyshortcuts="7"></button>
         <button id="btnZoneStreet" type="button" aria-keyshortcuts="8"></button>
+        <button id="btnZoneOverview" type="button" aria-pressed="false" aria-keyshortcuts="9"></button>
       </div>
     </div>
     <div id="zoneStatus" class="hud-pill"><span id="zonePrefix">Vị trí:</span><b id="zoneName">Ke ga 2F · Platform A</b></div>
+    <div id="mapGroup" class="hud-pill" role="group" aria-label="Google Maps">
+      <div class="methods"><button id="btnMap" type="button" aria-pressed="false" aria-keyshortcuts="G" aria-haspopup="dialog"></button></div>
+    </div>
   </div>
   <div id="guide">
     <button id="cross" aria-keyshortcuts="T" disabled>
@@ -242,8 +315,10 @@
       <span class="play" lang="vi">Nhấp để bắt đầu</span><span class="play" lang="en">Click to start</span>
     </span>
     <span><kbd>WASD</kbd><span lang="vi">Đi bộ</span><span lang="en">Walk</span></span>
+    <span><kbd>E</kbd><span lang="vi">Tương tác</span><span lang="en">Interact</span></span>
     <span><kbd>1-3</kbd><span lang="vi">Sáng/Chiều/Tối</span><span lang="en">Day/Sunset/Night</span></span>
-    <span><kbd>5-8</kbd><span lang="vi">2F/1F/Cầu/Phố</span><span lang="en">Levels</span></span>
+    <span><kbd>5-9</kbd><span lang="vi">2F/1F/Cầu/Phố/Toàn cảnh</span><span lang="en">Levels/Overview</span></span>
+    <span><kbd>G</kbd><span lang="vi">Bản đồ</span><span lang="en">Map</span></span>
     <span><kbd>Shift</kbd><span lang="vi">Chạy</span><span lang="en">Run</span></span>
     <span><kbd>C</kbd><span lang="vi">Ngồi</span><span lang="en">Crouch</span></span>
     <span><kbd>R</kbd><span lang="vi">Đặt lại</span><span lang="en">Reset</span></span>
@@ -273,6 +348,31 @@
       </div>
     </div>
   </div>
+  <button id="interactPrompt" type="button" aria-keyshortcuts="E"><span class="key">E</span><span id="interactPromptText"></span></button>
+  <div id="interactBackdrop"></div>
+  <div id="interactPanel" role="dialog" aria-modal="true" aria-hidden="true"></div>
+  <div id="overviewHint" aria-hidden="true">
+    <span lang="vi">Kéo để xoay · Lăn chuột / chụm / +/- để zoom · WASD bay chậm · 5-8 xuống đi bộ · 9 quay lại chỗ cũ</span>
+    <span lang="en">Drag to orbit · Scroll / pinch / +/- to zoom · WASD to fly slowly · 5-8 to walk · 9 to return</span>
+  </div>
+  <div id="mapBackdrop"></div>
+  <section id="mapPanel" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="mapTitle">
+    <div class="mp-head">
+      <h2 id="mapTitle">Ga Tân Cảng trên Google Maps</h2>
+      <button id="mapClose" class="mp-close" type="button" aria-label="Đóng bản đồ">✕</button>
+    </div>
+    <div class="mp-tools">
+      <div class="mp-tabs" role="group" aria-label="Map type">
+        <button id="mapTabMap" type="button" aria-pressed="true">Bản đồ</button>
+        <button id="mapTabSat" type="button" aria-pressed="false">Vệ tinh</button>
+      </div>
+      <a id="mapStreet" class="mp-link" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=10.79861,106.72306" target="_blank" rel="noopener noreferrer">Street View ↗</a>
+      <a id="mapDirections" class="mp-link" href="https://www.google.com/maps/dir/?api=1&amp;destination=Ga+T%C3%A2n+C%E1%BA%A3ng%2C+TP.HCM" target="_blank" rel="noopener noreferrer">Chỉ đường ↗</a>
+      <a id="mapOpen" class="mp-link" href="https://www.google.com/maps/search/?api=1&amp;query=Ga+T%C3%A2n+C%E1%BA%A3ng%2C+TP.HCM" target="_blank" rel="noopener noreferrer">Mở Google Maps ↗</a>
+    </div>
+    <iframe id="mapFrame" title="Bản đồ Google Maps: Ga Tân Cảng, TP.HCM" loading="lazy" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+    <div id="mapNote" class="mp-note"></div>
+  </section>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

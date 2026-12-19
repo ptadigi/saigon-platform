@@ -8,7 +8,8 @@ import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
 import { advanceSceneTime, applySceneTime, illuminate } from './illumination'
-import { createLivingSaigon } from './life'
+import { createInteract } from './interact'
+import { createLivingSaigon, getNpcColliders } from './life'
 import { breeze, lightMaterials } from './materials'
 import { buildModels } from './model'
 import { type TeleportSpotId } from './nav'
@@ -142,6 +143,7 @@ async function boot() {
   }
 
   const walk = walker(canvas, camera, ui, setTimeMode)
+  const interact = createInteract({ scene, camera, ui, probes })
   ui.bindEnv(setTimeMode, spot => walk.teleport(spot))
   setTimeMode('sunset')
 
@@ -221,7 +223,12 @@ async function boot() {
         clockJumped || displayClock.active || transit.age.value > 0.02
       )
       updateBoards(sceneNow(), train.status)
-      living(elapsed, doors)
+      living(elapsed, doors, walk.getPosition())
+      walk.setNpcPositions(getNpcColliders())
+      walk.setTrainState({
+        benThanh: train.status('benThanh'),
+        suoiTien: train.status('suoiTien')
+      })
       particles(dustTime)
       drift2026(elapsed)
     }
@@ -232,6 +239,7 @@ async function boot() {
       drift2126(elapsed)
     }
     const speed = walk.step(dt, elapsed)
+    interact.update(dt)
     perf.setFuture(transit.age.value >= 0.5)
     perf.begin(now)
     film.draw(elapsed, speed)

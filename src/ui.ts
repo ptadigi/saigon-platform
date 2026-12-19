@@ -7,7 +7,7 @@ import {
   formatClock
 } from './daylight'
 import { isMobile } from './device'
-import { type TeleportSpotId, currentZoneLabel } from './nav'
+import { OVERVIEW_VIEW, type ZoneSpotId, currentZoneLabel } from './nav'
 import { waterSSR } from './waterline'
 
 const messages = {
@@ -24,11 +24,24 @@ const messages = {
       btnZonePlatform: '2F Ke ga',
       btnZoneConcourse: '1F Sảnh vé',
       btnZoneSkybridge: 'Cầu bộ hành',
-      btnZoneStreet: 'Đường phố G'
+      btnZoneStreet: 'Đường phố G',
+      btnZoneOverview: 'Toàn cảnh',
+      btnMap: 'Bản đồ'
+    },
+    map: {
+      title: 'Ga Tân Cảng trên Google Maps',
+      tabMap: 'Bản đồ',
+      tabSat: 'Vệ tinh',
+      street: 'Street View ↗',
+      directions: 'Chỉ đường ↗',
+      open: 'Mở Google Maps ↗',
+      close: 'Đóng bản đồ',
+      frameTitle: 'Bản đồ Google Maps: Ga Tân Cảng, TP.HCM',
+      note: 'Bản đồ/vệ tinh do Google Maps phục vụ trực tiếp trong khung nhúng, không lưu tile vào trang. Street View nhúng chính thức cần API key nên nút Street View mở sang Google Maps.'
     },
     touch: { crouch: 'Ngồi thấp', mute: 'Âm thanh', restart: 'Đặt lại', perf: 'Thông số' },
     canvas:
-      'Sân ga Tân Cảng tuyến Metro số 1 TP.HCM. Nhấp để bắt đầu. Dùng WASD để di chuyển nhiều tầng, chuột để nhìn quanh, 1/2/3 hoặc L đổi Sáng/Chiều/Tối, 5/6/7/8 chuyển nhanh 2F/1F/Cầu bộ hành/Phố G, T để chuyển giữa năm 2026 và 2126.',
+      'Sân ga Tân Cảng tuyến Metro số 1 TP.HCM. Nhấp để bắt đầu. Dùng WASD để di chuyển nhiều tầng, chuột để nhìn quanh, E để tương tác (quẹt thẻ cổng AFC, máy bán vé, thang máy, ghế chờ), 1/2/3 hoặc L đổi Sáng/Chiều/Tối, 5/6/7/8 chuyển nhanh 2F/1F/Cầu bộ hành/Phố G, 9 xem toàn cảnh từ trên cao (kéo xoay, lăn chuột hoặc +/- zoom, WASD bay chậm, 9 quay lại chỗ cũ), G mở bản đồ Google Maps, T để chuyển giữa năm 2026 và 2126.',
     nowTitlePrefix: 'Ga Tân Cảng (L1-05)',
     futureTitle: 'Ga Tân Cảng (L1-05) Mùa mưa 2126 | Metro TP.HCM',
     future: '100 năm sau · Ngập nước',
@@ -54,11 +67,24 @@ const messages = {
       btnZonePlatform: '2F Platform',
       btnZoneConcourse: '1F Concourse',
       btnZoneSkybridge: 'Skybridge',
-      btnZoneStreet: 'Ground G'
+      btnZoneStreet: 'Ground G',
+      btnZoneOverview: 'Overview',
+      btnMap: 'Map'
+    },
+    map: {
+      title: 'Tan Cang Station on Google Maps',
+      tabMap: 'Map',
+      tabSat: 'Satellite',
+      street: 'Street View ↗',
+      directions: 'Directions ↗',
+      open: 'Open Google Maps ↗',
+      close: 'Close map',
+      frameTitle: 'Google Map: Tan Cang Station, Ho Chi Minh City',
+      note: 'Map/satellite imagery is served live by Google Maps inside the embed; no tiles are stored by this page. The official Street View embed needs an API key, so the Street View button opens Google Maps instead.'
     },
     touch: { crouch: 'Crouch', mute: 'Mute', restart: 'Restart', perf: 'Stats' },
     canvas:
-      'Tan Cang Station, HCMC Metro Line 1. Click to start. Use WASD to walk across levels, mouse to look, 1/2/3 or L for Morning/Sunset/Night lighting, 5/6/7/8 for 2F/1F/Skybridge/Ground zones, T to switch between 2026 and 2126.',
+      'Tan Cang Station, HCMC Metro Line 1. Click to start. Use WASD to walk across levels, mouse to look, E to interact (AFC fare gates, ticket machines, elevator, benches), 1/2/3 or L for Morning/Sunset/Night lighting, 5/6/7/8 for 2F/1F/Skybridge/Ground zones, 9 for the aerial overview (drag to orbit, scroll or +/- to zoom, WASD to fly slowly, 9 to return), G for the Google Maps panel, T to switch between 2026 and 2126.',
     nowTitlePrefix: 'Tan Cang Station (L1-05)',
     futureTitle: 'Tan Cang Station (L1-05) Summer 2126 | HCMC Metro',
     future: '100 years later · Flooded',
@@ -92,6 +118,14 @@ export function stationUI(startInFuture: boolean) {
   const btnZoneConcourse = document.getElementById('btnZoneConcourse')!
   const btnZoneSkybridge = document.getElementById('btnZoneSkybridge')!
   const btnZoneStreet = document.getElementById('btnZoneStreet')!
+  const btnZoneOverview = document.getElementById('btnZoneOverview')!
+  const btnMap = document.getElementById('btnMap')!
+  const mapPanel = document.getElementById('mapPanel')!
+  const mapBackdrop = document.getElementById('mapBackdrop')!
+  const mapFrame = document.getElementById('mapFrame') as HTMLIFrameElement
+  const mapTabMap = document.getElementById('mapTabMap')!
+  const mapTabSat = document.getElementById('mapTabSat')!
+  const mapClose = document.getElementById('mapClose')!
   const zoneName = document.getElementById('zoneName')!
   const year = document.getElementById('year')!
   const era = document.getElementById('era')!
@@ -118,8 +152,13 @@ export function stationUI(startInFuture: boolean) {
   let peekTimer = 0
   let onPerfToggle: (() => boolean) | undefined
   let onTimeSelect: ((mode: TimeOfDay) => void) | undefined
-  let onZoneSelect: ((spot: TeleportSpotId) => void) | undefined
+  let onZoneSelect: ((spot: ZoneSpotId) => void) | undefined
   let lastZoneText = ''
+  let overviewActive = false
+  let mapOpen = false
+  let mapMode: 'map' | 'sat' = 'map'
+  let mapLoadedKey = ''
+  let mapWasLocked = false
   let lastClockMinute = -1
   const travelKey = 'saigon.travelUsed'
   let travelUsed = false
@@ -151,6 +190,93 @@ export function stationUI(startInFuture: boolean) {
   btnZoneConcourse.onclick = () => onZoneSelect?.('concourse')
   btnZoneSkybridge.onclick = () => onZoneSelect?.('skybridge')
   btnZoneStreet.onclick = () => onZoneSelect?.('street')
+  btnZoneOverview.onclick = () => onZoneSelect?.('overview')
+
+  // --- Google Maps panel -------------------------------------------------
+  // Keyless official-style embed (maps.google.com/maps?q=...&output=embed,
+  // t=m roadmap / t=k satellite) loaded lazily on first open; tiles are
+  // served by Google inside the iframe, nothing is scraped or stored.
+  // The documented Embed API (incl. streetview mode) requires an API key,
+  // so Street View is an outbound official Maps URL (map_action=pano).
+  function mapEmbedSrc() {
+    const lang = document.documentElement.lang === 'en' ? 'en' : 'vi'
+    const q = encodeURIComponent('Ga Tân Cảng, TP.HCM')
+    return `https://maps.google.com/maps?q=${q}&z=16&t=${mapMode === 'sat' ? 'k' : 'm'}&hl=${lang}&output=embed`
+  }
+  function syncMapFrame() {
+    const src = mapEmbedSrc()
+    if (src !== mapLoadedKey) {
+      mapLoadedKey = src
+      mapFrame.src = src
+    }
+    mapTabMap.setAttribute('aria-pressed', String(mapMode === 'map'))
+    mapTabSat.setAttribute('aria-pressed', String(mapMode === 'sat'))
+  }
+  function openMap() {
+    if (mapOpen) return
+    // Never stack over an interact.ts panel (AFC/TVM/lift).
+    if (document.getElementById('interactPanel')?.classList.contains('show')) return
+    mapOpen = true
+    syncMapFrame()
+    mapPanel.classList.add('show')
+    mapPanel.setAttribute('aria-hidden', 'false')
+    mapBackdrop.classList.add('show')
+    btnMap.setAttribute('aria-pressed', 'true')
+    const canvas = document.querySelector('canvas')
+    mapWasLocked = document.pointerLockElement === canvas
+    if (mapWasLocked) document.exitPointerLock()
+    mapClose.focus()
+  }
+  function closeMap() {
+    if (!mapOpen) return
+    mapOpen = false
+    mapPanel.classList.remove('show')
+    mapPanel.setAttribute('aria-hidden', 'true')
+    mapBackdrop.classList.remove('show')
+    btnMap.setAttribute('aria-pressed', 'false')
+    // Hand walking control back: re-lock best-effort (Chrome may refuse
+    // right after an Esc exit; clicking the canvas re-locks then).
+    if (mapWasLocked && !isMobile) {
+      mapWasLocked = false
+      const canvas = document.querySelector('canvas')
+      try {
+        void canvas?.requestPointerLock?.()?.catch(() => {})
+      } catch {
+        /* user can click the canvas to re-lock */
+      }
+    }
+  }
+  btnMap.onclick = () => (mapOpen ? closeMap() : openMap())
+  mapClose.onclick = closeMap
+  mapBackdrop.onclick = closeMap
+  mapTabMap.onclick = () => {
+    mapMode = 'map'
+    syncMapFrame()
+  }
+  mapTabSat.onclick = () => {
+    mapMode = 'sat'
+    syncMapFrame()
+  }
+  // Modal keys while the panel is open (capture, like interact.ts): Esc/G
+  // close, movement/teleport/time keys never reach the walker. Keys typed
+  // while focus is inside the Google iframe stay in the iframe; the close
+  // button/backdrop always work.
+  window.addEventListener(
+    'keydown',
+    e => {
+      if (!mapOpen || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.code === 'Escape' || e.code === 'KeyG') {
+        e.preventDefault()
+        e.stopPropagation()
+        closeMap()
+        return
+      }
+      if (/^(Key[WASDCTMRHLFPE]|Arrow(Up|Down|Left|Right)|Digit[0-9]|Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) {
+        e.stopPropagation()
+      }
+    },
+    true
+  )
 
   function updateTime() {
     reflections.hidden = age === 0
@@ -185,6 +311,27 @@ export function stationUI(startInFuture: boolean) {
       const el = document.getElementById(id)
       if (el) el.textContent = label
     }
+    for (const [id, label] of [
+      ['mapTitle', text.map.title],
+      ['mapTabMap', text.map.tabMap],
+      ['mapTabSat', text.map.tabSat],
+      ['mapStreet', text.map.street],
+      ['mapDirections', text.map.directions],
+      ['mapOpen', text.map.open],
+      ['mapNote', text.map.note]
+    ] as const) {
+      const el = document.getElementById(id)
+      if (el) el.textContent = label
+    }
+    mapClose.setAttribute('aria-label', text.map.close)
+    mapFrame.title = text.map.frameTitle
+    if (mapOpen) syncMapFrame()
+    if (overviewActive) {
+      zoneName.textContent =
+        document.documentElement.lang === 'en'
+          ? `${OVERVIEW_VIEW.labelEn} · Tan Cang Station`
+          : `${OVERVIEW_VIEW.labelVi} · Ga Tân Cảng`
+    }
     btnCrouch.setAttribute('aria-label', text.touch.crouch)
     btnMute.setAttribute('aria-label', text.touch.mute)
     btnRestart.setAttribute('aria-label', text.touch.restart)
@@ -201,6 +348,11 @@ export function stationUI(startInFuture: boolean) {
   window.addEventListener('languagechange', localize)
 
   return {
+    // Page language for interact.ts prompts/panels (same source localize()
+    // reads: <html lang>, set from ?lang= / navigator in index.html).
+    lang(): 'vi' | 'en' {
+      return document.documentElement.lang === 'en' ? 'en' : 'vi'
+    },
     ready() {
       cross.disabled = false
       touchUI.setAttribute('aria-hidden', String(!isMobile))
@@ -221,7 +373,7 @@ export function stationUI(startInFuture: boolean) {
         /* ignore */
       }
     },
-    bindEnv(onTime: (mode: TimeOfDay) => void, onZone: (spot: TeleportSpotId) => void) {
+    bindEnv(onTime: (mode: TimeOfDay) => void, onZone: (spot: ZoneSpotId) => void) {
       onTimeSelect = onTime
       onZoneSelect = onZone
     },
@@ -230,18 +382,43 @@ export function stationUI(startInFuture: boolean) {
       updateTime()
     },
     syncZone(px: number, pz: number, py: number) {
+      // Overview owns the label/button states until walk.ts leaves it
+      // (interact glide finishes may still call this with the return pose).
+      if (overviewActive) return
       const lang = document.documentElement.lang === 'en' ? 'en' : 'vi'
       const lbl = currentZoneLabel(px, pz, py, age >= 0.5, lang)
       if (lbl !== lastZoneText) {
         lastZoneText = lbl
         zoneName.textContent = lbl
-        const spot: TeleportSpotId =
+        const spot: ZoneSpotId =
           py < -8.0 ? 'street' : py < -2.5 ? (px > 8.2 || px < -24.8 ? 'skybridge' : 'concourse') : 'platform'
         btnZonePlatform.setAttribute('aria-pressed', String(spot === 'platform'))
         btnZoneConcourse.setAttribute('aria-pressed', String(spot === 'concourse'))
         btnZoneSkybridge.setAttribute('aria-pressed', String(spot === 'skybridge'))
         btnZoneStreet.setAttribute('aria-pressed', String(spot === 'street'))
+        btnZoneOverview.setAttribute('aria-pressed', 'false')
       }
+    },
+    syncOverview(on: boolean) {
+      overviewActive = on
+      btnZoneOverview.setAttribute('aria-pressed', String(on))
+      if (on) {
+        btnZonePlatform.setAttribute('aria-pressed', 'false')
+        btnZoneConcourse.setAttribute('aria-pressed', 'false')
+        btnZoneSkybridge.setAttribute('aria-pressed', 'false')
+        btnZoneStreet.setAttribute('aria-pressed', 'false')
+        zoneName.textContent =
+          document.documentElement.lang === 'en'
+            ? `${OVERVIEW_VIEW.labelEn} · Tan Cang Station`
+            : `${OVERVIEW_VIEW.labelVi} · Ga Tân Cảng`
+      } else {
+        // Force the next syncZone to repaint label + pressed states.
+        lastZoneText = ''
+      }
+    },
+    toggleMap() {
+      if (mapOpen) closeMap()
+      else openMap()
     },
     bindPerf(handler: () => boolean) {
       onPerfToggle = handler

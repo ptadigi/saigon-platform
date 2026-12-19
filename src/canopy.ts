@@ -29,19 +29,36 @@ function lowerArchY(x: number) {
   return 8.4 - 2.2 * u * u // 8.40m apex -> 6.20m eaves
 }
 
+// Membrane surface offsets, shared by the panel geometry and the seam cords
+// so the cords sit flush on the membrane instead of floating above the sag.
+const MEMBRANE_LIFT = 0.09
+const MEMBRANE_SAG = 0.07
+const MEMBRANE_BULGE = 0.05
+
 function makeTensileMat() {
-  // Real-photo membrane panel (W-06 aerial, docs/photo-lane1.md): the panel
-  // geometry UV is 0..1 per 5.75m x 8m panel, so the photo (seam border +
-  // faint sag shadow) aligns with the modelled panel divisions. Falls back
-  // to the procedural tensile weave when the photo file is absent.
-  const photo = photoTexture('membrane')
+  // Real-photo membrane (W-06 aerial, docs/photo-lane1.md). The extracted
+  // panel photo contains one broad diagonal valley-shadow band across its
+  // middle (the large-module shadow visible in W-06); tiling it verbatim on
+  // every 5.75m x 8m panel would repeat that band ~144 times and grey the
+  // roof. Sample only the clean lower strip of the photo (v 0.03..0.37,
+  // mean albedo ~232/255) so the top face stays bright white; the panel
+  // divisions themselves are modelled as seam cords (buildMembraneSeams).
+  // Falls back to the procedural tensile weave when the photo is absent.
+  const raw = photoTexture('membrane')
+  let photo: T.Texture | undefined
+  if (raw) {
+    photo = raw.clone()
+    photo.repeat.set(1, 0.34)
+    photo.offset.set(0, 0.03)
+    photo.needsUpdate = true
+  }
   const m = new T.MeshStandardMaterial({
     map: photo ?? surfaceMap('tensile'),
-    color: 0xf7f9fb,
-    roughness: 0.72,
+    color: 0xffffff,
+    roughness: 0.64,
     metalness: 0.04,
     emissive: 0xffe4c4,
-    emissiveMap: photo ?? undefined,
+    emissiveMap: photo,
     emissiveIntensity: 0.1,
     side: T.DoubleSide
   })
@@ -203,11 +220,11 @@ function buildMembraneBay(
     for (let iz = 0; iz <= segsZ; iz++) {
       const tz = iz / segsZ
       const pz = z0 + tz * zLen
-      const sag = Math.sin(tz * Math.PI) * 0.15
+      const sag = Math.sin(tz * Math.PI) * MEMBRANE_SAG
       for (let ix = 0; ix <= 3; ix++) {
         const tx = ix / 3
         const px = T.MathUtils.lerp(xA, xB, tx)
-        const py = upperArchY(px) + 0.09 + Math.sin(tx * Math.PI) * 0.06 - sag
+        const py = upperArchY(px) + MEMBRANE_LIFT + Math.sin(tx * Math.PI) * MEMBRANE_BULGE - sag
         verts.push(px, py, pz)
         uvs.push(tx, tz)
       }
@@ -251,14 +268,27 @@ function buildMembraneBay(
 function buildPurlinsAndServices(root: T.Group) {
   const firePipe = paint(0xb91c1c, 0.52, 0.34)
 
-  // Longitudinal tubular purlins across full 137.5m canopy & 46m width
+  // Longitudinal tubular purlins under the membrane (W-06/V24-02 show a
+  // smooth membrane top with only flush panel seams — no ribs on top).
+  // Purlin tops stay below the sagged membrane (lift - sag = +0.02).
   const purlinCount = 14
-  for (let i = 0; i <= purlinCount; i++) {
+  for (let i = 1; i < purlinCount; i++) {
     const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / purlinCount)
-    const py = upperArchY(px) + 0.06
-    const isEdge = i === 0 || i === purlinCount
+    const py = upperArchY(px) - 0.05
     const isSpine = Math.abs(px - CANOPY_MID_X) < 1.8
-    rod(root, isEdge ? archWhite : trimSteel, px, py, CANOPY_MIN_Z, px, py, CANOPY_MAX_Z, isEdge ? 0.095 : isSpine ? 0.085 : 0.052, 8)
+    rod(root, trimSteel, px, py, CANOPY_MIN_Z, px, py, CANOPY_MAX_Z, isSpine ? 0.06 : 0.045, 8)
+  }
+
+  // Eave fascia + longitudinal rainwater gutter channel just inside each
+  // eave (dark shadow line under the membrane edge in W-06/V24-02). Interior
+  // downpipes on the column lines already drain the roof; no exterior
+  // downspouts are visible on the facade in the references, so none added.
+  for (const side of [-1, 1] as const) {
+    const eaveX = side < 0 ? CANOPY_MIN_X : CANOPY_MAX_X
+    const eaveY = upperArchY(eaveX)
+    rod(root, archWhite, eaveX, eaveY + 0.05, CANOPY_MIN_Z, eaveX, eaveY + 0.05, CANOPY_MAX_Z, 0.07, 8)
+    box(root, darkIron, eaveX - side * 0.24, eaveY - 0.12, 0, 0.34, 0.16, CANOPY_MAX_Z - CANOPY_MIN_Z)
+    box(root, trimSteel, eaveX - side * 0.42, eaveY - 0.02, 0, 0.04, 0.2, CANOPY_MAX_Z - CANOPY_MIN_Z)
   }
 
   // Lower longitudinal chord tie-beams along the 4 column lines
@@ -267,14 +297,19 @@ function buildPurlinsAndServices(root: T.Group) {
     rod(root, trimSteel, cx, ly, CANOPY_MIN_Z + 1.0, cx, ly, CANOPY_MAX_Z - 1.0, 0.072, 8)
   }
 
-  // End eave edge beams at z = -68.75 and +68.75
+  // End eave edge beams at z = -68.75 and +68.75. The gable ends stay open
+  // (hông hở, V24-02): no infill wall, just the edge beam plus a dark trim
+  // cord under the membrane edge for the shadow line seen in the photos.
   for (const ez of [CANOPY_MIN_Z, CANOPY_MAX_Z]) {
     const pts: T.Vector3[] = []
+    const trimPts: T.Vector3[] = []
     for (let i = 0; i <= 12; i++) {
       const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / 12)
       pts.push(new T.Vector3(px, upperArchY(px) + 0.05, ez))
+      trimPts.push(new T.Vector3(px, upperArchY(px) - 0.07, ez - Math.sign(ez) * 0.05))
     }
     tube(root, archWhite, pts, 0.085, 22, 8)
+    tube(root, darkIron, trimPts, 0.035, 22, 6)
   }
 
   // Perforated overhead cable trays & linear LED uplights washing the white glass-fibre membrane canopy along Platform A & B
@@ -301,7 +336,8 @@ function buildPurlinsAndServices(root: T.Group) {
     }
   }
 
-  // 24 Platform Cluster Lamp Posts (6 pairs on Platform A + 6 pairs on Platform B)
+  // 24 Platform Cluster Lamp Posts (published count): 6 z positions x 2 sides
+  // x 2 island platforms = 24, each with a 3-head cluster + CCTV camera.
   const lampZs = [-60, -44, -36, 36, 44, 60]
   for (const [platCX, isPlatA] of [
     [0.0, true],
@@ -326,22 +362,54 @@ function buildPurlinsAndServices(root: T.Group) {
           box(root, darkIron, px + ox, 3.85, lz + oz, 0.2, 0.07, 0.2)
           box(root, warmLamp, px + ox, 3.81, lz + oz, 0.16, 0.02, 0.16)
         }
+        // CCTV camera under the cluster hub, aimed along the platform
+        rod(root, trimSteel, px, 3.6, lz, px, 3.48, lz + 0.1, 0.018, 6)
+        box(root, darkIron, px, 3.44, lz + 0.16, 0.09, 0.09, 0.24)
+        box(root, cableMat, px, 3.44, lz + 0.29, 0.06, 0.06, 0.02)
       }
     }
   }
 }
 
-// Transverse membrane panel seams: subtle cords following the arch at 16m spacing,
-// matching the large panel divisions visible in aerial photos (W-06, V24-02).
-// Same trimSteel material as purlins, so batching merges them (no new draw calls).
+// Membrane panel seams, flush cords following the membrane surface (same
+// trimSteel material as the purlins, so batching merges them: no new draws).
+// W-06/V24-02: longitudinal seams divide the 46m width into 8 strips (the
+// modelled panel divisions, centre seam most visible in V24-02); transverse
+// seams repeat at each 8m bay, with a heavier module joint every 32m
+// (z = -32/0/+32) matching the three broad valley shadows in W-06. These are
+// membrane panel joints, not structural arches — they do not prove the arch
+// count (see docs/KIEM_CHUNG_ANH_THAT.md, P1-2 kept at 17).
 function buildMembraneSeams(root: T.Group) {
-  for (let z = -48; z <= 48; z += 16) {
-    const pts: T.Vector3[] = []
-    for (let i = 0; i <= 12; i++) {
-      const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / 12)
-      pts.push(new T.Vector3(px, upperArchY(px) + 0.12, z))
+  const baySpans: [number, number][] = [[CANOPY_MIN_Z, -64]]
+  for (let b = 0; b < 16; b++) baySpans.push([-64 + b * 8, -56 + b * 8])
+  baySpans.push([64, CANOPY_MAX_Z])
+
+  // Longitudinal seams at the 7 interior panel boundaries, dipping with the
+  // per-bay membrane sag so they never float above the surface.
+  for (let p = 1; p < 8; p++) {
+    const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, p / 8)
+    for (const [z0, z1] of baySpans) {
+      const pts: T.Vector3[] = []
+      for (let iz = 0; iz <= 4; iz++) {
+        const tz = iz / 4
+        const py = upperArchY(px) + MEMBRANE_LIFT - Math.sin(tz * Math.PI) * MEMBRANE_SAG + 0.008
+        pts.push(new T.Vector3(px, py, z0 + tz * (z1 - z0)))
+      }
+      tube(root, trimSteel, pts, 0.02, 4, 5)
     }
-    tube(root, trimSteel, pts, 0.03, 22, 6)
+  }
+
+  // Transverse seams at each bay boundary (sag = 0 there), rising over the
+  // per-panel bulge; module joints at z = -32/0/+32 are heavier.
+  for (let z = -64; z <= 64; z += 8) {
+    const pts: T.Vector3[] = []
+    for (let i = 0; i <= 16; i++) {
+      const px = T.MathUtils.lerp(CANOPY_MIN_X, CANOPY_MAX_X, i / 16)
+      const bulge = i % 2 === 1 ? MEMBRANE_BULGE : 0
+      pts.push(new T.Vector3(px, upperArchY(px) + MEMBRANE_LIFT + bulge + 0.008, z))
+    }
+    const isModuleJoint = z === -32 || z === 0 || z === 32
+    tube(root, trimSteel, pts, isModuleJoint ? 0.038 : 0.02, 32, 5)
   }
 }
 
@@ -360,6 +428,8 @@ function buildExteriorInclinedColumns(root: T.Group) {
       box(root, darkIron, baseX, groundY + 0.18, z, 1.5, 0.36, 1.5)
       for (const dz of [-8, 8]) {
         rod(root, archWhite, baseX, groundY + 0.3, z, topX, topY, z + dz, 0.42, 12)
+        // Short connector from the shaft head up to the eave gutter line
+        rod(root, archWhite, topX, topY, z + dz, eaveX - side * 0.24, upperArchY(eaveX) - 0.12, z + dz, 0.12, 8)
       }
     }
   }

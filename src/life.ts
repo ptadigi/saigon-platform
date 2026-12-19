@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { lightMaterials } from './materials'
 import { random } from './parts'
+import { lastDeparture, nextDepartures, sceneDayTypeAt, sceneNow, type Direction } from './schedule'
 
 export function sampleDienBienPhuY(z: number): number {
   if (z <= 45) return -11.2
@@ -16,6 +17,52 @@ const PSD_STEP_Z = 4.5
 const PSD_STOP_START_IDX = 8
 const PSD_BAYS = 12
 const PSD_LEAVES = PSD_BAYS * 4 // 12 bays x 2 edges x 2 leaves = 48
+
+// ---------------------------------------------------------------------------
+// NPC collision export (for the visitor-collision lane). Positions are the
+// live, separation-resolved NPC feet positions, refreshed every living()
+// call; entries are pooled and reused, so read them after living() runs and
+// do not retain entry objects across frames expecting stable identity of
+// *which* NPC an index refers to. Radius is the NPC body radius in metres.
+// ---------------------------------------------------------------------------
+export interface NpcCollider {
+  position: T.Vector3
+  radius: number
+}
+
+const NPC_COLLIDER_RADIUS = 0.32
+const npcColliderPool: NpcCollider[] = Array.from({ length: 76 }, () => ({
+  position: new T.Vector3(0, -500, 0),
+  radius: NPC_COLLIDER_RADIUS
+}))
+const npcColliders: NpcCollider[] = []
+
+export function getNpcColliders(): readonly NpcCollider[] {
+  return npcColliders
+}
+
+// Visitor (camera) feet position so NPCs steer around the visitor. Pass
+// null to clear. The coordinator may instead pass the position as the
+// optional third argument of the living() update call each frame.
+let npcVisitorPos: T.Vector3 | null = null
+export function setNpcVisitorPosition(pos: { x: number; y: number; z: number } | null): void {
+  if (!pos) {
+    npcVisitorPos = null
+    return
+  }
+  if (!npcVisitorPos) npcVisitorPos = new T.Vector3()
+  npcVisitorPos.set(pos.x, pos.y, pos.z)
+}
+
+export interface LivingSaigonUpdate {
+  (
+    elapsed: number,
+    doors: { doorOpenA: number; doorOpenB: number },
+    visitor?: { x: number; y: number; z: number } | null
+  ): void
+  setVisitorPosition: typeof setNpcVisitorPosition
+  getColliders: typeof getNpcColliders
+}
 
 // Converts an already-smoothed indexed (or raw) BufferGeometry into a merge-ready
 // non-indexed mesh with interpolated smooth normals, zero UVs bloat, and vertex color tinting.
@@ -688,8 +735,36 @@ type LaneVehicle = {
   lampStart: number
 }
 
+// Purposeful station-passenger agent: waypoint journey through AFC gates,
+// escalator/stairs, PSD queue, boarding/alighting. See createLivingSaigon.
+type Waypoint = {
+  x: number
+  y: number
+  z: number
+  sp?: number // speed override for the leg ending at this waypoint
+  pause?: number // seconds to stand here on arrival (AFC card tap)
+  tag?: 'afc' | 'esc' | 'stair' | 'queue' | 'board' | 'exit'
+}
+
+type AgentState = {
+  mode: 'hidden' | 'walk' | 'queue' | 'board'
+  dir: Direction
+  doorZ: number
+  slot: number
+  path: Waypoint[]
+  wp: number
+  pauseT: number
+  respawnAt: number
+  boardAt: number // elapsed time to start boarding (queue mode), -1 = waiting
+  stride: number
+  strideAmp: number
+  gazeYaw: number
+  gazeW: number
+}
+
 type PersonSpec = {
-  zone: 'platA' | 'platB' | 'concourse' | 'skybridge' | 'crosswalk' | 'vendor'
+  zone: 'journey' | 'skybridge' | 'crosswalk' | 'vendor'
+  agent?: AgentState
   headKind: 'short' | 'long' | 'cap'
   headSlot: number
   hasNonLa: boolean
@@ -711,10 +786,7 @@ type PersonSpec = {
   crossStartDir?: 1 | -1
 }
 
-export function createLivingSaigon(
-  scene: T.Scene,
-  probes: T.Data3DTexture
-): (elapsed: number, doors: { doorOpenA: number; doorOpenB: number }) => void {
+export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): LivingSaigonUpdate {
   const group = new T.Group()
   group.name = 'Living Saigon Layer'
   scene.add(group)
@@ -1041,7 +1113,7 @@ export function createLivingSaigon(
 
     const hasNonLa = preferHat && nonLaCursor < NONLA_COUNT
     const nonLaSlot = hasNonLa ? nonLaCursor++ : -1
-    const wantBag = !hasNonLa && bagCursor < BAG_COUNT && (spec.zone === 'platA' || spec.zone === 'concourse' || spec.zone === 'skybridge') && idx % 2 === 0
+    const wantBag = !hasNonLa && bagCursor < BAG_COUNT && (spec.zone === 'journey' || spec.zone === 'skybridge') && idx % 2 === 0
     const bagSlot = wantBag ? bagCursor++ : -1
 
     people.push({ ...spec, headKind, headSlot, hasNonLa, nonLaSlot, bagSlot })
@@ -1063,129 +1135,303 @@ export function createLivingSaigon(
     }
   }
 
-  // 2F Platform A (18 commuters)
-  for (let i = 0; i < 8; i++) {
-    const isEast = i < 4
-    const bayIdx = [1, 4, 7, 10][i % 4]
-    const bz = PSD_FIRST_Z + (PSD_STOP_START_IDX + bayIdx) * PSD_STEP_Z + (rnd() - 0.5) * 0.45
-    const qx = isEast ? 3.2 + (i % 2) * 0.22 : -3.2 - (i % 2) * 0.22
-    addPerson({
-      zone: 'platA',
-      x: qx,
-      y: 0,
-      z: bz,
-      x0: qx,
-      z0: bz,
-      x1: qx,
-      z1: bz,
-      speed: 0,
-      phase: rnd() * Math.PI * 2,
-      ry: (isEast ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 0.28,
-      scale: 0.96 + rnd() * 0.08,
-      ...(isEast ? {} : { boardSide: -1 as const, boardDoor: 'benThanh' as const })
-    })
+  // -------------------------------------------------------------------------
+  // Purposeful station passengers (42 of the 76 instanced people). Each one
+  // runs a full journey driven by the real timetable (schedule.ts, scene
+  // clock x60): enter from the 1F<->G stairs, tap through an AFC lane, ride
+  // the escalator (or walk the stairs) to ke 2 (Ben Thanh) / ke 3 (Suoi
+  // Tien), queue in two columns at a PSD door, board when the doors open
+  // and vanish inside the train. Alighters appear at the train doors on
+  // the same door-open event and walk the reverse route out of the station.
+  // Spawn density follows the scheduled headway; outside service hours no
+  // new passengers spawn and the station thins out as journeys complete.
+  // Geometry anchors (deck.ts/station.ts): PSD ke 2 x=-4.23, ke 3 x=-12.57,
+  // 12 door bays z=-24.75..24.75 step 4.5 (aligned with train doors); AFC
+  // banks z=+-24.5, lanes x=-10.8..-6.0; paid area between the banks;
+  // vertical circulation flights z=+-8.5 (2F) .. +-20.5 (1F).
+  // -------------------------------------------------------------------------
+  const JOURNEY_COUNT = 42
+  const DOOR_ZS = Array.from({ length: PSD_BAYS }, (_, k) => PSD_FIRST_Z + (PSD_STOP_START_IDX + k) * PSD_STEP_Z)
+  const AFC_LANES = [-10.8, -9.6, -8.4, -7.2, -6.0]
+  const PLAT: Record<Direction, { queueX: number; laneX: number; psdX: number; insideX: number; faceYaw: number }> = {
+    // ke 2, Platform A, train centre x=-6.05, doors face -X
+    benThanh: { queueX: -3.35, laneX: -2.55, psdX: -4.23, insideX: -5.65, faceYaw: -Math.PI * 0.5 },
+    // ke 3, Platform B, train centre x=-10.75, doors face +X
+    suoiTien: { queueX: -13.35, laneX: -14.05, psdX: -12.57, insideX: -11.25, faceYaw: Math.PI * 0.5 }
   }
-  for (let i = 0; i < 10; i++) {
-    const sideX = (i % 2 === 0 ? 1 : -1) * (2.65 + (i % 3) * 0.22)
-    const zStart = -44 + ((i * 8.5) % 86)
-    const span = 18 + rnd() * 14
-    const z0 = Math.max(-48, zStart - span * 0.5)
-    const z1 = Math.min(48, zStart + span * 0.5)
-    addPerson({
-      zone: 'platA',
-      x: sideX,
-      y: 0,
-      z: zStart,
-      x0: sideX,
-      z0,
-      x1: sideX,
-      z1,
-      speed: 1.05 + rnd() * 0.42,
-      phase: rnd() * Math.PI * 2,
-      ry: i % 2 === 0 ? 0 : Math.PI,
-      scale: 0.96 + rnd() * 0.09
-    })
+  // Escalator/stair flight centre X per platform and end (side -1 = south
+  // z<0 flights, +1 = north). Platform B north has stairs only.
+  const circX = (dir: Direction, side: -1 | 1, useEsc: boolean): number => {
+    if (dir === 'benThanh') return side < 0 ? (useEsc ? 0.95 : -0.95) : useEsc ? -0.95 : 0.95
+    if (side < 0) return useEsc ? -15.85 : -17.75
+    return -16.8
+  }
+  const queueSlotPos = (dir: Direction, doorZ: number, slot: number) => {
+    const col = slot % 2
+    const row = Math.floor(slot / 2)
+    const away = dir === 'benThanh' ? 1 : -1 // rows step back from the PSD
+    return { x: PLAT[dir].queueX + away * row * 0.62, z: doorZ + (col ? 0.38 : -0.38) }
   }
 
-  // 2F Platform B (8 commuters)
-  for (let i = 0; i < 8; i++) {
-    const laneX = i < 4 ? -13.9 - (i % 2) * 0.35 : -19.4 + (i % 2) * 0.35
-    const isWalk = i % 2 === 1
-    const zMid = -34 + i * 9.5
-    addPerson({
-      zone: 'platB',
-      x: laneX,
-      y: 0,
-      z: zMid,
-      x0: laneX,
-      z0: isWalk ? Math.max(-46, zMid - 12) : zMid,
-      x1: laneX,
-      z1: isWalk ? Math.min(46, zMid + 12) : zMid,
-      speed: isWalk ? 1.05 + rnd() * 0.35 : 0,
-      phase: rnd() * Math.PI * 2,
-      ry: i < 4 ? Math.PI * 0.5 : -Math.PI * 0.5,
-      scale: 0.95 + rnd() * 0.09,
-      ...(i < 4 && !isWalk ? { boardSide: 1 as const, boardDoor: 'suoiTien' as const } : {})
-    })
+  // Timetable density: target concurrent journey passengers from the real
+  // headway at the current scene minute (cached per scene minute).
+  const density = {
+    minute: -1,
+    target: 24,
+    active: true,
+    nextIn: { benThanh: 99, suoiTien: 99 } as Record<Direction, number>,
+    dirActive: { benThanh: true, suoiTien: true } as Record<Direction, boolean>
+  }
+  const refreshDensity = () => {
+    const now = sceneNow()
+    const minute = Math.floor(now)
+    if (minute === density.minute) return
+    density.minute = minute
+    let headway = 99
+    let anyActive = false
+    let soonest = 99
+    for (const dir of ['benThanh', 'suoiTien'] as Direction[]) {
+      const next = nextDepartures(dir, now, 2, sceneDayTypeAt)
+      const last = lastDeparture(dir, now, sceneDayTypeAt)
+      const recentLast = last !== undefined && now - last.at < 15
+      const active = (next[0].dayOffset === 0 && next[0].minutesUntil <= 40) || recentLast
+      density.dirActive[dir] = active
+      density.nextIn[dir] = next[0].minutesUntil
+      if (active) {
+        anyActive = true
+        soonest = Math.min(soonest, next[0].minutesUntil)
+        if (next.length > 1 && next[1].dayOffset === 0) headway = Math.min(headway, next[1].at - next[0].at)
+      }
+    }
+    density.active = anyActive
+    if (!anyActive) {
+      density.target = 0 // outside service: station empties as journeys end
+      return
+    }
+    let target = headway <= 6.5 ? 40 : headway <= 8.5 ? 34 : headway <= 11 ? 27 : 20
+    if (now < 6 * 60 || now > 21.5 * 60) target = Math.round(target * 0.6) // early/late shoulder
+    if (soonest > 25) target = Math.min(target, 5) // long before first train
+    density.target = target
   }
 
-  // 1F Concourse (16 passengers walking between ticket hall, AFC gates & escalators)
-  const concourseCols = [-14.0, -10.2, -6.4, -3.1, 3.3]
-  const concourseRows = [-34, -24, 24, 34]
-  for (let i = 0; i < 16; i++) {
-    if (i < 6) {
-      const rz = concourseRows[i % concourseRows.length] + (i >= 4 ? 1.4 : 0)
-      const cx = -12 + i * 3.2
-      addPerson({
-        zone: 'concourse',
-        x: cx,
-        y: -5.4,
-        z: rz,
-        x0: -15.5,
-        z0: rz,
-        x1: 4.5,
-        z1: rz,
-        speed: 1.15 + rnd() * 0.35,
-        phase: rnd() * Math.PI * 2,
-        ry: Math.PI * 0.5,
-        scale: 0.96 + rnd() * 0.09
-      })
-    } else if (i < 12) {
-      const lx = concourseCols[i % concourseCols.length]
-      const zMid = i % 2 === 0 ? -24 : 24
-      addPerson({
-        zone: 'concourse',
-        x: lx,
-        y: -5.4,
-        z: zMid,
-        x0: lx,
-        z0: zMid - 14,
-        x1: lx,
-        z1: zMid + 14,
-        speed: 1.2 + rnd() * 0.3,
-        phase: rnd() * Math.PI * 2,
-        ry: 0,
-        scale: 0.96 + rnd() * 0.09
-      })
-    } else {
-      const sx = -10.8 + (i - 12) * 1.4
-      const sz = -4.2 + (i % 2) * 8.4
-      addPerson({
-        zone: 'concourse',
-        x: sx,
-        y: -5.4,
-        z: sz,
-        x0: sx,
-        z0: sz,
-        x1: sx,
-        z1: sz,
-        speed: 0,
-        phase: rnd() * Math.PI * 2,
-        ry: (i % 2 === 0 ? 0.5 : -0.5) + (rnd() - 0.5) * 0.3,
-        scale: 0.95 + rnd() * 0.09
-      })
+  const doorLoad = (dir: Direction, doorZ: number): number => {
+    let n = 0
+    for (const p of people) {
+      const a = p.agent
+      if (a && a.mode !== 'hidden' && a.dir === dir && a.doorZ === doorZ && a.mode !== 'board') n++
+    }
+    return n
+  }
+  const pickDoor = (dir: Direction, side: -1 | 1): { doorZ: number; slot: number } => {
+    let best = DOOR_ZS[0]
+    let bestScore = Infinity
+    for (const dz of DOOR_ZS) {
+      // Least crowded door, mildly preferring doors near the circulation core
+      const score = doorLoad(dir, dz) * 2 + Math.abs(dz - side * 10) / 16 + rnd() * 0.8
+      if (score < bestScore) {
+        bestScore = score
+        best = dz
+      }
+    }
+    return { doorZ: best, slot: doorLoad(dir, best) }
+  }
+
+  const entryPath = (dir: Direction, doorZ: number, slot: number): Waypoint[] => {
+    const side: -1 | 1 = rnd() < 0.5 ? -1 : 1
+    const lane = AFC_LANES[Math.floor(rnd() * AFC_LANES.length)]
+    const useEsc = rnd() < 0.65 && !(dir === 'suoiTien' && side > 0)
+    const cx = circX(dir, side, useEsc)
+    const jit = (rnd() - 0.5) * 1.4
+    const slotPos = queueSlotPos(dir, doorZ, slot)
+    return [
+      { x: -3.8 + jit, y: -7.4, z: side * 39.5 }, // emerging up stair #5/#6 from G
+      { x: -3.8 + jit, y: -5.4, z: side * 35.0 },
+      { x: -4.6 + jit * 0.5, y: -5.4, z: side * 31.0 },
+      { x: lane, y: -5.4, z: side * 27.4, pause: 0.55 + rnd() * 0.5, tag: 'afc' }, // tap card
+      { x: lane, y: -5.4, z: side * 24.5, sp: 0.95 }, // through the flap gate
+      { x: lane, y: -5.4, z: side * 22.1 },
+      { x: cx, y: -5.4, z: side * 21.9 },
+      { x: cx, y: -5.4, z: side * 20.3 },
+      { x: cx, y: 0, z: side * 8.6, tag: useEsc ? 'esc' : 'stair', sp: useEsc ? 0.85 : 1.0 },
+      { x: PLAT[dir].laneX, y: 0, z: side * 7.3 },
+      { x: PLAT[dir].laneX, y: 0, z: doorZ },
+      { x: slotPos.x, y: 0, z: slotPos.z, tag: 'queue', sp: 0.9 }
+    ]
+  }
+
+  const exitPath = (dir: Direction, doorZ: number): Waypoint[] => {
+    const side: -1 | 1 = rnd() < 0.82 ? (doorZ >= 0 ? 1 : -1) : doorZ >= 0 ? -1 : 1
+    const lane = AFC_LANES[Math.floor(rnd() * AFC_LANES.length)]
+    const useEsc = rnd() < 0.65 && !(dir === 'suoiTien' && side > 0)
+    const cx = circX(dir, side, useEsc)
+    const jit = (rnd() - 0.5) * 1.4
+    const outOff = (rnd() < 0.5 ? -1 : 1) * (0.85 + rnd() * 0.3) // step clear of the queue columns
+    return [
+      { x: PLAT[dir].insideX, y: 0, z: doorZ }, // inside the train, at the door
+      { x: PLAT[dir].laneX, y: 0, z: doorZ + outOff, sp: 1.45 },
+      { x: PLAT[dir].laneX, y: 0, z: side * 7.3 },
+      { x: cx, y: 0, z: side * 8.6 },
+      { x: cx, y: -5.4, z: side * 20.3, tag: useEsc ? 'esc' : 'stair', sp: useEsc ? 0.85 : 1.0 },
+      { x: cx, y: -5.4, z: side * 21.9 },
+      { x: lane, y: -5.4, z: side * 22.1 },
+      { x: lane, y: -5.4, z: side * 23.5, pause: 0.45 + rnd() * 0.4, tag: 'afc' }, // tap out
+      { x: lane, y: -5.4, z: side * 24.5, sp: 0.95 },
+      { x: lane, y: -5.4, z: side * 27.6 },
+      { x: -4.4 + jit * 0.5, y: -5.4, z: side * 31.5 },
+      { x: -3.8 + jit, y: -5.4, z: side * 35.2 },
+      { x: -3.8 + jit, y: -7.4, z: side * 39.5, tag: 'exit' } // down stair #5/#6 to G
+    ]
+  }
+
+  const newAgent = (dir: Direction, doorZ: number, slot: number, path: Waypoint[]): AgentState => ({
+    mode: 'walk',
+    dir,
+    doorZ,
+    slot,
+    path,
+    wp: 1,
+    pauseT: 0,
+    respawnAt: 0,
+    boardAt: -1,
+    stride: rnd() * Math.PI * 2,
+    strideAmp: 0,
+    gazeYaw: 0,
+    gazeW: 0
+  })
+
+  const startEntry = (p: PersonSpec) => {
+    refreshDensity()
+    const dirs = (['benThanh', 'suoiTien'] as Direction[]).filter(d => density.dirActive[d])
+    const dir = dirs.length
+      ? dirs.reduce((a, b) => (doorLoadTotal(a) + rnd() * 4 <= doorLoadTotal(b) + rnd() * 4 ? a : b))
+      : 'benThanh'
+    const side: -1 | 1 = rnd() < 0.5 ? -1 : 1
+    const { doorZ, slot } = pickDoor(dir, side)
+    const path = entryPath(dir, doorZ, slot)
+    p.agent = newAgent(dir, doorZ, slot, path)
+    p.x = path[0].x
+    p.y = path[0].y
+    p.z = path[0].z
+    p.ry = Math.atan2(path[1].x - path[0].x, path[1].z - path[0].z)
+  }
+  const doorLoadTotal = (dir: Direction): number => {
+    let n = 0
+    for (const p of people) if (p.agent && p.agent.mode !== 'hidden' && p.agent.dir === dir) n++
+    return n
+  }
+
+  const startExit = (p: PersonSpec, dir: Direction, doorZ: number, stagger: number) => {
+    const path = exitPath(dir, doorZ)
+    p.agent = newAgent(dir, doorZ, 0, path)
+    p.agent.pauseT = stagger
+    p.x = path[0].x
+    p.y = path[0].y
+    p.z = path[0].z
+    p.ry = PLAT[dir].faceYaw + Math.PI // facing out of the train
+  }
+
+  const hideAgent = (p: PersonSpec, elapsed: number) => {
+    if (!p.agent) return
+    p.agent.mode = 'hidden'
+    p.agent.boardAt = -1
+    p.agent.respawnAt = elapsed + 3 + rnd() * 14
+    p.y = -500
+  }
+
+  // Place an agent part-way along its path (boot seeding / clock-jump reseed
+  // so the station is already alive instead of filling from the stairs).
+  const placeAlongPath = (p: PersonSpec, frac: number) => {
+    const a = p.agent!
+    const path = a.path
+    let total = 0
+    const segLens: number[] = []
+    for (let i = 1; i < path.length; i++) {
+      const l = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y, path[i].z - path[i - 1].z)
+      segLens.push(l)
+      total += l
+    }
+    let remain = total * Math.max(0, Math.min(0.999, frac))
+    for (let i = 1; i < path.length; i++) {
+      if (remain <= segLens[i - 1] || i === path.length - 1) {
+        const t = segLens[i - 1] > 0.001 ? remain / segLens[i - 1] : 0
+        p.x = path[i - 1].x + (path[i].x - path[i - 1].x) * t
+        p.y = path[i - 1].y + (path[i].y - path[i - 1].y) * t
+        p.z = path[i - 1].z + (path[i].z - path[i - 1].z) * t
+        a.wp = i
+        p.ry = Math.atan2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z)
+        if (path[i].tag === 'queue' && t > 0.85) {
+          a.mode = 'queue'
+          p.x = path[i].x
+          p.z = path[i].z
+          p.ry = PLAT[a.dir].faceYaw
+        }
+        return
+      }
+      remain -= segLens[i - 1]
     }
   }
+
+  let journeySeeded = false
+  const seedJourney = (elapsed: number) => {
+    refreshDensity()
+    const journey = people.filter(p => p.zone === 'journey')
+    const nSeed = Math.min(journey.length, Math.max(0, density.target))
+    journey.forEach((p, i) => {
+      if (i >= nSeed) {
+        p.agent = newAgent('benThanh', DOOR_ZS[0], 0, [])
+        hideAgent(p, elapsed)
+        p.agent.respawnAt = elapsed + 1 + i * 0.8
+        return
+      }
+      const role = i % 5
+      if (role <= 1) {
+        startEntry(p) // already queueing / nearly there
+        placeAlongPath(p, 0.93 + rnd() * 0.07)
+      } else if (role === 2) {
+        const dir: Direction = rnd() < 0.5 ? 'benThanh' : 'suoiTien'
+        startExit(p, dir, DOOR_ZS[Math.floor(rnd() * DOOR_ZS.length)], 0)
+        placeAlongPath(p, 0.15 + rnd() * 0.7) // mid exit route
+      } else {
+        startEntry(p)
+        placeAlongPath(p, 0.1 + rnd() * 0.75) // en route in
+      }
+    })
+    journeySeeded = true
+  }
+
+  for (let i = 0; i < JOURNEY_COUNT; i++) {
+    addPerson({
+      zone: 'journey',
+      x: 0,
+      y: -500,
+      z: 0,
+      x0: 0,
+      z0: 0,
+      x1: 0,
+      z1: 0,
+      speed: 1.18 + rnd() * 0.34,
+      phase: rnd() * Math.PI * 2,
+      ry: 0,
+      scale: 0.95 + rnd() * 0.1
+    })
+  }
+
+  // Per-frame render scratch for all people (journey + ambient), filled by
+  // the behaviour pass, separation-resolved, then written to instances.
+  const rX = new Float32Array(PEOPLE_COUNT)
+  const rY = new Float32Array(PEOPLE_COUNT)
+  const rZ = new Float32Array(PEOPLE_COUNT)
+  const rRy = new Float32Array(PEOPLE_COUNT)
+  const rStrideAmp = new Float32Array(PEOPLE_COUNT)
+  const rStridePhase = new Float32Array(PEOPLE_COUNT)
+  const rGazeYaw = new Float32Array(PEOPLE_COUNT)
+  const rGazeW = new Float32Array(PEOPLE_COUNT)
+  const rVisible = new Uint8Array(PEOPLE_COUNT)
+  let prevDoorA = 0
+  let prevDoorB = 0
+  let spawnTimer = 0
+  let prevSceneMin = -1
+  let lastReseedAt = -10
 
   // ~106m Skybridge Strollers (8 people: y = -5.4m, z in [-15.1, -13.3])
   for (let i = 0; i < 8; i++) {
@@ -1268,6 +1514,8 @@ export function createLivingSaigon(
       isVendor
     )
   }
+
+  seedJourney(0)
 
   parkOffscreen(personHeadShortMesh, shortCount)
   parkOffscreen(personHeadLongMesh, longCount)
@@ -1363,7 +1611,11 @@ export function createLivingSaigon(
   const tmpScale = new T.Vector3()
   const idQuat = new T.Quaternion()
 
-  const update = (elapsed: number, doors: { doorOpenA: number; doorOpenB: number }) => {
+  const update = (
+    elapsed: number,
+    doors: { doorOpenA: number; doorOpenB: number },
+    visitor?: { x: number; y: number; z: number } | null
+  ) => {
     const rawDt = elapsed - prevElapsed
     prevElapsed = elapsed
     if (rawDt > 0) {
@@ -1563,20 +1815,92 @@ export function createLivingSaigon(
     greenLedMesh.instanceMatrix.needsUpdate = true
 
     // -----------------------------------------------------------------------
-    // D. Articulated 4-Joint Humans (Walking Knee/Elbow Flexion & Relaxed Idles)
+    // D. People: purposeful station passengers + ambient skybridge /
+    // crosswalk / vendor life, separation steering, articulated rendering
     // -----------------------------------------------------------------------
+    const dt = rawDt > 0 ? Math.min(rawDt, 0.05) : 0
+    if (visitor !== undefined) setNpcVisitorPosition(visitor)
+    refreshDensity()
+    if (!journeySeeded) seedJourney(elapsed)
+
+    // Scene-clock jump (preset / timelapse sweep): reseed the passenger
+    // population to the new time's density instead of leaving a stale crowd.
+    const nowMin = sceneNow()
+    if (prevSceneMin >= 0 && elapsed - lastReseedAt > 0.8) {
+      let dMin = nowMin - prevSceneMin
+      if (dMin < -720) dMin += 1440
+      if (Math.abs(dMin - dt) > 3) {
+        seedJourney(elapsed)
+        lastReseedAt = elapsed
+      }
+    }
+    prevSceneMin = nowMin
+
+    const angDiff = (a: number, b: number) => {
+      let d = (a - b) % (Math.PI * 2)
+      if (d > Math.PI) d -= Math.PI * 2
+      if (d < -Math.PI) d += Math.PI * 2
+      return d
+    }
+    const angLerp = (a: number, b: number, t: number) => a + angDiff(b, a) * Math.min(1, Math.max(0, t))
+    const doorFor = (dir: Direction) => (dir === 'benThanh' ? doors.doorOpenA : doors.doorOpenB)
+
+    // Door-open event per direction: alighters step out first, queued
+    // passengers board after them, staggered by queue slot.
+    const onDoorsOpen = (dir: Direction) => {
+      const want = Math.max(2, Math.min(7, Math.round(density.target * 0.16)))
+      const doorOrder = [...DOOR_ZS].sort(() => rnd() - 0.5)
+      let spawned = 0
+      for (const p of people) {
+        if (spawned >= want) break
+        if (p.zone === 'journey' && p.agent?.mode === 'hidden') {
+          startExit(p, dir, doorOrder[spawned % doorOrder.length], spawned * 0.16)
+          spawned++
+        }
+      }
+      for (const p of people) {
+        const a = p.agent
+        if (a && a.mode === 'queue' && a.dir === dir) {
+          a.boardAt = elapsed + 1.15 + Math.min(a.slot, 6) * 0.22 + rnd() * 0.15
+        }
+      }
+    }
+    if (prevDoorA <= 0.55 && doors.doorOpenA > 0.55) onDoorsOpen('benThanh')
+    if (prevDoorB <= 0.55 && doors.doorOpenB > 0.55) onDoorsOpen('suoiTien')
+    prevDoorA = doors.doorOpenA
+    prevDoorB = doors.doorOpenB
+
+    // Entrant spawner: fills toward the timetable density target, reserving
+    // pool headroom for the next train's alighters. No spawns off-service,
+    // so the station thins out naturally after the last train.
+    spawnTimer -= dt
+    if (spawnTimer <= 0) {
+      spawnTimer = 0.9
+      if (density.active) {
+        let active = 0
+        for (const p of people) if (p.agent && p.agent.mode !== 'hidden') active++
+        if (active < density.target * 0.8) {
+          const free = people.find(
+            p => p.zone === 'journey' && p.agent?.mode === 'hidden' && p.agent.respawnAt <= elapsed
+          )
+          if (free) startEntry(free)
+        }
+      }
+    }
+
     const cycleIdx = Math.floor(elapsed / 24)
     const walkPhase = isVehRed ? Math.min(1, Math.max(0, (sigT - 16) / 7.2)) : 0
 
+    // Ambient people (skybridge / crosswalk / vendors): existing routes,
+    // written into the shared render arrays so separation applies to all.
     for (let i = 0; i < people.length; i++) {
       const p = people[i]
+      if (p.zone === 'journey') continue
       let px = p.x
-      const py = p.y
       let pz = p.z
       let ry = p.ry
       let strideAmp = 0
       let stridePhase = p.phase
-
       if (p.zone === 'crosswalk') {
         const flip = cycleIdx % 2 === 1 ? -1 : 1
         const dirNow = (p.crossStartDir ?? 1) * flip
@@ -1588,15 +1912,6 @@ export function createLivingSaigon(
         if (isVehRed && walkPhase > 0.01 && walkPhase < 0.99) {
           strideAmp = 0.5
           stridePhase = p.phase + elapsed * 7.2
-        }
-      } else if (p.boardSide !== undefined) {
-        const doorAmt = p.boardDoor === 'suoiTien' ? doors.doorOpenB : doors.doorOpenA
-        const stepOffset = doorAmt > 0.45 ? 0.42 * Math.sin((doorAmt - 0.45) * 2.5) : 0
-        px = p.x + p.boardSide * stepOffset
-        ry = p.boardSide > 0 ? Math.PI * 0.5 : -Math.PI * 0.5
-        if (Math.abs(stepOffset) > 0.08 && doorAmt < 0.96) {
-          strideAmp = 0.28
-          stridePhase = p.phase + elapsed * 5.0
         }
       } else if (p.speed > 0) {
         const dx = p.x1 - p.x0
@@ -1615,7 +1930,236 @@ export function createLivingSaigon(
           stridePhase = p.phase + elapsed * (p.speed * 4.4)
         }
       }
+      rX[i] = px
+      rY[i] = p.y
+      rZ[i] = pz
+      rRy[i] = ry
+      rStrideAmp[i] = strideAmp
+      rStridePhase[i] = stridePhase
+      rGazeW[i] = 0
+      rVisible[i] = 1
+    }
 
+    // Journey passengers: waypoint steering with queueing, boarding and
+    // gaze behaviour (watch the approaching train, then the doors).
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i]
+      if (p.zone !== 'journey' || !p.agent) continue
+      const a = p.agent
+      if (a.mode === 'hidden') {
+        rVisible[i] = 0
+        rX[i] = 0
+        rY[i] = -500
+        rZ[i] = 0
+        rStrideAmp[i] = 0
+        rGazeW[i] = 0
+        continue
+      }
+      const door = doorFor(a.dir)
+
+      if (a.mode === 'queue') {
+        if (a.boardAt > 0 && elapsed >= a.boardAt && door > 0.45) {
+          // Board: through the PSD opening into the train, then vanish.
+          a.mode = 'board'
+          a.boardAt = -1
+          const thresholdX = PLAT[a.dir].psdX + (a.dir === 'benThanh' ? 0.18 : -0.18)
+          a.path = [
+            { x: thresholdX, y: 0, z: a.doorZ, sp: 1.35 },
+            { x: PLAT[a.dir].insideX, y: 0, z: a.doorZ, sp: 1.35, tag: 'board' }
+          ]
+          a.wp = 0
+          // Queue shuffles one slot forward behind the boarder.
+          for (const q of people) {
+            const qa = q.agent
+            if (qa && qa.mode === 'queue' && qa.dir === a.dir && qa.doorZ === a.doorZ && qa.slot > a.slot) {
+              qa.slot--
+              const sp = queueSlotPos(qa.dir, qa.doorZ, qa.slot)
+              qa.mode = 'walk'
+              qa.path = [{ x: sp.x, y: 0, z: sp.z, tag: 'queue', sp: 1.05 }]
+              qa.wp = 0
+            }
+          }
+        } else {
+          if (door < 0.2) a.boardAt = -1 // missed this train; wait for next
+          // Spring back to the queue slot (separation/visitor may displace)
+          const home = queueSlotPos(a.dir, a.doorZ, a.slot)
+          p.x += (home.x - p.x) * Math.min(1, dt * 1.4)
+          p.z += (home.z - p.z) * Math.min(1, dt * 1.4)
+          a.strideAmp += (0 - a.strideAmp) * Math.min(1, dt * 6)
+          const approaching = door < 0.1 && density.nextIn[a.dir] > 0.2 && density.nextIn[a.dir] < 9.5
+          if (approaching) {
+            // Turn head (and shoulders a little) toward the incoming train:
+            // Ben Thanh-bound arrives from +Z, Suoi Tien-bound from -Z.
+            const lookZ = p.z + (a.dir === 'benThanh' ? 30 : -30)
+            a.gazeYaw = Math.atan2(PLAT[a.dir].psdX - p.x, lookZ - p.z)
+            a.gazeW += (0.9 - a.gazeW) * Math.min(1, dt * 3)
+            const shoulder = PLAT[a.dir].faceYaw + Math.max(-0.5, Math.min(0.5, angDiff(a.gazeYaw, PLAT[a.dir].faceYaw))) * 0.45
+            p.ry = angLerp(p.ry, shoulder, dt * 2.2)
+          } else if (door > 0.1) {
+            a.gazeYaw = Math.atan2(PLAT[a.dir].psdX - p.x, a.doorZ - p.z)
+            a.gazeW += (0.85 - a.gazeW) * Math.min(1, dt * 3)
+            p.ry = angLerp(p.ry, PLAT[a.dir].faceYaw, dt * 3)
+          } else {
+            // Idle waiting: gentle look along the platform / at the PID
+            a.gazeYaw = PLAT[a.dir].faceYaw + Math.sin(elapsed * 0.32 + p.phase * 2.1) * 0.75
+            a.gazeW += (0.35 - a.gazeW) * Math.min(1, dt * 2)
+            p.ry = angLerp(p.ry, PLAT[a.dir].faceYaw + Math.sin(elapsed * 0.21 + p.phase) * 0.14, dt * 1.6)
+          }
+        }
+      }
+
+      if (a.mode === 'walk' || a.mode === 'board') {
+        // Doors closing before crossing the PSD: step back and re-queue.
+        const crossed = a.dir === 'benThanh' ? p.x < PLAT[a.dir].psdX : p.x > PLAT[a.dir].psdX
+        if (a.mode === 'board' && door < 0.25 && !crossed) {
+          const home = queueSlotPos(a.dir, a.doorZ, a.slot)
+          a.mode = 'walk'
+          a.path = [{ x: home.x, y: 0, z: home.z, tag: 'queue', sp: 0.9 }]
+          a.wp = 0
+        } else if (a.pauseT > 0) {
+          a.pauseT -= dt
+          a.strideAmp += (0 - a.strideAmp) * Math.min(1, dt * 6)
+        } else if (dt > 0 && a.wp < a.path.length) {
+          const target = a.path[a.wp]
+          const dx = target.x - p.x
+          const dy = target.y - p.y
+          const dz = target.z - p.z
+          const dist = Math.hypot(dx, dy, dz)
+          let sp = target.sp ?? p.speed
+          // Slow down behind someone directly ahead (AFC lane, door, queue)
+          const horiz = Math.hypot(dx, dz)
+          if (horiz > 0.01 && target.tag !== 'esc') {
+            const mx = dx / horiz
+            const mz = dz / horiz
+            for (let j = 0; j < people.length; j++) {
+              if (j === i) continue
+              const q = people[j]
+              const qx = q.zone === 'journey' ? q.x : rX[j]
+              const qy = q.zone === 'journey' ? q.y : rY[j]
+              const qz = q.zone === 'journey' ? q.z : rZ[j]
+              if (Math.abs(qy - p.y) > 1.2) continue
+              const ox = qx - p.x
+              const oz = qz - p.z
+              const od = Math.hypot(ox, oz)
+              if (od > 0.01 && od < 0.58 && (ox * mx + oz * mz) / od > 0.72) {
+                sp = Math.min(sp, 0.22)
+                break
+              }
+            }
+          }
+          const step = Math.min(dist, sp * dt)
+          if (dist > 0.001) {
+            p.x += (dx / dist) * step
+            p.y += (dy / dist) * step
+            p.z += (dz / dist) * step
+          }
+          const actualSpeed = dt > 0 ? step / dt : 0
+          a.stride += actualSpeed * dt * 4.6
+          const ampTarget = target.tag === 'esc' ? 0 : target.tag === 'stair' ? 0.4 : 0.46
+          a.strideAmp += (ampTarget - a.strideAmp) * Math.min(1, dt * 5)
+          if (horiz > 0.05) p.ry = angLerp(p.ry, Math.atan2(dx, dz), dt * 7)
+          a.gazeYaw = p.ry
+          a.gazeW += (0.08 - a.gazeW) * Math.min(1, dt * 3)
+          if (step >= dist - 1e-4 || dist < 0.16) {
+            p.x = target.x
+            p.y = target.y
+            p.z = target.z
+            if (target.pause) a.pauseT = target.pause
+            a.wp++
+            if (target.tag === 'queue') {
+              a.mode = 'queue'
+              // Keep a pending boardAt: queue members who shuffled forward
+              // during boarding still catch this train on reaching the slot.
+              if (doorFor(a.dir) < 0.2) a.boardAt = -1
+            } else if (target.tag === 'board' || target.tag === 'exit') {
+              hideAgent(p, elapsed)
+            } else if (a.wp >= a.path.length) {
+              hideAgent(p, elapsed) // safety: path exhausted
+            }
+          }
+        }
+      }
+
+      rVisible[i] = (a.mode as AgentState['mode']) === 'hidden' ? 0 : 1
+      rX[i] = p.x
+      rY[i] = p.y
+      rZ[i] = p.z
+      rRy[i] = p.ry
+      rStrideAmp[i] = a.strideAmp
+      rStridePhase[i] = a.stride
+      rGazeYaw[i] = a.gazeYaw
+      rGazeW[i] = a.gazeW
+    }
+
+    // Separation: nobody walks through anybody else. Two relaxation passes
+    // over same-floor pairs, plus a keep-clear bubble around the visitor.
+    for (let iter = 0; iter < 3; iter++) {
+      for (let i = 0; i < people.length; i++) {
+        if (!rVisible[i]) continue
+        for (let j = i + 1; j < people.length; j++) {
+          if (!rVisible[j] || Math.abs(rY[i] - rY[j]) > 1.3) continue
+          let dx = rX[j] - rX[i]
+          let dz = rZ[j] - rZ[i]
+          let dist = Math.hypot(dx, dz)
+          const minDist = 0.58
+          if (dist >= minDist) continue
+          if (dist < 0.001) {
+            dx = Math.sin(people[i].phase * 7 + j)
+            dz = Math.cos(people[i].phase * 7 + j)
+            dist = 1
+          }
+          const qi = people[i].agent?.mode === 'queue' ? 0.35 : 1
+          const qj = people[j].agent?.mode === 'queue' ? 0.35 : 1
+          const push = Math.min(0.09, ((minDist - dist) * 0.5) / Math.max(qi, qj))
+          const nx = dx / dist
+          const nz = dz / dist
+          rX[i] -= nx * push * qi
+          rZ[i] -= nz * push * qi
+          rX[j] += nx * push * qj
+          rZ[j] += nz * push * qj
+        }
+      }
+    }
+    if (npcVisitorPos) {
+      for (let i = 0; i < people.length; i++) {
+        if (!rVisible[i] || Math.abs(rY[i] - npcVisitorPos.y) > 1.6) continue
+        const dx = rX[i] - npcVisitorPos.x
+        const dz = rZ[i] - npcVisitorPos.z
+        const dist = Math.hypot(dx, dz)
+        const keepClear = 0.95
+        if (dist < keepClear && dist > 0.001) {
+          const push = Math.min(0.07, keepClear - dist)
+          rX[i] += (dx / dist) * push
+          rZ[i] += (dz / dist) * push
+        }
+      }
+    }
+    // Write separation back into journey agents so they steer from the
+    // resolved position next frame instead of snapping back.
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i]
+      if (p.zone === 'journey' && rVisible[i]) {
+        p.x = rX[i]
+        p.z = rZ[i]
+      }
+    }
+    // Publish colliders for the visitor-collision lane.
+    npcColliders.length = 0
+    for (let i = 0; i < people.length; i++) {
+      if (!rVisible[i]) continue
+      const c = npcColliderPool[npcColliders.length]
+      c.position.set(rX[i], rY[i], rZ[i])
+      npcColliders.push(c)
+    }
+
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i]
+      const px = rX[i]
+      const py = rY[i]
+      const pz = rZ[i]
+      const ry = rRy[i]
+      const strideAmp = rStrideAmp[i]
+      const stridePhase = rStridePhase[i]
       const walking = strideAmp > 0.01
       const bob = walking
         ? Math.abs(Math.sin(stridePhase)) * 0.028
@@ -1624,14 +2168,21 @@ export function createLivingSaigon(
 
       dummy.position.set(px, py + bob, pz)
       dummy.rotation.set(walking ? 0.04 : 0.015, ry, hipRoll)
-      dummy.scale.setScalar(p.scale)
+      dummy.scale.setScalar(rVisible[i] ? p.scale : 0.0001)
       dummy.updateMatrix()
       personRoot.copy(dummy.matrix)
 
       personTorsoMesh.setMatrixAt(i, personRoot)
 
-      // Natural head glance around while waiting
-      const headLookY = walking ? 0.03 * Math.sin(stridePhase * 0.5) : 0.2 * Math.sin(elapsed * 0.55 + p.phase)
+      // Head gaze: journey passengers look at the train/doors/PID; ambient
+      // people keep the gentle glance-around.
+      const headLookY =
+        rGazeW[i] > 0.01
+          ? Math.max(-1.15, Math.min(1.15, angDiff(rGazeYaw[i], ry))) * rGazeW[i] +
+            0.03 * Math.sin(elapsed * 0.9 + p.phase)
+          : walking
+            ? 0.03 * Math.sin(stridePhase * 0.5)
+            : 0.2 * Math.sin(elapsed * 0.55 + p.phase)
       const headTiltX = walking ? 0 : 0.04 * Math.cos(elapsed * 0.8 + p.phase)
       localRot.makeRotationFromEuler(tmpEuler.set(headTiltX, headLookY, -hipRoll * 0.6))
       headMat.multiplyMatrices(personRoot, localRot)
@@ -1716,5 +2267,8 @@ export function createLivingSaigon(
   update(0, { doorOpenA: 0, doorOpenB: 0 })
   lightMaterials(group, probes, true)
 
-  return update
+  return Object.assign(update, {
+    setVisitorPosition: setNpcVisitorPosition,
+    getColliders: getNpcColliders
+  })
 }

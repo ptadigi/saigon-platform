@@ -774,9 +774,12 @@ function buildTicketVendingMachine(parent: T.Group, x: number, z: number, ry: nu
   }, 0.6)
   box(g, tvmHeader, 0, 1.76, 0.322, 0.86, 0.24, 0.008)
 
-  // Tilted interactive touchscreen (screen: true)
+  // Tilted interactive touchscreen (screen: true). Tagged for interact.ts;
+  // the mesh itself stays batchable (draw budget) — interact.ts drives the
+  // TVM UI from INTERACT_ANCHORS.tvms and overlays its own screen glow.
   box(g, darkFrame, -0.06, 1.18, 0.305, 0.56, 0.44, 0.03, -0.16, 0, 0)
-  box(g, screenMat, -0.06, 1.18, 0.324, 0.5, 0.38, 0.008, -0.16, 0, 0)
+  const screen = box(g, screenMat, -0.06, 1.18, 0.324, 0.5, 0.38, 0.008, -0.16, 0, 0)
+  screen.userData.interact = 'tvmScreen'
 
   // Cash/IC card reader & QR scanner module + ticket pickup slot
   box(g, blackTrim, 0.31, 1.24, 0.312, 0.22, 0.36, 0.02)
@@ -1162,4 +1165,105 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards =
   // 1F Concourse (y = -5.4m)
   const conc = group(g, 0, -5.4, 0)
   build1FConcourseFurniture(conc, routeMap, clockMat)
+}
+
+// ---------------------------------------------------------------------------
+// Interaction anchors for interact.ts (lane 3). Static world-space points
+// mirroring the furniture placed above (and, for elevators/escalators, the
+// shafts/flights built in deck.ts — keep the two in sync if geometry moves).
+// interact.ts adds its own dynamic overlays (AFC flap wings, elevator cabin
+// + doors) on top of these anchors; the static meshes here stay batchable
+// so the draw-call budget (<=460, measured 425) is preserved. The retracted
+// red AFC flaps inside the cabinets above are the "open" state the dynamic
+// wings slide back into.
+// ---------------------------------------------------------------------------
+
+export interface AfcLaneAnchor {
+  x: number // lane centre
+  z: number // gate line
+  floorY: number
+}
+export interface TvmAnchor {
+  x: number // touchscreen centre, world
+  y: number
+  z: number
+  floorY: number
+  faceYaw: number // yaw a visitor in front of the screen looks along
+}
+export interface BenchAnchor {
+  x: number
+  z: number
+  floorY: number
+  facing: 1 | -1 // seat front direction along world X
+}
+export interface ElevatorAnchor {
+  id: string
+  x: number // shaft centre
+  z: number
+  floors: { label: string; y: number }[] // low -> high; doors face -Z
+}
+export interface EscalatorAnchor {
+  x: number
+  zMin: number
+  zMax: number
+  yAtMin: number // floor Y at zMin
+  yAtMax: number // floor Y at zMax; carry runs toward +Z on all three
+}
+
+const AFC_CABINET_XS = [-11.4, -10.2, -9.0, -7.8, -6.6, -5.4]
+const afcLanes: AfcLaneAnchor[] = []
+for (const z of [-24.5, 24.5]) {
+  for (let i = 0; i < AFC_CABINET_XS.length - 1; i++) {
+    afcLanes.push({ x: (AFC_CABINET_XS[i] + AFC_CABINET_XS[i + 1]) / 2, z, floorY: -5.4 })
+  }
+}
+
+// TVMs: buildTicketVendingMachine at x in [-16.4,-14.9,-13.4], z = -29.2
+// facing +Z (ry=0) and z = +29.2 facing -Z (ry=PI); screen local
+// (-0.06, 1.18, 0.324) inside the 1F concourse group (y = -5.4).
+const tvms: TvmAnchor[] = []
+for (const tx of [-16.4, -14.9, -13.4]) {
+  tvms.push({ x: tx - 0.06, y: -5.4 + 1.18, z: -29.2 + 0.324, floorY: -5.4, faceYaw: Math.PI })
+  tvms.push({ x: tx + 0.06, y: -5.4 + 1.18, z: 29.2 - 0.324, floorY: -5.4, faceYaw: 0 })
+}
+
+const benches: BenchAnchor[] = []
+for (const z of [-56, -42, -32, 34, 44, 56]) {
+  benches.push({ x: 1.45, z, floorY: 0, facing: 1 })
+  benches.push({ x: -1.45, z, floorY: 0, facing: -1 })
+  benches.push({ x: -16.8 + 1.45, z, floorY: 0, facing: 1 })
+  benches.push({ x: -16.8 - 1.45, z, floorY: 0, facing: -1 })
+}
+for (const z of [-36, -4, 4, 36]) benches.push({ x: -19.2, z, floorY: -5.4, facing: 1 })
+for (const z of [-4, 4]) benches.push({ x: 3.0, z, floorY: -5.4, facing: -1 })
+
+export const INTERACT_ANCHORS = {
+  afcLanes,
+  tvms,
+  benches,
+  // Round information counter mid-concourse (build1FConcourseFurniture).
+  infoCounter: { x: -8.4, z: 0, floorY: -5.4, radius: 1.85 },
+  // Suspended PID boards: ke 2 (Platform A, Ben Thanh-bound) and ke 3
+  // (Platform B, Suoi Tien-bound); see suspendBoard calls in buildStation.
+  pidBoards: [
+    ...[-40, -4, 36].map(z => ({ x: -2.15, y: 3.15, z, dir: 'benThanh' as const })),
+    ...[-40, -4, 36].map(z => ({ x: -16.8 + 2.15, y: 3.15, z, dir: 'suoiTien' as const }))
+  ],
+  // Glass elevator shafts from deck.ts buildElevatorShaft: A/B link
+  // 1F<->2F at the island centres, #3 links G<->1F south concourse.
+  // No single shaft spans G..2F in the built geometry; G->2F rides #3
+  // then A or B. Landing doors are on the -Z face of each shaft.
+  elevators: [
+    { id: 'A', x: 0, z: 0, floors: [{ label: '1F', y: -5.4 }, { label: '2F', y: 0 }] },
+    { id: 'B', x: -16.8, z: 0, floors: [{ label: '1F', y: -5.4 }, { label: '2F', y: 0 }] },
+    { id: 'G', x: -9.2, z: -38.0, floors: [{ label: 'G', y: -11.2 }, { label: '1F', y: -5.4 }] }
+  ] as ElevatorAnchor[],
+  // Escalators from deck.ts buildEscalator: south flights carry up
+  // (1F->2F), the north Platform A flight carries down (2F->1F);
+  // all three travel toward +Z.
+  escalators: [
+    { x: 0.95, zMin: -20.5, zMax: -8.5, yAtMin: -5.4, yAtMax: 0 },
+    { x: -0.95, zMin: 8.5, zMax: 20.5, yAtMin: 0, yAtMax: -5.4 },
+    { x: -16.8 + 0.95, zMin: -20.5, zMax: -8.5, yAtMin: -5.4, yAtMax: 0 }
+  ] as EscalatorAnchor[]
 }

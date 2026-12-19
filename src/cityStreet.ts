@@ -1158,6 +1158,41 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     }
   }
 
+  // Raised planted median (real Nguyen Huu Canh is ~30m / 6 lanes with a central
+  // divider; the model corridor is compressed to 15m / 4 lanes to fit the station
+  // footprint and life.ts lane centres x=16.0/19.2/23.8/27.0, so the divider is
+  // narrowed to 1.2m at x=21.5 — clear of inner-lane vehicle envelopes — instead
+  // of the previous double-yellow paint. See docs/DOI_CHIEU_GOOGLE_MAPS.md.)
+  {
+    const medianGrass = paint(0x3a6e32, 0.92, 0.02)
+    const medianShrub = paint(0x2d5a32, 0.9, 0.02)
+    // Local LCG so palm jitter does not shift the shared procedural layout RNG
+    let seed = 20261219
+    const mrnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 4294967296
+    }
+    for (const [z0, z1] of [
+      [-318, -18],
+      [-10, 106]
+    ] as [number, number][]) {
+      const len = z1 - z0
+      const zm = (z0 + z1) * 0.5
+      box(g, curbMat, 21.5, groundY + 0.09, zm, 1.2, 0.18, len)
+      box(g, medianGrass, 21.5, groundY + 0.19, zm, 0.96, 0.04, len)
+      for (let sz = z0 + 3; sz <= z1 - 3; sz += 6) {
+        if (Math.abs(sz + 14.2) < 8) continue
+        box(g, medianShrub, 21.5, groundY + 0.42, sz, 0.78, 0.44, 1.7)
+      }
+    }
+    // Pedestrian refuge island in the median gap at the z=-14.2 crosswalk
+    box(g, curbMat, 21.5, groundY + 0.05, -14.2, 1.2, 0.1, 4.4)
+    box(g, yellowLine, 21.5, groundY + 0.105, -14.2, 0.9, 0.02, 0.5)
+    for (const pz of [-162, -126, -90, -54, 18, 54, 90]) {
+      addPalmTree(g, leafMat, barkMat, 21.5, groundY + 0.2, pz, 6.2 + mrnd() * 1.4, mrnd)
+    }
+  }
+
   // Signalized Pedestrian Zebra Crosswalk at z = -14.2m (traffic poles, crosswalk arms, tactile curb ramps — life.ts adds blinking LEDs!)
   {
     const cwZ = -14.2
@@ -1364,6 +1399,39 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       [50, 78]
     ]) {
       woodland.tree(tx, groundY + 0.06, tz, 5.4, true)
+    }
+  }
+
+  // Riverfront promenade continuation east toward Vinhomes Central Park
+  // (real south-bank waterfront runs ~1km along the Vinhomes river frontage;
+  // the model previously stopped the promenade/balustrade at x=+56, leaving a
+  // bare concrete apron between Cong Vien Da Cau Sai Gon and the Vinhomes lawn)
+  {
+    const grassParkMat = paint(0x3a6e32, 0.92, 0.02)
+    const pathStoneMat = paint(0xc4b8a8, 0.85, 0.04)
+    pathStoneMat.userData = {
+      noAtlas: true,
+      pbr: { set: 'granite', scale: 2.0, albedo: 0.4, rough: 0.5, normal: 0.4 }
+    }
+    paving(g, grassParkMat, 119, groundY + 0.05, 86, 126, 18, 6)
+    paving(g, pathStoneMat, 119, groundY + 0.07, 86, 126, 2.8, 3)
+    paving(g, pathStoneMat, 119, groundY + 0.08, 110.0, 126, 7.2, 4)
+    box(g, curbMat, 119, groundY + 0.45, 113.8, 126, 0.9, 0.36)
+    rod(g, silver, 56, groundY + 1.1, 113.8, 182, groundY + 1.1, 113.8, 0.032, 6)
+    for (let px = 57; px <= 181; px += 3.0) {
+      rod(g, silver, px, groundY + 0.9, 113.8, px, groundY + 1.1, 113.8, 0.02, 5)
+    }
+    for (const [tx, tz, th] of [
+      [72, 92, 6.4],
+      [104, 80, 7.2],
+      [136, 92, 6.0],
+      [168, 80, 7.6]
+    ] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.06, tz, th, true)
+    }
+    for (const px of [88, 120, 152]) {
+      rod(g, darkSteel, px, groundY + 0.06, 108.2, px, groundY + 3.4, 108.2, 0.055, 6)
+      box(g, lampGlow, px, groundY + 3.5, 108.2, 0.34, 0.32, 0.34)
     }
   }
 
@@ -1776,6 +1844,26 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       box(g, earthMat, tx, groundY + 0.32, tz, 1.18, 0.06, 1.18)
       woodland.tree(tx, groundY + 0.32, tz, 5.8 + rnd() * 2.0, true)
       blockAt(tx, tz, 1.4, 1.4, groundY, groundY + 2.5)
+    }
+
+    // Vinhomes Central Park entrance marker on the east Nguyen Huu Canh sidewalk
+    // (district gateway sign facing the road, south of the commerce stalls)
+    {
+      const gateSign = label(1024, 128, c => {
+        c.fillStyle = '#0e3c68'
+        c.fillRect(0, 0, 1024, 128)
+        c.fillStyle = '#f8fafc'
+        c.font = 'bold 58px "DejaVu Sans", sans-serif'
+        c.textAlign = 'center'
+        c.textBaseline = 'middle'
+        c.fillText('VINHOMES CENTRAL PARK', 512, 66)
+      })
+      for (const pz of [-69.5, -58.5]) {
+        rod(g, silver, 34, groundY, pz, 34, groundY + 3.1, pz, 0.09, 7)
+      }
+      box(g, darkSteel, 34, groundY + 2.55, -64, 0.18, 1.35, 12.4)
+      box(g, gateSign, 33.89, groundY + 2.55, -64, 12.0, 1.2, 0.03, 0, -Math.PI / 2, 0)
+      blockAt(34, -64, 0.7, 12.4, groundY, groundY + 3.2)
     }
 
     // Saigon Sidewalk Commerce: Banh mi Sai Gon cart, Nuoc mia cart, Ca phe sua da cart, parasols, tables, stools & warm string bulbs!

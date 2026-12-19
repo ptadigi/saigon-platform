@@ -132,7 +132,7 @@ export async function buildCity(root: T.Group) {
   }
 
   const riverMat = new T.MeshStandardMaterial({
-    color: 0x1e4a52,
+    color: 0x2f4f42, // muddy green-brown of the Saigon River (satellite/Street View reference)
     roughness: 0.14,
     metalness: 0.38
   })
@@ -696,6 +696,18 @@ export async function buildCity(root: T.Group) {
     box(lm, crownLedMat, 0, 23.5, 0, 58.8, 0.24, 58.8)
     box(lm, skyGardenMat, 0, 23.4, 0, 56.0, 0.22, 56.0)
 
+    // Podium name sign on the station-facing (-x local) Vincom Center facade
+    const landmarkSign = label(1024, 128, c => {
+      c.fillStyle = '#0b2a4a'
+      c.fillRect(0, 0, 1024, 128)
+      c.fillStyle = '#f8fafc'
+      c.font = 'bold 72px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('LANDMARK 81', 512, 68)
+    })
+    box(lm, landmarkSign, -34.25, 8.0, 0, 44, 5.5, 0.24, 0, -Math.PI / 2, 0)
+
     // Authentic 6x6 bundled square glass tubes stepping asymmetrically up to ~400m (y ~ 389m)
     const tubeFloors: number[][] = [
       [18, 29, 43, 34, 24, 15],
@@ -761,7 +773,7 @@ export async function buildCity(root: T.Group) {
     box(lm, beaconMat, sx, 461.2, sz, 0.85, 0.95, 0.85)
   }
 
-  // 16 Vinhomes Central Park Towers (150m-205m) surrounding Landmark 81 (x = +82..+310, z = -340..-45)
+  // 17 Vinhomes Central Park Towers (154m-185m shaft; tallest real towers 184.5m) surrounding Landmark 81 (x = +82..+310, z = -340..-45)
   const vinhomesTowers: [number, number, number, number, number, number][] = [
     [96, -72, 22, 18, 156, 0],
     [142, -64, 24, 18, 168, 1],
@@ -769,16 +781,17 @@ export async function buildCity(root: T.Group) {
     [248, -74, 24, 20, 162, 3],
     [294, -95, 22, 20, 154, 0],
     [92, -134, 22, 20, 178, 1],
-    [128, -148, 22, 18, 188, 4],
-    [254, -146, 24, 20, 194, 0],
+    [128, -148, 22, 18, 180, 4],
+    [254, -146, 24, 20, 184, 0],
     [298, -172, 24, 22, 184, 3],
     [94, -212, 24, 20, 182, 2],
-    [118, -264, 24, 20, 198, 1],
-    [176, -288, 26, 22, 205, 0],
-    [242, -268, 24, 22, 192, 4],
+    [118, -264, 24, 20, 176, 1],
+    [176, -288, 26, 22, 185, 0],
+    [242, -268, 24, 22, 180, 4],
     [296, -242, 22, 20, 172, 3],
     [132, -326, 24, 20, 166, 5],
-    [236, -328, 24, 20, 158, 1]
+    [236, -328, 24, 20, 158, 1],
+    [214, -108, 22, 20, 172, 2]
   ]
 
   // Pearl Plaza (130m), Saigon Pearl (x = +70..+125, z = -430..-360), & Thao Dien Towers (z = +320..+460)
@@ -786,19 +799,25 @@ export async function buildCity(root: T.Group) {
     ...vinhomesTowers,
     // Pearl Plaza at (-125, -165, 130m)
     [-125, -165, 32, 26, 130, 3],
+    // Pearl Plaza residential tower (24 floors) behind the 32-floor office tower
+    [-154, -192, 24, 20, 86, 3],
+    // West Dien Bien Phu office tower (ASG Tower / CII Tower type, ~685 Dien Bien Phu)
+    [-148, -96, 26, 22, 108, 1],
     // Saigon Pearl cluster (x = +70..+125, z = -430..-360)
-    [76, -372, 22, 18, 142, 0],
-    [116, -370, 22, 18, 148, 1],
-    [78, -418, 22, 18, 154, 4],
-    [118, -416, 22, 18, 158, 0],
-    [98, -394, 18, 16, 136, 3],
+    [76, -372, 22, 18, 128, 0],
+    [116, -370, 22, 18, 132, 1],
+    [78, -418, 22, 18, 130, 4],
+    [118, -416, 22, 18, 135, 0],
+    [98, -394, 18, 16, 122, 3],
+    // Opal Tower (41 floors, Saigon Pearl phase 3B, river side)
+    [140, -394, 20, 18, 138, 2],
     // Thao Dien towers north of Song Sai Gon (z = +320..+460, clear of bridges & viaduct)
     [-145, 348, 24, 20, 142, 1],
-    [-98, 376, 24, 20, 164, 0],
+    [-98, 376, 24, 20, 152, 0],
     [-162, 428, 26, 20, 128, 3],
     [-108, 448, 24, 20, 152, 4],
     [48, 342, 24, 20, 148, 0],
-    [98, 358, 26, 20, 168, 1],
+    [98, 358, 26, 20, 156, 1],
     [152, 375, 24, 20, 136, 3],
     [66, 422, 24, 22, 156, 4],
     [126, 438, 26, 22, 144, 2],
@@ -903,11 +922,87 @@ export async function buildCity(root: T.Group) {
     if (fz > 105 && fz < 275) continue
     if (fx > 335 && fz < 265) continue
     if (fx > -70 && fx < 20 && Math.abs(fz) > 80) continue
+    if (fx > 30 && fx < 180 && fz < -320 && fz > -460) continue // Saigon Pearl / Opal
+    if (fx > 0 && fx < 90 && fz < -400) continue // The Manor
+    if (fx > -200 && fx < -90 && fz < -120 && fz > -240) continue // Pearl Plaza
     const fw = 24 + rnd() * 28
     const fd = 22 + rnd() * 26
     const fh = 55 + rnd() * 98
     const tm = towerMesh(g, towerMats[i % towerMats.length], fx, groundY, fz, fw, fh, fd)
     tm.userData.skylineTower = true
+  }
+
+  // 7. The Manor (91 Nguyen Huu Canh, opposite Saigon Pearl) — French-classical
+  // cream slabs with slate mansard roofs, 25-29 floors. Previously missing
+  // entirely; placed south of the modelled Nguyen Huu Canh carriageway end,
+  // west (inland) of Saigon Pearl, matching the real relative position.
+  for (const [mx, mz, mh] of [
+    [36, -448, 92],
+    [36, -502, 84]
+  ] as [number, number, number][]) {
+    const podium = towerMesh(g, towerMats[0], mx, groundY, mz, 26, 10, 44, 3.6, 4.5)
+    podium.userData.skylineTower = true
+    const slabTower = towerMesh(g, towerMats[0], mx, groundY, mz, 20, mh, 38)
+    slabTower.userData.skylineTower = true
+    // Mansard roof: two slate slopes meeting at a ridge along z
+    for (const side of [-1, 1]) {
+      box(g, slateRoof, mx + side * 4.6, groundY + mh + 2.0, mz, 11.5, 0.35, 38.6, 0, 0, -side * 0.42)
+    }
+    box(g, slateRoof, mx, groundY + mh + 4.15, mz, 1.2, 0.5, 38.6)
+  }
+
+  // 8. Vinhomes Central Park riverside park details (14ha park, ~1km river
+  // frontage): Japanese red bridge over a pond on the east lawn strip, and
+  // The Marina pontoon with a yellow Saigon Waterbus-style boat on the east
+  // river bend. (The planned Tan Cang waterbus pier is not in regular
+  // operation per public sources — this is the marina pontoon, not a claim
+  // of an operating Tan Cang waterbus station. See docs.)
+  {
+    const pondMat = paint(0x2e5f5a, 0.22, 0.25)
+    paving(g, pondMat, 328, groundY + 0.09, -80, 22, 36, 6)
+    const bridgeRed = paint(0xb91c1c, 0.55, 0.08)
+    let prevY = groundY + 0.45
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8
+      const bz = -94 + t * 28
+      const by = groundY + 0.45 + Math.sin(t * Math.PI) * 1.7
+      if (i > 0) {
+        const slope = Math.atan2(by - prevY, 3.5)
+        box(g, bridgeRed, 328, (by + prevY) * 0.5, bz - 1.75, 3.2, 0.28, 3.9, -slope, 0, 0)
+        for (const side of [-1.45, 1.45]) {
+          rod(g, bridgeRed, 328 + side, prevY + 0.95, bz - 3.5, 328 + side, by + 0.95, bz, 0.07, 5)
+          rod(g, bridgeRed, 328 + side, prevY, bz - 3.5, 328 + side, prevY + 0.95, bz - 3.5, 0.06, 5)
+        }
+      }
+      prevY = by
+    }
+    for (const [tx, tz, th] of [
+      [322, -38, 6.8],
+      [334, -132, 7.6],
+      [322, -228, 6.2],
+      [334, -300, 7.2]
+    ] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.06, tz, th, true)
+    }
+
+    // Marina pontoon + gangway from the east seawall (x=343.6)
+    box(g, darkSteel, 360, -12.35, -120, 16, 0.35, 46)
+    box(g, concreteMat, 348, -11.85, -120, 10.5, 0.18, 2.4, 0, 0, -0.11)
+    for (const [px, pz] of [
+      [356, -126],
+      [364, -126],
+      [356, -114],
+      [364, -114]
+    ] as [number, number][]) {
+      rod(g, silver, px, -12.2, pz, px, -9.9, pz, 0.07, 6)
+    }
+    box(g, metroBlue, 360, -9.8, -120, 9.5, 0.22, 15)
+    // Yellow waterbus moored east of the pontoon
+    const waterbusYellow = paint(0xfacc15, 0.42, 0.12)
+    box(g, waterbusYellow, 374, -11.85, -120, 6.2, 1.7, 25)
+    box(g, paint(0xf8fafc, 0.45, 0.1), 374, -10.05, -120, 4.8, 2.0, 17)
+    box(g, glassRail, 374, -9.75, -120, 4.95, 0.85, 16.4)
+    box(g, waterbusYellow, 374, -8.9, -120, 5.4, 0.28, 18.5)
   }
 
   woodland.finish()

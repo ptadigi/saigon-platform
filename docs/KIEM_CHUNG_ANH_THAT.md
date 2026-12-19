@@ -96,3 +96,24 @@ Cột "Chắc chắn" = thấy rõ trong ảnh thật; "Suy đoán" = ước lư
 - P1-1 tên vật liệu màng sợi thủy tinh phủ nhựa + seam panel; P1-3 bỏ đai đen giữa thân cột ke ga, bổ sung cột V nghiêng ngoài mặt tiền (1 bộ duy nhất ở canopy.ts); P1-4 ghế 4 chỗ không đệm; P1-5 bảng tên ga navy 2 trụ; P1-6 biển lối ra vàng; P1-7 ray/nền ray bớt gỉ; P1-8 mặt tiền dải kính + biển xanh + gờ bê tông; P1-9 bãi xe vạch vàng + canopy lối vào; P1-10 dải xanh tàu trên cửa sổ, mũi tàu bớt đen.
 - **Chưa sửa có lý do:** P1-2 số nhịp vòm giữ 17 (ảnh refs không đủ chắc để đếm, cần ảnh độ phân giải cao/bản vẽ MAUR); mái nhô mô hình ~6,8 m so với công bố ~5 m (chưa sửa hình học mái); chiều dài toa giữ 18 m/toa (kéo dài vỡ căn cửa PSD); chiều cao tổng thể mô hình ~20,5 m so với công bố 32 m (mục 1) — chưa sửa vì nâng lên 32 m phải dựng lại tỉ lệ vòm, cột đỡ mái và quan hệ cao độ tầng G/1F/2F, không chỉnh một thông số là xong.
 - Ước lượng hiệu năng gộp 3 luồng: draws +≤16, tris giảm ròng — vẫn trong trần 460/800K, cần đo runtime xác nhận.
+
+## 7. Lane B đợt 2 — rà soát mái trên (19/12/2026, chỉ `src/canopy.ts` + docs)
+
+Đối chiếu trực tiếp W-06 + V24-02 (kể cả crop phóng to) với code mái hiện tại.
+
+**Đã khớp sẵn, giữ nguyên:** màng sợi thủy tinh phủ nhựa xuyên sáng (shader `finish:'tensile'` truyền nắng xuống mặt dưới + emissive ấm + LED hắt mái); hông hở hai đầu (không tường đầu hồi, chỉ dầm mép); 4 cặp cột V nghiêng ngoài mỗi bên (W-06 đếm đúng 4); ống thoát nước trong cột xen kẽ nhịp; **24 trụ đèn chùm đủ đúng số công bố** (6 vị trí z × 2 phía × 2 đảo, mỗi trụ 3 đầu đèn).
+
+**Sửa/thêm đợt này:**
+- Texture màng `membrane.webp`: ảnh trích chứa vệt bóng lõm chéo giữa panel; tile nguyên ảnh lên 144 panel sẽ lặp vệt bóng làm mái loang. Nay clone texture chỉ lấy dải sạch v 0,03–0,37 (albedo trung bình ~232/255), màu vật liệu trắng thuần, roughness 0,64 — mặt trên sáng trắng như W-06/V24-02, không xỉn/đen.
+- Seam panel: thêm seam dọc tại 7 ranh panel (8 dải ngang 46 m, seam giữa rõ như V24-02) ôm theo độ võng từng nhịp; seam ngang mỗi nhịp 8 m, khớp module nặng hơn tại z = −32/0/+32 ứng với 3 vệt bóng lõm lớn trong W-06. Trước đây chỉ có seam ngang 16 m lơ lửng trên mặt màng.
+- Xà gồ dọc đưa xuống **dưới** màng (trước nằm trên màng thành 13 gân kim loại — ảnh thật mặt màng nhẵn, chỉ seam phẳng); độ võng panel giảm 0,15 → 0,07 m cho khớp sóng mái mềm trong ảnh.
+- Mép mái: thêm máng thoát nước dọc + gờ trong + fascia trắng hai bên hông, trim sẫm dưới mép đầu hồi (đường bóng tối dưới mép màng trong ảnh), nối đỉnh cột V vào đường máng. Không thêm ống thoát ngoài mặt tiền vì ảnh không thấy.
+- Mỗi trụ đèn chùm thêm camera CCTV dưới cụm đèn (P2-2).
+- Ngân sách: mọi hình học mới dùng vật liệu đã có (archWhite/trimSteel/darkIron/cableMat) nên batching gộp — **draws +0, tris ước +~10,9K** (chưa đo runtime).
+
+**Giữ nguyên có lý do:**
+- **17 nhịp vòm (P1-2):** W-06/V24-02 ở 800px chỉ đếm được seam màng (dọc 8 dải, ngang thưa + 3 vệt module), không đếm được giàn vòm kết cấu — seam màng không chứng minh số nhịp; vệt "11–13" là seam/khớp module, không phải vòm. Đổi xuống ~12 nhịp sẽ dời toàn bộ cột ke ga/nav/bảng cột/ống thoát và vùng rách mái 2126 mà không có bằng chứng chắc. Cần bản vẽ MAUR hoặc ảnh flycam độ phân giải gốc mới chốt lại.
+- **Mái nhô ~6,8 m vs công bố 5 m:** không sửa được trong riêng canopy mà không phá số liệu khác — bề rộng mái 46 m khớp công bố (137×46 ≈ 6.300 m², gần 6.200 m² công bố) và khối sảnh rộng 32,3 m (x −24,5…+7,8) thì nhô mỗi bên bắt buộc (46−32,3)/2 ≈ 6,85 m. Thu mái còn nhô 5 m sẽ làm mái rộng 42,3 m, trái số công bố và hở ke ngoài 1/4; muốn đúng 5 m phải nới khối sảnh (lane city) hoặc xác nhận mốc đo "nhô" của báo (có thể đo từ mép ke/cột ngoài, không phải mặt tiền). Cột/nav trong mái không bị ảnh hưởng nếu sau này chốt lại.
+- Võng module lớn (~34 m/module) mới thể hiện bằng khớp seam nặng, chưa uốn hình học màng theo sóng dài — ảnh 800px chưa đủ chắc về biên độ, tránh bịa hình học.
+
+**Còn thiếu:** verify runtime/soi mắt mái sáng–chiều–tối + đo draws/tris thật (VM không có Chrome GPU); số nhịp vòm và mốc mái nhô chờ bản vẽ/ảnh nét; mặt dưới màng dùng chung texture mặt trên (chưa có ảnh mặt dưới đủ rõ để trích riêng).

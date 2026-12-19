@@ -34,7 +34,7 @@ liền mạch) và áp lên mô hình, giống ngoài đời nhất có thể tr
 | Dải bê tông mặt tiền | `facade_band.webp` 2048×512 | V24-03 | `cityStreet.ts` `facadeBandMat`, photo scale [9.6,1.7] strength 0.88 + PBR concrete, dải trên/dưới 2 mặt |
 | Kính sảnh mặt tiền | `facade_glass.webp` 1536×768 | V24-03 | `facadeGlassMat` scale [9.8,4.6] strength 0.92, chỉ dải kính sảnh |
 | Biển lối vào "Tân Cảng Tan Cang" | `entrance_sign.webp` 1400×180 | V24-11 | map+emissiveMap, fallback canvas, tấm lưng tối che chữ ngược |
-| Màng mái vòm | `membrane.webp` 384×512 | W-06 (CC BY 4.0) | `canopy.ts` `makeTensileMat()` map theo UV panel 5,75×8 m, giữ emissive xuyên sáng |
+| Màng mái vòm | `membrane.webp` 384×512 | W-06 (CC BY 4.0) | `canopy.ts` `makeTensileMat()` map theo UV panel 5,75×8 m, giữ emissive xuyên sáng; **chỉ lấy dải sạch v 0,03–0,37** của ảnh (clone texture, repeat/offset) vì ảnh gốc chứa vệt bóng lõm chéo giữa panel — tile nguyên ảnh sẽ lặp vệt đó ~144 lần làm mái loang/xỉn; seam panel do cord hình học đảm nhiệm |
 | Mái cầu bộ hành | `skybridge_roof.webp` 2048×384 | V24-10 | `corrugatedRoofMat` photo scale [12,9.7] strength 0.82 + PBR corrugated |
 | PSD panel/tủ điều khiển | `psd_panel.webp` 768² | W-07 (CC BY 4.0) | `rails.ts` `psdPanel` photo scale 0.6 strength 0.88 |
 | Cánh cửa PSD (thanh ngang) | `psd_door.webp` 768×128 | W-07 (CC BY 4.0) | `psdDoorMat()` map 2 thanh ngang lá cửa tĩnh |
