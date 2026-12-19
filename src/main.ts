@@ -19,6 +19,7 @@ import { buildProbes } from './probes'
 import { yieldPage } from './startup'
 import { loadAgeMaps, preloadTextures, skyTexture } from './textures'
 import { advanceSceneClock, sceneClock, sceneNow } from './schedule'
+import { createTikTokWindow } from './tiktokWindow'
 import { passingTrain } from './train'
 import { transit } from './transit'
 import { StartupError, stationUI } from './ui'
@@ -124,6 +125,7 @@ async function boot() {
   const drift2126 = createDistantClouds(later, true)
   const train = await passingTrain(scene, probes)
   const living = createLivingSaigon(scene, probes)
+  const tiktokWindow = createTikTokWindow(scene)
   const initialDoors = train.update(0, sceneNow(), false)
   living(0, initialDoors)
   updateBoards(sceneNow(), train.status)
@@ -231,6 +233,7 @@ async function boot() {
       })
       particles(dustTime)
       drift2026(elapsed)
+      tiktokWindow(elapsed, transit.age.value)
     }
     if (transit.age.value > 0) {
       pollen(elapsed)
