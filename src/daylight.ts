@@ -24,8 +24,9 @@ export const cells = new T.Vector3(34, 14, 96)
 export const origin = new T.Vector3(-33.5, -11.8, -72.0)
 export const pitch = 1.5
 
-// Hitachi HCMC Metro Line 1 (3-car 61.5m EMU train)
-export const trainLength = 61.5
+// Modelled 3-car train length (3 x 18m cars + cab noses = 60.0m; the
+// real Hitachi set is 61.5m, but nose/tail uniforms must match the model)
+export const trainLength = 60.0
 export const trainSpeed = 13.5
 export const nose = uniform(-160).setGroup(renderGroup)
 

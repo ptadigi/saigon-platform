@@ -141,8 +141,19 @@ export function waterMarginTSL(bank: T.Texture, xz: any) {
   return texture(bank, buv).level(float(0)).r.mul(2).sub(1)
 }
 
+// GPU puddle wet fraction at a platform point, matching the shader mask
+// smoothstep(-0.018, 0.028, margin) in water.ts. CPU effects (ripples,
+// and callers that scale splash audio) should use this so a footstep on
+// the dry fringe does not ripple/splash like standing water.
+export function puddleWetFraction(x: number, z: number): number {
+  const t = Math.max(0, Math.min(1, (waterMargin(x, z) + 0.018) / 0.046))
+  return t * t * (3 - 2 * t)
+}
+
 export function splash(x: number, z: number, time: number, strength = 1) {
+  const wet = puddleWetFraction(x, z)
+  if (wet <= 0.01 || !Number.isFinite(time)) return
   const slot = rippleSeeds[nextRipple]
-  slot.set(x, z, time, strength)
+  slot.set(x, z, time, Math.max(0, Math.min(1, strength)) * wet)
   nextRipple = (nextRipple + 1) % rippleCount
 }

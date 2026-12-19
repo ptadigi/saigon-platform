@@ -12,3 +12,6 @@ previews-local/
 
 .photo-scratch/
 __pycache__/
+
+scripts/.osm-cache/
+scripts/.osm-cache-near/

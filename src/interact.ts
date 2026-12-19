@@ -218,6 +218,20 @@ export function createInteract(deps: InteractDeps): InteractHandle {
       }
     })
 
+  // Position-only walker sync / nudge hooks from walk.ts (see there).
+  // syncPose keeps the walker body at the elevator cabin while riding;
+  // nudgePose adds escalator belt motion without eating visitor input.
+  const syncPose = (x: number, z: number, floorY: number) => {
+    const hook = (window as unknown as { __syncPose?: (x: number, z: number, floor: number) => void }).__syncPose
+    if (hook) hook(x, z, floorY)
+  }
+  const nudgePose = (dx: number, dz: number): boolean => {
+    const hook = (window as unknown as { __nudgePose?: (dx: number, dz: number) => void }).__nudgePose
+    if (!hook) return false
+    hook(dx, dz)
+    return true
+  }
+
   const promptEl = document.getElementById('interactPrompt') as HTMLButtonElement | null
   const promptText = document.getElementById('interactPromptText')
   const panelEl = document.getElementById('interactPanel')
@@ -504,7 +518,10 @@ export function createInteract(deps: InteractDeps): InteractHandle {
       }
   let session: Session = { kind: 'none' }
   let glide: { t: number; dur: number; from: T.Vector3; to: T.Vector3; onDone?: () => void } | null = null
-  let carry: { esc: (typeof INTERACT_ANCHORS.escalators)[number]; x: number; z: number } | null = null
+  // Where the visitor stood when a panel opened; walking away from a
+  // TVM/info/LED panel (mobile stick is not swallowed by the modal)
+  // closes it instead of leaving it floating over the concourse.
+  let panelAnchor: T.Vector3 | null = null
   let elapsed = 0
   let futureLatch = false
 
@@ -515,11 +532,20 @@ export function createInteract(deps: InteractDeps): InteractHandle {
   const camPitch = () => camera.rotation.x
   const floorEst = () => camera.position.y - EYE
 
+  // Seat pan top is ~0.45m over the floor (station.ts bench shell
+  // profile); sitting eye ~0.75m over the pan.
+  const SIT_EYE = 1.2
+  // Dynamic cabin floor top sits 0.08m over the landing level (cabin
+  // floor slab in the elevator build above); feet/eye ride on that.
+  const CABIN_FLOOR = 0.08
+
   function standUp(instant = false) {
     if (session.kind !== 'sitting') return
     const { bench, seatZ } = session
     session = { kind: 'none' }
-    const standX = bench.x + bench.facing * 0.68
+    // Clear of the bench collider (half-width 0.29 + body radius 0.36),
+    // so standing up does not end with a push-out pop.
+    const standX = bench.x + bench.facing * 0.78
     const finish = () => setPose(standX, seatZ, camYaw(), camPitch(), bench.floorY)
     if (instant) {
       finish()
@@ -535,7 +561,7 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     session = { kind: 'sitting', bench, seatZ, baseX: seatX, baseZ: seatZ, baseSet: false, settled: false }
     setPose(seatX, seatZ, facingYaw, -0.02, bench.floorY)
     sndSit()
-    startGlide(new T.Vector3(seatX, bench.floorY + 1.12, seatZ), 0.5, () => {
+    startGlide(new T.Vector3(seatX, bench.floorY + SIT_EYE, seatZ), 0.5, () => {
       if (session.kind === 'sitting') session.settled = true
     })
   }
@@ -674,6 +700,7 @@ export function createInteract(deps: InteractDeps): InteractHandle {
 
   function openPanel(p: Panel) {
     panel = p
+    panelAnchor = camera.position.clone()
     panelRefresh = 0
     renderPanel()
     panelEl?.classList.add('show')
@@ -688,6 +715,7 @@ export function createInteract(deps: InteractDeps): InteractHandle {
   function closePanel() {
     if (!panel) return
     panel = null
+    panelAnchor = null
     panelEl?.classList.remove('show')
     panelEl?.setAttribute('aria-hidden', 'true')
     backdropEl?.classList.remove('show')
@@ -782,7 +810,12 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     if (session.kind === 'lift') {
       const e = elevators[session.elev]
       if (session.phase === 'waiting') return { label: s.liftComing, score: -10, act: () => {} }
-      if (session.phase === 'canEnter') return { label: s.liftEnter, score: -10, act: () => enterLift() }
+      if (session.phase === 'canEnter') {
+        // No prompt (and no entry glide) from across the concourse.
+        return atLiftDoor(session.elev, session.fromFloor)
+          ? { label: s.liftEnter, score: -10, act: () => enterLift() }
+          : null
+      }
       if (session.phase === 'riding' && e.mode === 'open') return { label: s.liftExit, score: -10, act: () => exitLift() }
       return null
     }
@@ -821,6 +854,9 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     }
     for (const bench of INTERACT_ANCHORS.benches) {
       if (Math.abs(fy - bench.floorY) > 1.35) continue
+      // Only from the seat-front side: sitting down from behind would
+      // glide the visitor through the backrest.
+      if ((p.x - bench.x) * bench.facing < 0.25) continue
       const dx = bench.x - p.x
       const dz = bench.z - p.z
       if (dx * dx + dz * dz > 3.2 * 3.2) continue
@@ -876,18 +912,46 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     }
   }
 
+  // Visitor is in front of the landing doors, close enough to step in
+  // without the entry glide crossing shaft glass or door panels.
+  function atLiftDoor(ei: number, floorIdx: number): boolean {
+    const e = elevators[ei]
+    const p = camera.position
+    return (
+      Math.abs(floorEst() - e.anchor.floors[floorIdx].y) < 1.35 &&
+      Math.abs(p.x - e.anchor.x) < 1.4 &&
+      p.z < e.anchor.z - 0.8 &&
+      p.z > e.anchor.z - 3.4
+    )
+  }
+
   function enterLift() {
     if (session.kind !== 'lift' || session.phase !== 'canEnter') return
     const e = elevators[session.elev]
+    // Cabin must be at this floor with doors fully open, and the visitor
+    // in front of them; otherwise the glide would clip through the
+    // shaft/doors from wherever they wandered off to.
+    if (e.mode !== 'open' || e.door01 < 0.98) return
+    if (Math.abs(e.cabinY - e.anchor.floors[session.fromFloor].y) > 0.02) return
+    if (!atLiftDoor(session.elev, session.fromFloor)) return
     session.phase = 'entering'
-    const to = new T.Vector3(e.anchor.x, e.cabinY + EYE, e.anchor.z + 0.1)
-    startGlide(to, 0.8, () => {
-      if (session.kind !== 'lift') return
-      session.phase = 'inside'
-      session.offX = 0
-      session.offZ = 0
-      const other = session.fromFloor === 0 ? e.anchor.floors.length - 1 : 0
-      openPanel({ kind: 'lift', elev: session.elev, sel: other })
+    const floorY = e.anchor.floors[session.fromFloor].y
+    // Two legs: align in front of the doorway first, then step straight
+    // through the opening into the cabin centre.
+    const staging = new T.Vector3(e.anchor.x, floorY + EYE, e.anchor.z - 2.0)
+    const to = new T.Vector3(e.anchor.x, e.cabinY + CABIN_FLOOR + EYE, e.anchor.z + 0.1)
+    const leg1 = clamp(camera.position.distanceTo(staging) / 1.6, 0.25, 0.9)
+    startGlide(staging, leg1, () => {
+      if (session.kind !== 'lift' || session.phase !== 'entering') return
+      startGlide(to, 0.8, () => {
+        if (session.kind !== 'lift' || session.phase !== 'entering') return
+        session.phase = 'inside'
+        session.offX = 0
+        session.offZ = 0
+        syncPose(e.anchor.x, e.anchor.z + 0.1, e.cabinY + CABIN_FLOOR)
+        const other = session.fromFloor === 0 ? e.anchor.floors.length - 1 : 0
+        openPanel({ kind: 'lift', elev: session.elev, sel: other })
+      })
     })
   }
 
@@ -984,6 +1048,31 @@ export function createInteract(deps: InteractDeps): InteractHandle {
   }
   window.addEventListener('keydown', onKeyDown, true)
 
+  // walk.ts relocates the visitor body outside normal walking (teleport
+  // keys/HUD buttons, overview, restart). Drop any session that owns the
+  // camera so it cannot override the new spot or yank the visitor back.
+  // For overview, settle into a standing pose first: that pose is the
+  // overview return spot. For teleport the walker has already moved, so
+  // only clear state (and close lift doors behind us).
+  function onRelocate(ev: Event) {
+    const kind = (ev as CustomEvent<{ kind?: string }>).detail?.kind
+    if (kind === 'overview') {
+      if (session.kind === 'sitting') standUp(true)
+      if (session.kind === 'lift') exitLift(true)
+    } else {
+      if (session.kind === 'lift') {
+        const e = elevators[session.elev]
+        e.doorTarget = 0
+        if (e.mode === 'open' || e.mode === 'opening') e.mode = 'closing'
+      }
+      session = { kind: 'none' }
+    }
+    glide = null
+    closePanel()
+    hum(false)
+  }
+  window.addEventListener('visitor-relocate', onRelocate)
+
   // --- Per-frame update ---------------------------------------------------------
   function teardownForFuture() {
     if (session.kind === 'sitting') standUp(true)
@@ -1005,7 +1094,10 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     promptEl?.classList.remove('show')
   }
 
-  function update(dt: number) {
+  function update(dtRaw: number) {
+    // Same physics dt clamp as walk.ts: a hitch must not slam doors,
+    // teleport the cabin or carry the visitor through a landing.
+    const dt = clamp(dtRaw, 0, 0.1)
     elapsed += dt
     const future = isFuture()
     if (future && !futureLatch) teardownForFuture()
@@ -1033,11 +1125,31 @@ export function createInteract(deps: InteractDeps): InteractHandle {
       const speed = lane.target === 1 ? 2.6 : 1.8
       lane.open01 = clamp(lane.open01 + (lane.target === 1 ? speed : -speed) * dt, 0, 1)
       lane.flash = Math.max(0, lane.flash - dt * 1.4)
-      const blocked = lane.open01 < 0.55 && !future
+      // The flap obstacle lifts only once the wings have retracted far
+      // enough for a body (clear ~0.82m at open01 0.85); at the old 0.55
+      // the clear gap was ~0.51m and the visitor clipped through the
+      // wings. Closing re-blocks at the same point, and the obstacle
+      // push-out ejects a visitor caught in the lane decisively to the
+      // side they came from instead of clamping them in the gate. The
+      // timer above also refuses to start closing while they are inside.
+      const blocked = lane.open01 < 0.85 && !future
       lane.obstacle.minY = blocked ? lane.floorY : 1e6
       lane.obstacle.maxY = blocked ? lane.floorY + 1.6 : 1e6 + 1
       drawLane(i)
     })
+
+    // Walking away while waiting for / able to enter a lift cancels the
+    // session (the cabin still arrives, opens and closes on its timer);
+    // otherwise the session suppresses every other prompt indefinitely
+    // and the entry prompt follows the visitor around the station.
+    if (session.kind === 'lift' && (session.phase === 'waiting' || session.phase === 'canEnter') && !future) {
+      const e = elevators[session.elev]
+      const p = camera.position
+      const far =
+        Math.hypot(p.x - e.anchor.x, p.z - (e.anchor.z - 1.3)) > 6 ||
+        Math.abs(floorEst() - e.anchor.floors[session.fromFloor].y) > 1.35
+      if (far) session = { kind: 'none' }
+    }
 
     // Elevators
     elevators.forEach((e, ei) => {
@@ -1120,7 +1232,14 @@ export function createInteract(deps: InteractDeps): InteractHandle {
     } else if (session.kind === 'lift' && (session.phase === 'inside' || session.phase === 'riding')) {
       const e = elevators[session.elev]
       const sway = session.phase === 'riding' && e.mode === 'travel' ? Math.sin(elapsed * 7) * 0.004 : 0
-      camera.position.set(e.anchor.x + session.offX, e.cabinY + EYE + sway, e.anchor.z + 0.1 + session.offZ)
+      camera.position.set(
+        e.anchor.x + session.offX,
+        e.cabinY + CABIN_FLOOR + EYE + sway,
+        e.anchor.z + 0.1 + session.offZ
+      )
+      // Keep the walker body in the cabin (realtime pose, NPC steering,
+      // zone label), not standing at the boarding landing.
+      syncPose(e.anchor.x + session.offX, e.anchor.z + 0.1 + session.offZ, e.cabinY + CABIN_FLOOR)
     } else if (session.kind === 'sitting' && session.settled) {
       const { bench, seatZ } = session
       // camera.position here is still the walker's output (bench obstacle
@@ -1135,22 +1254,27 @@ export function createInteract(deps: InteractDeps): InteractHandle {
         standUp()
       }
       if (session.kind === 'sitting') {
-        camera.position.set(bench.x - bench.facing * 0.04, bench.floorY + 1.12, seatZ)
+        camera.position.set(bench.x - bench.facing * 0.04, bench.floorY + SIT_EYE, seatZ)
       }
     }
 
-    // Escalator carry (only when free-roaming). Carry state keeps its own
-    // x/z: feeding camera.position back into setPose would accumulate the
-    // walker's head-sway offset every frame. Player input between frames
-    // is recovered as camera drift beyond a sway deadzone, so walking with
-    // or against the escalator still works.
+    // Escalator carry (only when free-roaming). The belt motion is added
+    // as a positional nudge on top of the walker's own movement, so
+    // standing, walking with the belt and walking against it all compose
+    // (the old setPose-every-frame carry reset the walker each frame and
+    // its sway deadzone ate ordinary walking input whole: 1.9 m/s is
+    // 0.03m/frame, under the 0.045 deadzone). Lateral position is the
+    // walker's, kept inside the balustrades by nav's slope inset clamp.
+    // Belt speed is the standard 0.5 m/s along the incline, so the
+    // horizontal component is 0.5*cos(slope); all three flights travel
+    // toward +Z (station.ts anchors).
     let carrying = false
     if (session.kind === 'none' && !panel && !glide) {
       const p = camera.position
       let onEsc: (typeof INTERACT_ANCHORS.escalators)[number] | null = null
       for (const esc of INTERACT_ANCHORS.escalators) {
-        if (Math.abs(p.x - esc.x) > 0.78) continue
-        if (p.z < esc.zMin + 0.2 || p.z > esc.zMax + 0.5) continue
+        if (Math.abs(p.x - esc.x) > 0.5) continue
+        if (p.z < esc.zMin - 0.1 || p.z > esc.zMax + 0.35) continue
         const t = clamp((p.z - esc.zMin) / (esc.zMax - esc.zMin), 0, 1)
         const slopeY = esc.yAtMin + (esc.yAtMax - esc.yAtMin) * t
         if (Math.abs(floorEst() - slopeY) > 0.9) continue
@@ -1158,20 +1282,21 @@ export function createInteract(deps: InteractDeps): InteractHandle {
         break
       }
       if (onEsc) {
-        if (!carry || carry.esc !== onEsc) carry = { esc: onEsc, x: p.x, z: p.z }
-        const dead = (d: number) => (Math.abs(d) < 0.045 ? 0 : d - Math.sign(d) * 0.045)
-        carry.x = clamp(carry.x + dead(p.x - carry.x), onEsc.x - 0.62, onEsc.x + 0.62)
-        carry.z = Math.min(carry.z + dead(p.z - carry.z) + 0.5 * dt, onEsc.zMax + 0.55)
-        const nt = clamp((carry.z - onEsc.zMin) / (onEsc.zMax - onEsc.zMin), 0, 1)
-        const newY = onEsc.yAtMin + (onEsc.yAtMax - onEsc.yAtMin) * nt
-        setPose(carry.x, carry.z, camYaw(), camPitch(), newY)
-        carrying = carry.z < onEsc.zMax + 0.54
-        if (!carrying) carry = null
-      } else {
-        carry = null
+        const run = Math.abs(onEsc.zMax - onEsc.zMin)
+        const rise = Math.abs(onEsc.yAtMax - onEsc.yAtMin)
+        const beltHorizontal = 0.5 * (run / Math.hypot(run, rise))
+        carrying = nudgePose(0, beltHorizontal * dt)
+        if (!carrying) {
+          // No nudge hook (walk.ts not wired): fall back to setPose with
+          // the same belt step; input composition degrades but the ride
+          // still happens and stays inside the balustrades.
+          const nz = Math.min(p.z + beltHorizontal * dt, onEsc.zMax + 0.35)
+          const nt = clamp((nz - onEsc.zMin) / (onEsc.zMax - onEsc.zMin), 0, 1)
+          const newY = onEsc.yAtMin + (onEsc.yAtMax - onEsc.yAtMin) * nt
+          setPose(clamp(p.x, onEsc.x - 0.32, onEsc.x + 0.32), nz, camYaw(), camPitch(), newY)
+          carrying = true
+        }
       }
-    } else {
-      carry = null
     }
     if (!carrying && !(session.kind === 'lift' && session.phase === 'riding')) hum(false)
     else if (carrying) hum(true, 58)
@@ -1185,6 +1310,10 @@ export function createInteract(deps: InteractDeps): InteractHandle {
       }
     }
     if (panel?.kind === 'tvm') drawTvmGlow(panel.tvm, pulse)
+    // Walked away from a world panel (stick input is not modal): close it.
+    if (panel && panel.kind !== 'lift' && panelAnchor && camera.position.distanceTo(panelAnchor) > 1.6) {
+      closePanel()
+    }
 
     // Prompt.
     currentTarget = computeTarget()
@@ -1199,6 +1328,7 @@ export function createInteract(deps: InteractDeps): InteractHandle {
 
   function dispose() {
     window.removeEventListener('keydown', onKeyDown, true)
+    window.removeEventListener('visitor-relocate', onRelocate)
     promptEl?.removeEventListener('click', press)
     panelEl?.removeEventListener('click', onPanelClick)
     closePanel()

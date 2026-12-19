@@ -115,11 +115,11 @@ export const OVERVIEW_VIEW = {
   polar: 1.145, // from +Y; ~24 degrees elevation, oblique aerial
   radius: 220,
   minRadius: 70,
-  // Far city disc is ~1015 model units in radius (5 km real, radially
-  // compressed; see cityFar.ts). 2800 frames the whole disc top-down
-  // (minPolar) and at the default oblique polar, with margin. Lane B's
-  // dynamic near/far/fog in main.ts already scales to this orbit range.
-  maxRadius: 2800,
+  // OSM surroundings are true 1:1 out to a 5 km radius (cityOsm.ts);
+  // 6500 frames the whole disc top-down (minPolar) and at the default
+  // oblique polar, with margin. Dynamic near/far/fog in main.ts scales
+  // to this orbit range.
+  maxRadius: 6500,
   minPolar: 0.18,
   maxPolar: 1.45
 }
@@ -143,6 +143,11 @@ export function blockAt(x: number, z: number, width: number, depth: number, minY
     circleAt(x, z, 1.8, minY, maxY)
     return
   }
+  // Benches (station.ts bench(): seat-shell profile spans x -0.27..+0.24,
+  // armrests to +-0.20) are registered 0.76 wide, leaving a ~0.14m invisible
+  // wall in front of the seat front. Shrink that one registration to the
+  // real profile plus a small margin.
+  if (width === 0.76 && depth === 2.55) width = 0.58
   levelObstacles.push({ x, z, w: width / 2, d: depth / 2, minY, maxY })
 }
 
@@ -151,17 +156,41 @@ export function circleAt(x: number, z: number, radius: number, minY: number, max
 }
 
 export function sampleZoneY(zone: NavZone, px: number, pz: number): number {
-  if (zone.slopeAxis === 'z') {
-    const span = zone.maxZ - zone.minZ
-    const t = span > 0.001 ? Math.max(0, Math.min(1, (pz - zone.minZ) / span)) : 0
-    return zone.y0 + (zone.y1 - zone.y0) * t
+  if (!zone.slopeAxis) return zone.y0
+  const span = zone.slopeAxis === 'z' ? zone.maxZ - zone.minZ : zone.maxX - zone.minX
+  const along = zone.slopeAxis === 'z' ? pz - zone.minZ : px - zone.minX
+  const t = span > 0.001 ? Math.max(0, Math.min(1, along / span)) : 0
+  // Stair flights are stepped, not ramps: a linear sample sinks the feet
+  // ~half a riser (0.11m) into every tread. Quantize stair zones to the
+  // tread tops of the built geometry (deck.ts buildFlightStair: tread top
+  // = low landing + (k+1) risers + 0.01; cityStreet.ts street stairs:
+  // tread top = low landing + (k+0.5) risers). Riser ~0.207m on every
+  // flight, so the step count falls out of the height. Escalator zones
+  // (id esc-*) keep the linear sample: their treads move and the step
+  // tops sit on the incline line. The camera smooths the quantized feet
+  // (walk.ts smoothFloorY), so the eye does not stair-step.
+  if (zone.id.startsWith('stair-') || zone.id.startsWith('stair_')) {
+    const dy = Math.abs(zone.y1 - zone.y0)
+    const steps = Math.max(1, Math.round(dy / 0.207))
+    const rise = dy / steps
+    const low = Math.min(zone.y0, zone.y1)
+    const s = zone.y1 >= zone.y0 ? t : 1 - t // 0 at the low landing, 1 at the top
+    const k = Math.min(steps - 1, Math.floor(s * steps))
+    const offset = zone.id.startsWith('stair_') ? 0.5 : 1
+    return Math.min(low + dy + 0.01, low + (k + offset) * rise + (offset === 1 ? 0.01 : 0))
   }
-  if (zone.slopeAxis === 'x') {
-    const span = zone.maxX - zone.minX
-    const t = span > 0.001 ? Math.max(0, Math.min(1, (px - zone.minX) / span)) : 0
-    return zone.y0 + (zone.y1 - zone.y0) * t
-  }
-  return zone.y0
+  return zone.y0 + (zone.y1 - zone.y0) * t
+}
+
+// Steepness |dy/ds| of the slope zone under a point (0 on flat ground).
+// walk.ts uses it to slow the pace on stairs/escalators: running a 24
+// degree flight at flat-ground horizontal speed is not human.
+export function slopeGradeAt(px: number, pz: number, py: number, isFuture: boolean): number {
+  const best = pickBestZone(px, pz, py, isFuture)
+  if (!best || !best.zone.slopeAxis) return 0
+  const span =
+    best.zone.slopeAxis === 'z' ? best.zone.maxZ - best.zone.minZ : best.zone.maxX - best.zone.minX
+  return span > 0.001 ? Math.abs(best.zone.y1 - best.zone.y0) / span : 0
 }
 
 // ---------------------------------------------------------------------------
@@ -217,6 +246,15 @@ export const BOARDING: Record<
     labelEn: 'On board · Platform 3 to Suoi Tien'
   }
 }
+
+// Doors count as passable only once they are open enough for a body:
+// at doorOpen 0.8 the clear opening is ~0.99m (PSD) / ~1.01m (train).
+// Below that the PSD line and the train wall are solid colliders, so a
+// visitor caught in the threshold as the leaves close is ejected
+// decisively to whichever side their centre has reached (nearest-face
+// push-out) instead of squeezing/clipping through the narrowing gap or
+// jittering trapped between the two leaf lines.
+export const DOOR_PASS_OPEN = 0.8
 
 const PSD_CLOSED_XS = [4.23, -21.03] // ke 1 / ke 4, never open
 // PSD header / fixed glass run z=-63..63 (rails.ts); colliders extend to
@@ -299,12 +337,15 @@ function boardingColliders(train: TrainNavState | undefined): { boxes: Box[]; zo
     const g = BOARDING[side]
     const state = train?.[side]
     const doorOpen = state?.present ? Math.max(0, Math.min(1, state.doorOpen)) : 0
+    const passable = doorOpen >= DOOR_PASS_OPEN
 
     // Operating PSD: solid except the 12 stop-bay gaps, whose clear half
-    // width follows the sliding leaves (0.62m at fully open). Below
-    // doorOpen ~0.58 the gap is narrower than the visitor radius, so the
-    // leaf corners slide the visitor back out instead of letting them clip.
-    boxes.push(...segmentsWithGaps(g.psdX, 0.1, -PSD_HALF_Z, PSD_HALF_Z, TRAIN_DOOR_ZS, 0.62 * doorOpen))
+    // width follows the sliding leaves (0.62m at fully open) once the
+    // doors are passable; below DOOR_PASS_OPEN the line is solid (see
+    // the constant's comment: decisive ejection, no squeeze-through).
+    boxes.push(
+      ...segmentsWithGaps(g.psdX, 0.1, -PSD_HALF_Z, PSD_HALF_Z, TRAIN_DOOR_ZS, passable ? 0.62 * doorOpen : 0)
+    )
 
     if (!state?.present) continue
     const off = state.offsetZ
@@ -312,7 +353,14 @@ function boardingColliders(train: TrainNavState | undefined): { boxes: Box[]; zo
     // Train body: platform-side wall with door gaps, far wall solid.
     const doorCenters = TRAIN_DOOR_ZS.map(z => z + off)
     boxes.push(
-      ...segmentsWithGaps(g.wallX, 0.06, -TRAIN_HALF_LEN + off, TRAIN_HALF_LEN + off, doorCenters, 0.63 * doorOpen)
+      ...segmentsWithGaps(
+        g.wallX,
+        0.06,
+        -TRAIN_HALF_LEN + off,
+        TRAIN_HALF_LEN + off,
+        doorCenters,
+        passable ? 0.63 * doorOpen : 0
+      )
     )
     boxes.push({ x: g.farWallX, z: off, w: 0.06, d: TRAIN_HALF_LEN, minY: -0.5, maxY: 2.6 })
     // Cab-end bulkheads (gangways between cars stay open).
@@ -358,9 +406,9 @@ function boardingColliders(train: TrainNavState | undefined): { boxes: Box[]; zo
     })
 
     // Threshold corridors through PSD + train door, only once the doors
-    // are open enough to step through. Each overlaps the platform zone and
-    // the interior zone so there is no dead band at the sill.
-    if (doorOpen >= 0.5) {
+    // are passable. Each overlaps the platform zone and the interior
+    // zone so there is no dead band at the sill.
+    if (passable) {
       const corMinX = Math.min(g.psdX, g.wallX) - 0.34
       const corMaxX = Math.max(g.psdX, g.wallX) + 0.34
       for (const dz of doorCenters) {
@@ -411,6 +459,13 @@ function insideZone(zone: NavZone, px: number, pz: number, margin = 0): boolean 
   return true
 }
 
+// Largest single step up/down between adjoining zones. A stair riser is
+// 0.21m and the first tread sits 0.22m over the landing; 0.4m leaves
+// headroom for those while refusing waist-high climbs / drops onto a
+// neighbouring zone that merely overlaps in plan (the old 1.15m let the
+// visitor step straight up or down over a metre wherever zones touched).
+export const MAX_STEP_Y = 0.4
+
 function pickBestZone(
   px: number,
   pz: number,
@@ -425,7 +480,7 @@ function pickBestZone(
       if (!insideZone(z, px, pz, 0)) continue
       const y = sampleZoneY(z, px, pz)
       const dy = Math.abs(y - refY)
-      if (dy <= 1.15 && (!best || dy < best.dy)) {
+      if (dy <= MAX_STEP_Y && (!best || dy < best.dy)) {
         best = { zone: z, y, dy }
       }
     }
@@ -455,31 +510,60 @@ function clampToZone(zone: NavZone, px: number, pz: number, radius: number): [nu
 }
 
 // Push a circle of `radius` out of every box / circle collider. Boxes use
-// minimum-axis push-out (the tangential component of motion survives, so
-// the visitor slides along walls and around corners); circles push radially
-// (slide around NPCs and the round counter). Iterated by the caller so
+// true circle-vs-AABB resolution (closest point on the box, push along
+// the separation normal), so the visitor slides along walls AND around
+// corners — minimum-axis push-out used to stick head-on at cabinet /
+// leaf corners. A centre already inside a box (door leaves closed on
+// the visitor, a collider moved onto them) ejects through the nearest
+// face, decisively. Circles push radially. Iterated by the caller so
 // corners where two colliders meet settle instead of jittering.
+//
+// onSlope: the visitor stands on a stair/escalator flight. Crude
+// under-stair volume blocks (cityStreet.ts street stairs: a box from the
+// ground to 3.2m over it, spanning the flight footprint) extend above
+// the lower treads; treating them as solid wedged the visitor mid-flight
+// (zone clamp and box push fighting to a standstill). A box that starts
+// well below the feet while the visitor is on a slope is the volume
+// under the flight, not an obstacle on it. The same box still blocks
+// normally from the flat ground underneath (matched zone not a slope).
 function pushOut(
   x: number,
   z: number,
+  prevX: number,
+  prevZ: number,
   floorY: number,
   radius: number,
   dynBoxes: readonly Box[],
-  dynCircles: readonly DynamicCircle[]
+  dynCircles: readonly DynamicCircle[],
+  onSlope = false,
+  boxesOnly = false,
+  dynBudget: { remaining: number } = { remaining: 0.15 }
 ): [number, number] {
   for (const list of [levelObstacles, dynBoxes] as const) {
     for (const b of list) {
       if (floorY + 1.5 < b.minY || floorY + 0.15 > b.maxY) continue
-      const dx = x - b.x
-      if (Math.abs(dx) >= b.w + radius) continue
-      const dz = z - b.z
-      if (Math.abs(dz) >= b.d + radius) continue
-      const px = b.w + radius - Math.abs(dx)
-      const pz = b.d + radius - Math.abs(dz)
-      if (px < pz) x += dx >= 0 ? px : -px
-      else z += dz >= 0 ? pz : -pz
+      if (onSlope && b.minY < floorY - 0.9) continue
+      const cx = Math.max(b.x - b.w, Math.min(b.x + b.w, x))
+      const cz = Math.max(b.z - b.d, Math.min(b.z + b.d, z))
+      const dx = x - cx
+      const dz = z - cz
+      const d2 = dx * dx + dz * dz
+      if (d2 >= radius * radius) continue
+      if (d2 > 1e-9) {
+        const d = Math.sqrt(d2)
+        const push = (radius - d) / d
+        x += dx * push
+        z += dz * push
+      } else {
+        // Centre inside the box: eject through the nearest face.
+        const px = b.w + radius - Math.abs(x - b.x)
+        const pz = b.d + radius - Math.abs(z - b.z)
+        if (px < pz) x += x >= b.x ? px : -px
+        else z += z >= b.z ? pz : -pz
+      }
     }
   }
+  if (boxesOnly) return [x, z]
   for (const c of circleColliders) {
     if (floorY + 1.5 < c.minY || floorY + 0.15 > c.maxY) continue
     const dx = x - c.x
@@ -488,8 +572,17 @@ function pushOut(
     const d2 = dx * dx + dz * dz
     if (d2 >= rr * rr) continue
     const d = Math.sqrt(d2)
-    if (d < 1e-4) x += rr
-    else {
+    if (d < 1e-4) {
+      // Exact overlap: step back the way the visitor came, not blindly +X
+      // (which could teleport them through a wall on that side).
+      const bx = prevX - c.x
+      const bz = prevZ - c.z
+      const bl = Math.hypot(bx, bz)
+      if (bl > 1e-4) {
+        x = c.x + (bx / bl) * rr
+        z = c.z + (bz / bl) * rr
+      } else x += rr
+    } else {
       x = c.x + (dx / d) * rr
       z = c.z + (dz / d) * rr
     }
@@ -502,10 +595,77 @@ function pushOut(
     const d2 = dx * dx + dz * dz
     if (d2 >= rr * rr) continue
     const d = Math.sqrt(d2)
-    if (d < 1e-4) x += rr
-    else {
-      x = c.x + (dx / d) * rr
-      z = c.z + (dz / d) * rr
+    // Cap the shove from moving people per substep (shared budget across
+    // the caller's settle iterations): an NPC walking into the visitor
+    // nudges them aside over a few frames, and a realtime peer whose
+    // collider jumps (lag/teleport) cannot teleport-shove the visitor
+    // across the platform. The cap is well over one substep of visitor
+    // motion, so walking into an NPC still stops dead.
+    if (dynBudget.remaining <= 0) continue
+    const cap = dynBudget.remaining
+    if (d < 1e-4) {
+      const bx = prevX - c.x
+      const bz = prevZ - c.z
+      const bl = Math.hypot(bx, bz)
+      if (bl > 1e-4) {
+        x += (bx / bl) * cap
+        z += (bz / bl) * cap
+      } else x += cap
+      dynBudget.remaining = 0
+    } else {
+      const moved = Math.min(rr - d, cap)
+      const push = moved / d
+      x += dx * push
+      z += dz * push
+      dynBudget.remaining -= moved
+    }
+  }
+  return [x, z]
+}
+
+// Keep the body (not just the centre) inside the walkable area: at a zone
+// edge or hole edge with no same-height zone beyond it (skybridge
+// parapet, platform/stair-well edges, sidewalk curb, concourse glass),
+// clamp the centre one radius back from the edge. Where a same-height
+// zone continues beyond the edge (stair entry, skybridge portal,
+// crosswalk junction, train door) there is no clamp and the visitor
+// walks through. Train-door corridor zones are exempt: the leaf
+// colliders already govern the threshold, and clamping there would
+// funnel-snap the visitor sideways mid-crossing.
+function edgeClamp(
+  zone: NavZone,
+  x: number,
+  z: number,
+  radius: number,
+  floorY: number,
+  isFuture: boolean,
+  extraZones: readonly NavZone[]
+): [number, number] {
+  // Train interior zones are already inset 0.19m from the walls and the
+  // wall/seat/bulkhead colliders govern; clamping again would leave a
+  // second invisible wall inside the carriage.
+  if (zone.id.startsWith('train-door') || zone.id.startsWith('train-ke')) return [x, z]
+  const beyond = (bx: number, bz: number) => pickBestZone(bx, bz, floorY, isFuture, extraZones) !== null
+  if (x < zone.minX + radius && !beyond(zone.minX - radius - 0.05, z)) x = zone.minX + radius
+  if (x > zone.maxX - radius && !beyond(zone.maxX + radius + 0.05, z)) x = zone.maxX - radius
+  if (z < zone.minZ + radius && !beyond(x, zone.minZ - radius - 0.05)) z = zone.minZ + radius
+  if (z > zone.maxZ - radius && !beyond(x, zone.maxZ + radius + 0.05)) z = zone.maxZ - radius
+  if (zone.holes) {
+    for (const h of zone.holes) {
+      if (x <= h.minX - radius || x >= h.maxX + radius || z <= h.minZ - radius || z >= h.maxZ + radius) continue
+      if (x > h.minX && x < h.maxX && z > h.minZ && z < h.maxZ) continue // inside hole: another zone owns it
+      const cx = Math.max(h.minX + 0.05, Math.min(h.maxX - 0.05, x))
+      const cz = Math.max(h.minZ + 0.05, Math.min(h.maxZ - 0.05, z))
+      if (beyond(cx, cz)) continue
+      const dxL = Math.abs(x - (h.minX - radius))
+      const dxR = Math.abs(h.maxX + radius - x)
+      const dzB = Math.abs(z - (h.minZ - radius))
+      const dzT = Math.abs(h.maxZ + radius - z)
+      const m = Math.min(dxL, dxR, dzB, dzT)
+      if (m === dxL) x = h.minX - radius
+      else if (m === dxR) x = h.maxX + radius
+      else if (m === dzB) z = h.minZ - radius
+      else z = h.maxZ + radius
     }
   }
   return [x, z]
@@ -547,16 +707,21 @@ function resolveSubStep(
         // Previous position is outside every zone (teleport / QA pose /
         // train resync while aboard): accept the step so the visitor can
         // walk back into a zone instead of being frozen in place.
-        const [px2, pz2] = pushOut(x, z, prevY, radius, dynBoxes, dynCircles)
+        const [px2, pz2] = pushOut(x, z, prevX, prevZ, prevY, radius, dynBoxes, dynCircles)
         return { x: px2, y: prevY, z: pz2 }
       }
     }
   }
 
   let floorY = match ? match.y : prevY
+  const onSlope = !!match?.zone.slopeAxis
+  const dynBudget = { remaining: 0.15 }
   for (let i = 0; i < 3; i++) {
-    ;[x, z] = pushOut(x, z, floorY, radius, dynBoxes, dynCircles)
+    ;[x, z] = pushOut(x, z, prevX, prevZ, floorY, radius, dynBoxes, dynCircles, onSlope, false, dynBudget)
   }
+  // Final box-only pass: a moving person must not be the last word and
+  // leave the visitor pressed inside a wall/PSD/cabinet.
+  ;[x, z] = pushOut(x, z, prevX, prevZ, floorY, radius, dynBoxes, dynCircles, onSlope, true)
 
   // Push-out may have shoved the visitor across a zone edge (e.g. into a
   // stair well hole); clamp back and settle colliders once more.
@@ -565,7 +730,7 @@ function resolveSubStep(
     const [cx, cz] = clampToZone(match.zone, x, z, radius)
     x = cx
     z = cz
-    ;[x, z] = pushOut(x, z, floorY, radius, dynBoxes, dynCircles)
+    ;[x, z] = pushOut(x, z, prevX, prevZ, floorY, radius, dynBoxes, dynCircles, onSlope, false, dynBudget)
     afterObs = pickBestZone(x, z, floorY, isFuture, dynZones)
     if (!afterObs) {
       // Corner where zone clamp and colliders fight: stay put this substep
@@ -574,6 +739,29 @@ function resolveSubStep(
     }
   }
   if (afterObs) floorY = afterObs.y
+  const zone = afterObs?.zone ?? match?.zone
+  if (zone) {
+    // Stair/escalator balustrades have no colliders of their own (the
+    // guardrail blocks are registered at the landing heights and go
+    // inactive mid-flight), so keep the centre inset from the flight
+    // sides: 0.55m puts the body edge inside the glass line on every
+    // flight width in the station. Entry/exit along the slope axis is
+    // unaffected.
+    if (zone.slopeAxis === 'z') {
+      const inset = Math.min(0.55, (zone.maxX - zone.minX) / 2 - 0.05)
+      x = Math.max(zone.minX + inset, Math.min(zone.maxX - inset, x))
+    } else if (zone.slopeAxis === 'x') {
+      const inset = Math.min(0.55, (zone.maxZ - zone.minZ) / 2 - 0.05)
+      z = Math.max(zone.minZ + inset, Math.min(zone.maxZ - inset, z))
+    }
+    ;[x, z] = edgeClamp(zone, x, z, radius, floorY, isFuture, dynZones)
+    // Edge clamp may have pressed the visitor into a collider; settle
+    // boxes once, then re-apply the edge clamp so fall safety wins.
+    ;[x, z] = pushOut(x, z, prevX, prevZ, floorY, radius, dynBoxes, dynCircles, onSlope, true)
+    ;[x, z] = edgeClamp(zone, x, z, radius, floorY, isFuture, dynZones)
+    const settled = pickBestZone(x, z, floorY, isFuture, dynZones)
+    if (settled) floorY = settled.y
+  }
 
   return { x, y: floorY, z }
 }
@@ -590,17 +778,51 @@ export function resolveWalkStep(
 ): { x: number; y: number; z: number } {
   labelTrain = isFuture ? undefined : opts?.train
   const { boxes, zones } = boardingColliders(isFuture ? undefined : opts?.train)
-  const circles = isFuture ? [] : (opts?.circles ?? [])
+  // Caller separates sources by era (NPCs only exist in 2026, realtime
+  // peers collide in whichever era they share with the visitor).
+  const circles = opts?.circles ?? []
 
-  // Substep so a fast frame (3.5 m/s x 72ms = 0.25m) cannot tunnel through
-  // thin colliders (PSD glass, AFC cabinets) and sliding stays smooth.
+  // Substep so no frame can tunnel through thin colliders (PSD glass,
+  // AFC cabinets, balustrades): each substep moves at most 0.05m, far
+  // under the thinnest collider plus body radius. The cap is generous
+  // (160 substeps = 8m) because a low-fps hitch must not reopen the
+  // hole the old 8-substep cap left: a single 5m step used to land past
+  // the PSD/train wall and board a closed train.
   const dist = Math.hypot(nextX - prevX, nextZ - prevZ)
-  const steps = Math.max(1, Math.min(8, Math.ceil(dist / 0.07)))
+  const steps = Math.max(1, Math.min(160, Math.ceil(dist / 0.05)))
   let cur = { x: prevX, y: prevY, z: prevZ }
-  for (let i = 1; i <= steps; i++) {
-    const tx = prevX + ((nextX - prevX) * i) / steps
-    const tz = prevZ + ((nextZ - prevZ) * i) / steps
-    cur = resolveSubStep(cur.x, cur.z, cur.y, tx, tz, radius, isFuture, boxes, zones, circles)
+  for (let i = 0; i < steps; i++) {
+    // Step from the RESOLVED position toward the target, never along the
+    // original interpolation line: once a wall has stopped the visitor,
+    // interpolated targets keep marching past it and an endpoint-only
+    // check lands beyond the collider (that was the tunneling path).
+    const dx = nextX - cur.x
+    const dz = nextZ - cur.z
+    const remaining = Math.hypot(dx, dz)
+    if (remaining < 1e-9) {
+      // Idle visitor: still resolve once in place so a collider that
+      // moved onto them (closing door leaves, an NPC stepping in, a
+      // departing train wall) ejects/nudges them instead of overlapping.
+      if (i === 0) cur = resolveSubStep(cur.x, cur.z, cur.y, cur.x, cur.z, radius, isFuture, boxes, zones, circles)
+      break
+    }
+    const stepLen = Math.min(0.05, remaining)
+    const before = cur
+    cur = resolveSubStep(
+      cur.x,
+      cur.z,
+      cur.y,
+      cur.x + (dx / remaining) * stepLen,
+      cur.z + (dz / remaining) * stepLen,
+      radius,
+      isFuture,
+      boxes,
+      zones,
+      circles
+    )
+    // Blocked head-on: further identical attempts only burn CPU. Sliding
+    // still moves the position, so corner rounding continues.
+    if (Math.hypot(cur.x - before.x, cur.z - before.z) < 1e-7 && remaining > stepLen) break
   }
   return cur
 }

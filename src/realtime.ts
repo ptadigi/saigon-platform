@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { clampPsdLine, pushOutOfObstacles } from './life'
+import { TRAIN_DOOR_ZS } from './nav'
 import { PeopleModels, type PeopleClaim, type PeoplePose } from './peopleModels'
 
 // Realtime visitors: every connected visitor is a FULL 3D person model in
@@ -42,6 +44,94 @@ const SKIN = [0xf2c79b, 0xe8b088, 0xd99a6c, 0xc47e52, 0xf6d3ae]
 const PANTS = [0x2f3a4a, 0x3b3f46, 0x5b4636, 0x243b53, 0x4a4a42, 0x6b4f71]
 const HAIR_COLORS = [0x1c1410, 0x2d1d12, 0x3d2a18, 0x111111, 0x54371e]
 
+
+// ---------------------------------------------------------------------------
+// Peer render physics (pure, unit-tested in scripts/test-physics-people.mjs).
+// Broadcast state arrives at 10 Hz; the render body chases it with a capped
+// speed so a lag spike or zone jump cannot slide a person through walls at
+// 12 m/s (the old exponential chase), and snaps outright on teleports.
+// ---------------------------------------------------------------------------
+
+export interface PeerRenderPos {
+  x: number
+  y: number
+  z: number
+}
+
+/** True when the render body should teleport to the state, not slide. */
+export function peerSnapNeeded(
+  prev: PeerRenderPos & { zone?: string; era?: number; pose?: string },
+  state: VisitorState
+): boolean {
+  const dx = state.x - prev.x
+  const dz = state.z - prev.z
+  if (Math.hypot(dx, dz) > 2.6) return true // teleport / zone jump / long lag
+  if (Math.abs(state.y - prev.y) > 1.6) return true // floor jump (lift ride is gradual)
+  if (prev.zone !== undefined && prev.zone !== state.zone && Math.hypot(dx, dz) > 1.1) return true
+  if (prev.pose === 'overview' && state.pose !== 'overview' && Math.hypot(dx, dz) > 1.1) return true
+  return false
+}
+
+/**
+ * One interpolation step toward the broadcast state. Horizontal speed is
+ * capped at a plausible multiple of the peer's own reported speed (run
+ * pace 3.5 m/s in walk.ts), vertical at lift/escalator pace, so corner
+ * cutting through PSD glass / columns is bounded and then clamped.
+ */
+export function peerStep(
+  prev: PeerRenderPos,
+  state: VisitorState,
+  dt: number
+): PeerRenderPos & { speed: number } {
+  const dtC = Math.max(0, Math.min(dt, 0.1))
+  const dx = state.x - prev.x
+  const dz = state.z - prev.z
+  const dist = Math.hypot(dx, dz)
+  // Exponential chase (lag ~80ms) but never faster than the body can move.
+  const k = 1 - Math.exp(-12 * dtC)
+  const maxSpeed = Math.max(1.7, Math.min(4.6, state.speed * 1.45 + 0.55))
+  let step = dist * k
+  const cap = maxSpeed * dtC
+  if (step > cap) step = cap
+  if (step > dist) step = dist
+  const nx = dist > 0.0001 ? prev.x + (dx / dist) * step : state.x
+  const nz = dist > 0.0001 ? prev.z + (dz / dist) * step : state.z
+  const dy = state.y - prev.y
+  const maxDy = 1.6 * dtC // lift cabin 1.15 m/s, escalator slope ~0.23 m/s
+  const ny = prev.y + Math.max(-maxDy, Math.min(maxDy, dy * k + Math.sign(dy) * Math.min(Math.abs(dy), 0.35 * dtC)))
+  return { x: nx, y: ny, z: nz, speed: dtC > 0 ? step / dtC : 0 }
+}
+
+/** Push render bodies apart so two visitors never occupy the same spot. */
+export function separatePeers(
+  bodies: { x: number; y: number; z: number; era: number }[],
+  minDist = 0.62
+): void {
+  for (let i = 0; i < bodies.length; i++) {
+    for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i]
+      const b = bodies[j]
+      if (a.era !== b.era || Math.abs(a.y - b.y) > 1.3) continue
+      let dx = b.x - a.x
+      let dz = b.z - a.z
+      let dist = Math.hypot(dx, dz)
+      if (dist >= minDist) continue
+      if (dist < 0.001) {
+        dx = 1
+        dz = 0
+        dist = 1
+      }
+      const push = (minDist - dist) / 2
+      const nx = dx / dist
+      const nz = dz / dist
+      a.x -= nx * push
+      a.z -= nz * push
+      b.x += nx * push
+      b.z += nz * push
+    }
+  }
+}
+
 interface Peer {
   id: string
   name: string
@@ -55,6 +145,14 @@ interface Peer {
   z: number
   yaw: number
   phase: number
+  /** Smoothed gait amplitude / hip height / render speed (no pose snaps). */
+  amp: number
+  hip: number
+  renderSpeed: number
+  prevZone: string
+  prevPose: string
+  prevX: number
+  prevZ: number
   seen: boolean
   sprites: T.Sprite[]
 }
@@ -174,10 +272,11 @@ function posePeer(set: BodySet, peer: Peer, visible: boolean) {
   }
   const pose = peer.state.pose
   const moving = pose === 'walk' || pose === 'run'
-  const swing = moving ? Math.sin(peer.phase) * (pose === 'run' ? 0.85 : 0.55) : 0
-  const bob = moving ? Math.abs(Math.cos(peer.phase)) * (pose === 'run' ? 0.07 : 0.035) : 0
-  const hipY =
-    pose === 'sit' ? 0.5 : pose === 'crouch' ? 0.55 : 0.86 + bob
+  // peer.amp / peer.hip are smoothed in update(): legs and hip height ease
+  // between stand/walk/run/sit/crouch instead of snapping mid-stride.
+  const swing = Math.sin(peer.phase) * peer.amp
+  const bob = Math.abs(Math.cos(peer.phase)) * peer.amp * 0.035
+  const hipY = peer.hip + bob
   const lean = pose === 'run' ? 0.22 : pose === 'crouch' ? 0.35 : pose === 'sit' ? 0.08 : 0.03
   const yaw = peer.yaw
   const sin = Math.sin(yaw)
@@ -235,8 +334,10 @@ function posePeer(set: BodySet, peer: Peer, visible: boolean) {
     const shinLen = 0.42
     const lx = side * 0.11
     if (pose === 'sit') {
+      // Seat shell top is ~0.45m (station.ts bench): thigh underside rests
+      // on it, shin hangs to a sole ~0.03m off the floor.
       P(side < 0 ? 'thighL' : 'thighR', lx, hipY - 0.02, 0.2, Math.PI / 2 - 0.12)
-      P(side < 0 ? 'shinL' : 'shinR', lx, hipY - 0.26, 0.4, 0.1)
+      P(side < 0 ? 'shinL' : 'shinR', lx, hipY - 0.3, 0.4, 0.1)
     } else if (pose === 'crouch') {
       P(side < 0 ? 'thighL' : 'thighR', lx, hipY - 0.14, 0.14, 1.15)
       P(side < 0 ? 'shinL' : 'shinR', lx, 0.22, -0.06, -0.35)
@@ -386,6 +487,13 @@ export function createRealtime(
       z: raw.state?.z ?? 0,
       yaw: raw.state?.yaw ?? 0,
       phase: Math.random() * Math.PI * 2,
+      amp: 0,
+      hip: 0.86,
+      renderSpeed: 0,
+      prevZone: raw.state?.zone ?? '',
+      prevPose: raw.state?.pose ?? 'stand',
+      prevX: raw.state?.x ?? 0,
+      prevZ: raw.state?.z ?? 0,
       seen: !!raw.state,
       sprites: [nameSprite(raw.name), nameSprite(raw.name)]
     }
@@ -607,7 +715,7 @@ export function createRealtime(
             y: peer.y,
             z: peer.z,
             ry: peer.yaw + Math.PI,
-            speed: peer.state.speed,
+            speed: Math.max(0.2, peer.renderSpeed),
             pose,
             seed
           })
@@ -618,31 +726,90 @@ export function createRealtime(
       const claimedFuture = futureModels.resolve(claimFor(2126), local.x, local.y, local.z)
       presentModels.update(dt)
       futureModels.update(dt)
-      // Interpolate + animate every peer model in both era scenes.
-      const k = 1 - Math.exp(-12 * dt)
+      // Interpolate every peer body: capped-speed chase (peerStep), snap
+      // on teleports/zone jumps, then peer separation + hard obstacle/PSD
+      // clamp so the render body never slides through glass or columns
+      // while cutting a corner between 10 Hz state packets.
+      const dtC = Math.max(0, Math.min(dt, 0.1))
+      const k = 1 - Math.exp(-12 * dtC)
       for (const peer of peers.values()) {
-        if (peer.state) {
-          const dx = peer.state.x - peer.x
-          const dz = peer.state.z - peer.z
-          if (Math.hypot(dx, dz) > 8) {
-            // Teleport / zone jump: snap instead of sliding across the station.
-            peer.x = peer.state.x
-            peer.y = peer.state.y
-            peer.z = peer.state.z
-            peer.yaw = peer.state.yaw
-          } else {
-            peer.x += dx * k
-            peer.y += (peer.state.y - peer.y) * k
-            peer.z += dz * k
-            let dyaw = peer.state.yaw - peer.yaw
-            while (dyaw > Math.PI) dyaw -= Math.PI * 2
-            while (dyaw < -Math.PI) dyaw += Math.PI * 2
-            peer.yaw += dyaw * k
-          }
-          if (peer.state.pose === 'walk' || peer.state.pose === 'run') {
-            peer.phase += dt * (2.2 + peer.state.speed * 2.4)
+        if (!peer.state) continue
+        const st = peer.state
+        peer.prevX = peer.x
+        peer.prevZ = peer.z
+        if (
+          peerSnapNeeded(
+            { x: peer.x, y: peer.y, z: peer.z, zone: peer.prevZone, pose: peer.prevPose },
+            st
+          )
+        ) {
+          peer.x = st.x
+          peer.y = st.y
+          peer.z = st.z
+          peer.yaw = st.yaw
+          peer.renderSpeed = 0
+        } else {
+          const stepped = peerStep(peer, st, dt)
+          peer.x = stepped.x
+          peer.y = stepped.y
+          peer.z = stepped.z
+          peer.renderSpeed += (stepped.speed - peer.renderSpeed) * Math.min(1, dtC * 10)
+          let dyaw = st.yaw - peer.yaw
+          while (dyaw > Math.PI) dyaw -= Math.PI * 2
+          while (dyaw < -Math.PI) dyaw += Math.PI * 2
+          peer.yaw += dyaw * k
+        }
+        peer.prevZone = st.zone
+        peer.prevPose = st.pose
+        // Gait: phase from actual ground speed (step length ~0.68m walk,
+        // ~0.95m run), amplitude/hip eased so pose changes never snap.
+        const moving = st.pose === 'walk' || st.pose === 'run'
+        if (moving) {
+          peer.phase += dtC * Math.max(0.4, peer.renderSpeed) * (st.pose === 'run' ? 3.4 : 4.6)
+        }
+        const ampTarget = st.pose === 'run' ? 0.85 : st.pose === 'walk' ? 0.55 : 0
+        peer.amp += (ampTarget - peer.amp) * Math.min(1, dtC * 7)
+        const hipTarget = st.pose === 'sit' ? 0.54 : st.pose === 'crouch' ? 0.55 : 0.86
+        peer.hip += (hipTarget - peer.hip) * Math.min(1, dtC * 7)
+      }
+      {
+        const bodies = [...peers.values()]
+          .filter(peer => peer.state && peer.state.pose !== 'overview' && peer.state.pose !== 'sit')
+          .map(peer => ({ peer, x: peer.x, y: peer.y, z: peer.z, era: peer.state!.era }))
+        separatePeers(bodies)
+        for (const b of bodies) {
+          b.peer.x = b.x
+          b.peer.z = b.z
+        }
+        for (const peer of peers.values()) {
+          if (!peer.state || peer.state.pose === 'overview' || peer.state.pose === 'sit') continue
+          // Inside an elevator cabin the shaft obstacle would shove the
+          // rider out through the glass; the cabin is legitimately there.
+          const inLift = [
+            [0, 0],
+            [-16.8, 0],
+            [-9.2, -38]
+          ].some(([lx, lz]) => Math.abs(peer.x - lx) < 1.35 && Math.abs(peer.z - lz) < 1.35)
+          if (inLift) continue
+          const prevX = peer.prevX
+          ;[peer.x, peer.z] = pushOutOfObstacles(peer.x, peer.z, peer.y, 0.34)
+          if (Math.abs(peer.y) < 1.6 && peer.state.era === 2026) {
+            // PSD + train wall: crossing only inside a door gap. Door
+            // openness is not broadcast, so a peer whose state crossed
+            // the plane is treated as passing through their door: the
+            // clamp centres them in the nearest gap instead of blocking.
+            for (const line of [
+              { psdX: -4.23, wallX: -4.61, doorOpen: 1 },
+              { psdX: -12.57, wallX: -12.19, doorOpen: 1 },
+              { psdX: 4.23, wallX: 4.23, doorOpen: 0 },
+              { psdX: -21.03, wallX: -21.03, doorOpen: 0 }
+            ]) {
+              ;[peer.x, peer.z] = clampPsdLine(peer.x, peer.z, prevX, 0.34, line, TRAIN_DOOR_ZS)
+            }
           }
         }
+      }
+      for (const peer of peers.values()) {
         posePeer(
           present,
           peer,
@@ -656,8 +823,8 @@ export function createRealtime(
         const labelY = peer.y + (peer.state?.pose === 'sit' || peer.state?.pose === 'crouch' ? 1.55 : 2.02)
         peer.sprites[0].position.set(peer.x, labelY, peer.z)
         peer.sprites[1].position.set(peer.x, labelY, peer.z)
-        peer.sprites[0].visible = peer.state?.era === 2026
-        peer.sprites[1].visible = peer.state?.era === 2126
+        peer.sprites[0].visible = peer.state?.era === 2026 && peer.state?.pose !== 'overview'
+        peer.sprites[1].visible = peer.state?.era === 2126 && peer.state?.pose !== 'overview'
         void localEra
       }
       for (const set of [present, future]) {

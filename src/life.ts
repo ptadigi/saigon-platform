@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { lightMaterials } from './materials'
 import { random } from './parts'
+import { circleColliders, levelObstacles, type LevelObstacle } from './nav'
 import { PeopleModels, type PeopleClaim } from './peopleModels'
 import { lastDeparture, nextDepartures, sceneDayTypeAt, sceneNow, type Direction } from './schedule'
 
@@ -18,6 +19,257 @@ const PSD_STEP_Z = 4.5
 const PSD_STOP_START_IDX = 8
 const PSD_BAYS = 12
 const PSD_LEAVES = PSD_BAYS * 4 // 12 bays x 2 edges x 2 leaves = 48
+
+// ---------------------------------------------------------------------------
+// People physics helpers (pure, unit-tested in scripts/test-physics-people.mjs)
+// Geometry anchors: deck.ts flights z=+-8.5 (2F y=0) .. +-20.5 (1F y=-5.4),
+// 26 treads; G stairs z=+-36 (1F) .. +-46 (G y=-11.2), 28 treads; escalator
+// anchors in station.ts INTERACT_ANCHORS (all three belts travel toward +Z,
+// interact.ts carries the visitor at 0.5 m/s horizontally).
+// ---------------------------------------------------------------------------
+
+/** Escalator belt speed, horizontal component (matches interact.ts carry). */
+export const ESC_BELT_HORIZ_SPEED = 0.5
+/** Speed along the escalator slope for a passenger standing on the belt. */
+export const ESC_RIDE_SPEED = (ESC_BELT_HORIZ_SPEED * Math.hypot(12, 5.4)) / 12 // ~0.548
+export const STAIR_SPEED = 0.85 // along slope, 2F<->1F flights
+export const G_STAIR_SPEED = 0.8 // along slope, 1F<->G flights
+export const TRAIN_FLOOR_Y = 0.04 // train.ts floor deck surface
+
+/**
+ * Centre X of the escalator that actually travels in the requested
+ * direction, or null when that flight has no escalator running that way
+ * (passenger must take the stairs). South flights carry UP (1F->2F, +Z),
+ * the north Platform A flight carries DOWN (2F->1F, +Z), Platform B north
+ * has stairs only. Riding the wrong way was the old behaviour for half of
+ * all journeys.
+ */
+export function escalatorFor(dir: Direction, side: -1 | 1, goingUp: boolean): number | null {
+  if (side < 0) return goingUp ? (dir === 'benThanh' ? 0.95 : -15.85) : null
+  return !goingUp && dir === 'benThanh' ? -0.95 : null
+}
+
+/** Stair centre X per platform/end (deck.ts buildFlightStair calls). */
+export function stairFor(dir: Direction, side: -1 | 1): number {
+  if (dir === 'benThanh') return side < 0 ? -0.95 : 0.95
+  return side < 0 ? -17.75 : -16.8
+}
+
+const smooth01 = (t: number) => {
+  const x = Math.max(0, Math.min(1, t))
+  return x * x * (3 - 2 * x)
+}
+
+/**
+ * Feet height on a stair flight at world z, phase-aligned to the treads:
+ * tread i top is yTop - i*rise (+1cm lip), and the body rises smoothly
+ * across each tread run instead of floating/sinking against the slope line.
+ * Returns null outside the 2F<->1F and 1F<->G flight footprints.
+ */
+export function stairSurfaceY(z: number): number | null {
+  const az = Math.abs(z)
+  if (az >= 8.5 && az <= 20.5) {
+    const run = 12 / 26
+    const rise = 5.4 / 26
+    const d = az - 8.5
+    const i = Math.min(25, Math.floor(d / run))
+    return -rise * (i + smooth01((d / run - i - 0.7) / 0.3)) + 0.01
+  }
+  if (az >= 36 && az <= 46) {
+    const run = 10 / 28
+    const rise = 5.8 / 28
+    const d = az - 36
+    const i = Math.min(27, Math.floor(d / run))
+    return -5.4 - rise * (i + smooth01((d / run - i - 0.7) / 0.3)) + 0.01
+  }
+  return null
+}
+
+/** Feet height on an escalator flight: tread tops sit 1.5cm under the slope line. */
+export function escalatorSurfaceY(z: number): number | null {
+  const az = Math.abs(z)
+  if (az < 8.5 || az > 20.5) return null
+  return -5.4 * ((az - 8.5) / 12) - 0.015
+}
+
+/** Clear half-width of a PSD/train door opening at a doorOpen fraction. */
+export function doorClearHalf(doorOpen: number): number {
+  return 0.62 * Math.max(0, Math.min(1, doorOpen))
+}
+
+/** A body of `radius` fits through the door gap without clipping the leaves. */
+export function doorPassable(doorOpen: number, radius = 0.32): boolean {
+  return doorClearHalf(doorOpen) >= radius + 0.03
+}
+
+export interface QueueSlotPos {
+  x: number
+  z: number
+}
+
+/** Two-column PSD queue slots; rows step back from the PSD line. */
+export function queueSlotPosition(dir: Direction, doorZ: number, slot: number): QueueSlotPos {
+  const col = slot % 2
+  const row = Math.floor(slot / 2)
+  const queueX = dir === 'benThanh' ? -3.35 : -13.35
+  const away = dir === 'benThanh' ? 1 : -1
+  return { x: queueX + away * row * 0.62, z: doorZ + (col ? 0.38 : -0.38) }
+}
+
+// Crosswalk (Nguyen Huu Canh, z=-14.2): two-stage crossing via the median
+// refuge island (cityStreet.ts). One stage per signal cycle keeps the pace
+// at a brisk walk instead of the old 2.5 m/s average / 3.8 m/s peak dash
+// across all four lanes inside one 8s red phase.
+export interface CrosswalkPose {
+  x: number
+  y: number
+  z: number
+  dirX: 1 | -1
+  moving: boolean
+  /** Instantaneous ground speed m/s (for stride / model timeScale). */
+  speed: number
+  /** Distance travelled within the current stage, metres. */
+  travelled: number
+}
+
+const CROSS_WEST_X = 13.1
+const CROSS_MEDIAN_X = 21.5
+const CROSS_EAST_X = 29.9
+const CROSS_STAGE_SECONDS = 6.8 // inside the 8s vehicle-red phase, with buffer
+
+export function crosswalkPose(
+  startWest: boolean,
+  slot: number,
+  cycleIdx: number,
+  walkPhase: number // 0..1 across the vehicle-red phase, 0 while vehicles move
+): CrosswalkPose {
+  // Opposite streams are never on the same segment in the same cycle
+  // (stages are offset), so slots spread across the full zebra width;
+  // the two groups wait in separate columns on the refuge island.
+  const laneZ = () => -15.72 + slot * 0.51 + (startWest ? -0.15 : 0.15)
+  const medianX = startWest ? CROSS_MEDIAN_X - 0.28 : CROSS_MEDIAN_X + 0.28
+  const stops = [CROSS_WEST_X, medianX, CROSS_EAST_X, medianX]
+  const stage0 = startWest ? 0 : 2
+  const stage = (((stage0 + cycleIdx) % 4) + 4) % 4
+  const from = stops[stage]
+  const to = stops[(stage + 1) % 4]
+  const dirX = (to > from ? 1 : -1) as 1 | -1
+  const len = Math.abs(to - from)
+  // Trapezoidal pace: ease over the first/last 15%, peak = avg / 0.85.
+  const t = Math.max(0, Math.min(1, walkPhase))
+  const ease = 0.15
+  const prof = (u: number) =>
+    u < ease ? (u * u) / (2 * ease * (1 - ease)) : u > 1 - ease ? 1 - ((1 - u) * (1 - u)) / (2 * ease * (1 - ease)) : (u - ease / 2) / (1 - ease)
+  const dProf = (u: number) =>
+    u < ease ? u / (ease * (1 - ease)) : u > 1 - ease ? (1 - u) / (ease * (1 - ease)) : 1 / (1 - ease)
+  const moving = walkPhase > 0.001 && walkPhase < 0.999
+  const travelled = len * prof(t)
+  const x = from + dirX * travelled
+  // Feet height: sidewalk paving +0.06, asphalt/zebra ~+0.02, refuge top +0.10
+  // (all relative to groundY=-11.2), blended across the kerb ramps.
+  const ground = -11.2
+  let y = ground + 0.02
+  if (x < 14 || x > 29.2) y = ground + 0.06
+  if (Math.abs(x - CROSS_MEDIAN_X) < 0.6) y = ground + 0.1
+  const kerbBlend = Math.min(smooth01((14.4 - x) / 0.8), smooth01((x - 28.8) / 0.8))
+  if (x >= 13.6 && x <= 29.6) y = ground + 0.02 + 0.04 * Math.max(0, Math.min(1, kerbBlend))
+  if (Math.abs(x - CROSS_MEDIAN_X) < 0.9) {
+    y = Math.max(y, ground + 0.02 + 0.08 * smooth01((0.9 - Math.abs(x - CROSS_MEDIAN_X)) / 0.5))
+  }
+  return {
+    x,
+    y,
+    z: laneZ(),
+    dirX,
+    moving,
+    speed: moving ? (len * dProf(t)) / CROSS_STAGE_SECONDS : 0,
+    travelled
+  }
+}
+
+/**
+ * Push a body circle out of static obstacle AABBs / cylinders (the same
+ * colliders nav.ts resolves the visitor against). AFC flap obstacles are
+ * skipped: they only open for the visitor (interact.ts), and NPCs tap
+ * through on their own card — blocking them here would strand every
+ * passenger at a closed flap. The flap visual is interact.ts's to open.
+ */
+export function pushOutOfObstacles(
+  x: number,
+  z: number,
+  floorY: number,
+  radius: number,
+  obstacles: readonly LevelObstacle[] = levelObstacles
+): [number, number] {
+  for (const b of obstacles) {
+    if (floorY + 1.5 < b.minY || floorY + 0.15 > b.maxY) continue
+    // interact.ts AFC flap wings: w=0.46 d=0.30 at lane centres, z=+-24.5.
+    if (b.w === 0.46 && b.d === 0.3 && Math.abs(Math.abs(b.z) - 24.5) < 0.01) continue
+    const dx = x - b.x
+    if (Math.abs(dx) >= b.w + radius) continue
+    const dz = z - b.z
+    if (Math.abs(dz) >= b.d + radius) continue
+    const px = b.w + radius - Math.abs(dx)
+    const pz = b.d + radius - Math.abs(dz)
+    if (px < pz) x += dx >= 0 ? px : -px
+    else z += dz >= 0 ? pz : -pz
+  }
+  for (const c of circleColliders) {
+    if (floorY + 1.5 < c.minY || floorY + 0.15 > c.maxY) continue
+    const dx = x - c.x
+    const dz = z - c.z
+    const rr = c.r + radius
+    const d2 = dx * dx + dz * dz
+    if (d2 >= rr * rr) continue
+    const d = Math.sqrt(d2)
+    if (d < 1e-4) x += rr
+    else {
+      x = c.x + (dx / d) * rr
+      z = c.z + (dz / d) * rr
+    }
+  }
+  return [x, z]
+}
+
+export interface PsdLine {
+  psdX: number
+  wallX: number
+  doorOpen: number
+}
+
+/**
+ * Keep a body on its own side of a PSD line (and the train wall behind it)
+ * unless it is inside a door gap that is open wide enough for the body.
+ * `prevX` decides which side the body belongs to, so separation/visitor
+ * pushes can never shove a queued passenger through the glass onto the
+ * track, and a boarder in the gap is centred instead of clipped by a leaf.
+ */
+export function clampPsdLine(
+  x: number,
+  z: number,
+  prevX: number,
+  radius: number,
+  line: PsdLine,
+  doorZs: readonly number[]
+): [number, number] {
+  const side = prevX >= line.psdX ? 1 : -1 // +1: platform A side of ke2, -1: track/B side
+  for (const planeX of [line.psdX, line.wallX]) {
+    const dist = (x - planeX) * side
+    if (dist >= radius) continue // clear of the plane on the home side
+    // Nearest door gap: inside it and open enough -> centre in the gap.
+    let nearest = Infinity
+    for (const dz of doorZs) nearest = Math.min(nearest, Math.abs(z - dz))
+    const clear = doorClearHalf(line.doorOpen)
+    if (clear > radius && nearest <= clear - radius + 0.18) {
+      const dz = doorZs.reduce((best, c) => (Math.abs(z - c) < Math.abs(z - best) ? c : best), doorZs[0])
+      const lim = clear - radius
+      z = dz + Math.max(-lim, Math.min(lim, z - dz))
+      continue
+    }
+    x = planeX + side * radius
+  }
+  return [x, z]
+}
 
 // ---------------------------------------------------------------------------
 // NPC collision export (for the visitor-collision lane). Positions are the
@@ -744,7 +996,7 @@ type Waypoint = {
   z: number
   sp?: number // speed override for the leg ending at this waypoint
   pause?: number // seconds to stand here on arrival (AFC card tap)
-  tag?: 'afc' | 'esc' | 'stair' | 'queue' | 'board' | 'exit'
+  tag?: 'afc' | 'esc' | 'stair' | 'queue' | 'board' | 'alight' | 'exit'
 }
 
 type AgentState = {
@@ -761,6 +1013,8 @@ type AgentState = {
   strideAmp: number
   gazeYaw: number
   gazeW: number
+  /** Render lift onto the tread surface while on a stair/escalator flight. */
+  surfaceLift: number
 }
 
 type PersonSpec = {
@@ -1164,19 +1418,22 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
     // ke 3, Platform B, train centre x=-10.75, doors face +X
     suoiTien: { queueX: -13.35, laneX: -14.05, psdX: -12.57, insideX: -11.25, faceYaw: Math.PI * 0.5 }
   }
-  // Escalator/stair flight centre X per platform and end (side -1 = south
-  // z<0 flights, +1 = north). Platform B north has stairs only.
-  const circX = (dir: Direction, side: -1 | 1, useEsc: boolean): number => {
-    if (dir === 'benThanh') return side < 0 ? (useEsc ? 0.95 : -0.95) : useEsc ? -0.95 : 0.95
-    if (side < 0) return useEsc ? -15.85 : -17.75
-    return -16.8
+  // Flight choice: escalator only when the belt actually travels the way
+  // the passenger is going (escalatorFor); otherwise the stairs. The lane
+  // offset keeps right on the flight so up/down streams pass instead of
+  // meeting head-on at the centreline (and leaves the escalator's left
+  // side free for anyone walking past a standing rider).
+  const flightLane = (
+    dir: Direction,
+    side: -1 | 1,
+    goingUp: boolean
+  ): { x: number; esc: boolean } => {
+    const escX = rnd() < 0.65 ? escalatorFor(dir, side, goingUp) : null
+    const centre = escX ?? stairFor(dir, side)
+    const travelSign = goingUp ? -side : side // dz sign along the flight
+    return { x: centre - travelSign * 0.26, esc: escX !== null } // keep right
   }
-  const queueSlotPos = (dir: Direction, doorZ: number, slot: number) => {
-    const col = slot % 2
-    const row = Math.floor(slot / 2)
-    const away = dir === 'benThanh' ? 1 : -1 // rows step back from the PSD
-    return { x: PLAT[dir].queueX + away * row * 0.62, z: doorZ + (col ? 0.38 : -0.38) }
-  }
+  const queueSlotPos = queueSlotPosition
 
   // Timetable density: target concurrent journey passengers from the real
   // headway at the current scene minute (cached per scene minute).
@@ -1231,37 +1488,52 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
     let best = DOOR_ZS[0]
     let bestScore = Infinity
     for (const dz of DOOR_ZS) {
-      // Least crowded door, mildly preferring doors near the circulation core
-      const score = doorLoad(dir, dz) * 2 + Math.abs(dz - side * 10) / 16 + rnd() * 0.8
+      // Least crowded door, mildly preferring doors near the circulation
+      // core. Two queue rows max (slot 0..3): a third row would stand in
+      // the walking lane / bench line behind the queue.
+      const load = doorLoad(dir, dz)
+      const score = load * 2 + (load >= 4 ? 100 : 0) + Math.abs(dz - side * 10) / 16 + rnd() * 0.8
       if (score < bestScore) {
         bestScore = score
         best = dz
       }
     }
-    return { doorZ: best, slot: doorLoad(dir, best) }
+    return { doorZ: best, slot: Math.min(3, doorLoad(dir, best)) }
   }
 
   const entryPath = (dir: Direction, doorZ: number, slot: number): Waypoint[] => {
     const side: -1 | 1 = rnd() < 0.5 ? -1 : 1
-    const lane = AFC_LANES[Math.floor(rnd() * AFC_LANES.length)]
-    const useEsc = rnd() < 0.65 && !(dir === 'suoiTien' && side > 0)
-    const cx = circX(dir, side, useEsc)
-    const jit = (rnd() - 0.5) * 1.4
+    // AFC lanes are directional for NPCs (entry 0..2, exit 3..4) so nobody
+    // meets head-on inside a 0.96m flap-gate lane.
+    const lane = AFC_LANES[Math.floor(rnd() * 3)]
+    const flight = flightLane(dir, side, true)
+    // G stair keep-right lane, clear of the centre handrail (x=-3.8) and
+    // the side balustrades (x=-5.2/-2.4); small jitter within the lane.
+    const gLane = -3.8 + side * 0.72 + (rnd() - 0.5) * 0.24 // keep right going up
+    const jit = (rnd() - 0.5) * 0.8
     const slotPos = queueSlotPos(dir, doorZ, slot)
     return [
-      { x: -3.8 + jit, y: -7.4, z: side * 39.5 }, // emerging up stair #5/#6 from G
+      { x: gLane, y: -11.18, z: side * 48.6 }, // G plaza, clear of the stair foot
+      { x: gLane, y: -11.18, z: side * 46.6 },
+      { x: gLane, y: -11.2, z: side * 46.0 }, // stair #5/#6 foot
       // Land exactly at the stair head (z=36, concourse slab hole edge)
       // before walking flat: rising straight to z=35 cut through the slab
       // edge and left heads poking out of the floor (screenshot 19/12).
-      { x: -3.8 + jit, y: -5.4, z: side * 36.0 },
-      { x: -3.8 + jit, y: -5.4, z: side * 35.0 },
+      { x: gLane, y: -5.4, z: side * 36.0, tag: 'stair', sp: G_STAIR_SPEED },
+      { x: gLane, y: -5.4, z: side * 35.0 },
       { x: -4.6 + jit * 0.5, y: -5.4, z: side * 31.0 },
       { x: lane, y: -5.4, z: side * 27.4, pause: 0.55 + rnd() * 0.5, tag: 'afc' }, // tap card
       { x: lane, y: -5.4, z: side * 24.5, sp: 0.95 }, // through the flap gate
       { x: lane, y: -5.4, z: side * 22.1 },
-      { x: cx, y: -5.4, z: side * 21.9 },
-      { x: cx, y: -5.4, z: side * 20.3 },
-      { x: cx, y: 0, z: side * 8.6, tag: useEsc ? 'esc' : 'stair', sp: useEsc ? 0.85 : 1.0 },
+      { x: flight.x, y: -5.4, z: side * 21.9 },
+      { x: flight.x, y: -5.4, z: side * 20.3 },
+      {
+        x: flight.x,
+        y: 0,
+        z: side * 8.6,
+        tag: flight.esc ? 'esc' : 'stair',
+        sp: flight.esc ? ESC_RIDE_SPEED : STAIR_SPEED
+      },
       { x: PLAT[dir].laneX, y: 0, z: side * 7.3 },
       { x: PLAT[dir].laneX, y: 0, z: doorZ },
       { x: slotPos.x, y: 0, z: slotPos.z, tag: 'queue', sp: 0.9 }
@@ -1270,28 +1542,39 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
 
   const exitPath = (dir: Direction, doorZ: number): Waypoint[] => {
     const side: -1 | 1 = rnd() < 0.82 ? (doorZ >= 0 ? 1 : -1) : doorZ >= 0 ? -1 : 1
-    const lane = AFC_LANES[Math.floor(rnd() * AFC_LANES.length)]
-    const useEsc = rnd() < 0.65 && !(dir === 'suoiTien' && side > 0)
-    const cx = circX(dir, side, useEsc)
-    const jit = (rnd() - 0.5) * 1.4
+    const lane = AFC_LANES[3 + Math.floor(rnd() * 2)] // exit lanes, see entryPath
+    const flight = flightLane(dir, side, false)
+    const gLane = -3.8 - side * 0.72 + (rnd() - 0.5) * 0.24 // keep right going down
+    const jit = (rnd() - 0.5) * 0.8
     const outOff = (rnd() < 0.5 ? -1 : 1) * (0.85 + rnd() * 0.3) // step clear of the queue columns
+    const away = dir === 'benThanh' ? 1 : -1
     return [
-      { x: PLAT[dir].insideX, y: 0, z: doorZ }, // inside the train, at the door
-      { x: PLAT[dir].laneX, y: 0, z: doorZ + outOff, sp: 1.45 },
+      { x: PLAT[dir].insideX, y: TRAIN_FLOOR_Y, z: doorZ }, // inside the train, at the door
+      // Straight out through the train door + PSD gap on the door axis
+      // first: the old diagonal to the walking lane clipped the PSD leaf.
+      { x: PLAT[dir].psdX + away * 0.55, y: 0, z: doorZ, sp: 1.3, tag: 'alight' },
+      { x: PLAT[dir].laneX, y: 0, z: doorZ + outOff, sp: 1.35 },
       { x: PLAT[dir].laneX, y: 0, z: side * 7.3 },
-      { x: cx, y: 0, z: side * 8.6 },
-      { x: cx, y: -5.4, z: side * 20.3, tag: useEsc ? 'esc' : 'stair', sp: useEsc ? 0.85 : 1.0 },
-      { x: cx, y: -5.4, z: side * 21.9 },
+      { x: flight.x, y: 0, z: side * 8.6 },
+      {
+        x: flight.x,
+        y: -5.4,
+        z: side * 20.3,
+        tag: flight.esc ? 'esc' : 'stair',
+        sp: flight.esc ? ESC_RIDE_SPEED : STAIR_SPEED
+      },
+      { x: flight.x, y: -5.4, z: side * 21.9 },
       { x: lane, y: -5.4, z: side * 22.1 },
       { x: lane, y: -5.4, z: side * 23.5, pause: 0.45 + rnd() * 0.4, tag: 'afc' }, // tap out
       { x: lane, y: -5.4, z: side * 24.5, sp: 0.95 },
       { x: lane, y: -5.4, z: side * 27.6 },
       { x: -4.4 + jit * 0.5, y: -5.4, z: side * 31.5 },
-      { x: -3.8 + jit, y: -5.4, z: side * 35.2 },
+      { x: gLane, y: -5.4, z: side * 35.2 },
       // Flat to the stair head first, then descend inside the slab hole;
       // sinking straight from z=35.2 clipped heads through the slab edge.
-      { x: -3.8 + jit, y: -5.4, z: side * 36.0 },
-      { x: -3.8 + jit, y: -7.4, z: side * 39.5, tag: 'exit' } // down stair #5/#6 to G
+      { x: gLane, y: -5.4, z: side * 36.0 },
+      { x: gLane, y: -11.2, z: side * 46.0, tag: 'stair', sp: G_STAIR_SPEED },
+      { x: gLane, y: -11.18, z: side * 48.6, tag: 'exit' } // G plaza
     ]
   }
 
@@ -1308,7 +1591,8 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
     stride: rnd() * Math.PI * 2,
     strideAmp: 0,
     gazeYaw: 0,
-    gazeW: 0
+    gazeW: 0,
+    surfaceLift: 0
   })
 
   const startEntry = (p: PersonSpec) => {
@@ -1371,6 +1655,10 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         p.z = path[i - 1].z + (path[i].z - path[i - 1].z) * t
         a.wp = i
         p.ry = Math.atan2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z)
+        // Seed the tread lift so a mid-flight spawn does not sink/float
+        // while the lift eases in.
+        if (path[i].tag === 'esc') a.surfaceLift = (escalatorSurfaceY(p.z) ?? p.y) - p.y
+        else if (path[i].tag === 'stair') a.surfaceLift = (stairSurfaceY(p.z) ?? p.y) - p.y
         if (path[i].tag === 'queue' && t > 0.85) {
           a.mode = 'queue'
           p.x = path[i].x
@@ -1396,16 +1684,19 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         return
       }
       const role = i % 5
+      // Stratified fractions: random placement seeded people on top of
+      // each other on flights / in the walking lane.
+      const spread = ((i * 37) % 71) / 71
       if (role <= 1) {
-        startEntry(p) // already queueing / nearly there
-        placeAlongPath(p, 0.93 + rnd() * 0.07)
+        startEntry(p) // already queueing at their slot
+        placeAlongPath(p, 0.999)
       } else if (role === 2) {
         const dir: Direction = rnd() < 0.5 ? 'benThanh' : 'suoiTien'
         startExit(p, dir, DOOR_ZS[Math.floor(rnd() * DOOR_ZS.length)], 0)
-        placeAlongPath(p, 0.15 + rnd() * 0.7) // mid exit route
+        placeAlongPath(p, 0.18 + spread * 0.62) // mid exit route
       } else {
         startEntry(p)
-        placeAlongPath(p, 0.1 + rnd() * 0.75) // en route in
+        placeAlongPath(p, 0.08 + spread * 0.72) // en route in
       }
     })
     journeySeeded = true
@@ -1421,7 +1712,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
       z0: 0,
       x1: 0,
       z1: 0,
-      speed: 1.18 + rnd() * 0.34,
+      speed: 1.12 + rnd() * 0.3,
       phase: rnd() * Math.PI * 2,
       ry: 0,
       scale: 0.95 + rnd() * 0.1
@@ -1439,6 +1730,10 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
   const rGazeYaw = new Float32Array(PEOPLE_COUNT)
   const rGazeW = new Float32Array(PEOPLE_COUNT)
   const rVisible = new Uint8Array(PEOPLE_COUNT)
+  const rSpeed = new Float32Array(PEOPLE_COUNT) // actual ground speed, for rigged-model stride
+  const rFlight = new Uint8Array(PEOPLE_COUNT) // on a stair/escalator flight this frame
+  const rPrevX = new Float32Array(PEOPLE_COUNT) // last frame render X (PSD side memory)
+  const rPrevZ = new Float32Array(PEOPLE_COUNT)
   let prevDoorA = 0
   let prevDoorB = 0
   let spawnTimer = 0
@@ -1448,7 +1743,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
   // ~106m Skybridge Strollers (8 people: y = -5.4m, z in [-15.1, -13.3])
   for (let i = 0; i < 8; i++) {
     const isEastSpan = i < 4
-    const sz = -14.2 + (i % 2 === 0 ? -0.65 : 0.65)
+    const sz = -14.2 + (i % 2 === 0 ? -0.65 : 0.65) // keep-right lane for first leg
     const x0 = isEastSpan ? 10.5 : -62.5
     const x1 = isEastSpan ? 31.8 : -27.5
     addPerson({
@@ -1460,33 +1755,33 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
       z0: sz,
       x1,
       z1: sz,
-      speed: 1.25 + rnd() * 0.4,
-      phase: rnd() * Math.PI * 2,
+      speed: 1.3, // equal pace: faster strollers caught and passed through slower ones
+      // Phase doubles as the ping-pong time offset (phase*3.7s): space the
+      // four strollers on each span a quarter cycle apart so dwell turns
+      // at the ends never coincide.
+      phase: ((i % 4) / 4) * ((Math.abs(x1 - x0) / 1.3 + 1.4) * 2) / 3.7,
       ry: i % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
       scale: 0.96 + rnd() * 0.09
     })
   }
 
-  // Ground G Nguyen Huu Canh zebra crosswalk pedestrians (14 people scattered organically at both curbs)
+  // Ground G Nguyen Huu Canh zebra crosswalk pedestrians (14 people,
+  // two-stage crossing via the median refuge; pose is parametric in the
+  // update pass via crosswalkPose, these are seed values only)
   for (let i = 0; i < 14; i++) {
     const startWest = i < 7
-    const slot = i % 7
-    const cz = -15.4 + (slot / 6) * 2.55 + (rnd() - 0.5) * 0.22
-    const westX = 11.7 + (slot % 3) * 0.72 + (rnd() - 0.5) * 0.32
-    const eastX = 29.75 + (slot % 3) * 0.78 + (rnd() - 0.5) * 0.34
-    const xCurb = startWest ? westX : eastX
     addPerson({
       zone: 'crosswalk',
-      x: xCurb,
-      y: -11.2,
-      z: cz,
-      x0: westX,
-      z0: cz,
-      x1: eastX,
-      z1: cz,
-      speed: 1.85 + rnd() * 0.32,
+      x: startWest ? 13.1 : 29.9,
+      y: -11.14,
+      z: -14.2,
+      x0: 13.1,
+      z0: -14.2,
+      x1: 29.9,
+      z1: -14.2,
+      speed: 1.3,
       phase: rnd() * Math.PI * 2,
-      ry: (startWest ? Math.PI * 0.5 : -Math.PI * 0.5) + (rnd() - 0.5) * 0.35,
+      ry: startWest ? Math.PI * 0.5 : -Math.PI * 0.5,
       scale: 0.95 + rnd() * 0.09,
       crossStartDir: startWest ? 1 : -1
     })
@@ -1512,7 +1807,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
       {
         zone: 'vendor',
         x: vx,
-        y: -11.2,
+        y: -11.14,
         z: vz,
         x0: vx,
         z0: walks ? Math.max(-31, vz - 5.5) : vz,
@@ -1901,7 +2196,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
     }
 
     const cycleIdx = Math.floor(elapsed / 24)
-    const walkPhase = isVehRed ? Math.min(1, Math.max(0, (sigT - 16) / 7.2)) : 0
+    const walkPhase = isVehRed ? Math.min(1, Math.max(0, (sigT - 16) / 6.8)) : 0
 
     // Ambient people (skybridge / crosswalk / vendors): existing routes,
     // written into the shared render arrays so separation applies to all.
@@ -1909,45 +2204,87 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
       const p = people[i]
       if (p.zone === 'journey') continue
       let px = p.x
+      let py = p.y
       let pz = p.z
-      let ry = p.ry
       let strideAmp = 0
       let stridePhase = p.phase
+      let groundSpeed = 0
       if (p.zone === 'crosswalk') {
-        const flip = cycleIdx % 2 === 1 ? -1 : 1
-        const dirNow = (p.crossStartDir ?? 1) * flip
-        const xFrom = dirNow > 0 ? p.x0 : p.x1
-        const xTo = dirNow > 0 ? p.x1 : p.x0
-        const smoothT = walkPhase * walkPhase * (3 - 2 * walkPhase)
-        px = xFrom + (xTo - xFrom) * smoothT
-        ry = dirNow > 0 ? Math.PI * 0.5 : -Math.PI * 0.5
-        if (isVehRed && walkPhase > 0.01 && walkPhase < 0.99) {
-          strideAmp = 0.5
-          stridePhase = p.phase + elapsed * 7.2
+        const slot = (i - JOURNEY_COUNT - 8) % 7
+        const pose = crosswalkPose((p.crossStartDir ?? 1) > 0, slot, cycleIdx, walkPhase)
+        px = pose.x
+        py = pose.y
+        pz = pose.z
+        groundSpeed = pose.speed
+        // Face the crossing direction, turning smoothly at the refuge/curb.
+        p.ry = angLerp(p.ry, pose.dirX > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, dt * 3.5)
+        if (pose.moving) {
+          strideAmp = 0.46
+          stridePhase = p.phase + pose.travelled * 4.6 + cycleIdx * 37.0
         }
       } else if (p.speed > 0) {
         const dx = p.x1 - p.x0
         const dz = p.z1 - p.z0
         const dist = Math.hypot(dx, dz)
         if (dist > 0.1) {
+          // Ping-pong with a dwell at each end: no instant velocity/yaw
+          // reversal, stride eases in and out of the turn.
           const tripDur = dist / p.speed
-          const uRaw = ((elapsed + p.phase * 3.7) % (tripDur * 2)) / tripDur
-          const forward = uRaw <= 1
-          const tLin = forward ? uRaw : 2 - uRaw
+          const dwell = 1.4
+          const cycle = (tripDur + dwell) * 2
+          const u = (elapsed + p.phase * 3.7) % cycle
+          let tLin: number
+          let dirSign: 1 | -1
+          let legT: number // seconds into the current leg, -1 while dwelling
+          if (u < tripDur) {
+            legT = u
+            dirSign = 1
+            tLin = u / tripDur
+          } else if (u < tripDur + dwell) {
+            legT = -1
+            dirSign = -1
+            tLin = 1
+          } else if (u < tripDur * 2 + dwell) {
+            legT = u - tripDur - dwell
+            dirSign = -1
+            tLin = 1 - legT / tripDur
+          } else {
+            legT = -1
+            dirSign = 1
+            tLin = 0
+          }
           px = p.x0 + dx * tLin
           pz = p.z0 + dz * tLin
-          const dirSign = forward ? 1 : -1
-          ry = Math.atan2(dx * dirSign, dz * dirSign)
-          strideAmp = 0.46
-          stridePhase = p.phase + elapsed * (p.speed * 4.4)
+          // Keep-right lane offset, shifting sides during the end dwell so
+          // opposite streams pass instead of meeting head-on on one line.
+          const laneOff = -0.32 * dirSign // keep right
+          if (p.zone === 'skybridge') {
+            p.z += (-14.2 + laneOff * 2 - p.z) * Math.min(1, dt * 0.9)
+            pz = p.z
+          } else {
+            p.x += (p.x0 + laneOff - p.x) * Math.min(1, dt * 0.9)
+            px = p.x
+          }
+          p.ry = angLerp(p.ry, Math.atan2(dx * dirSign, dz * dirSign), dt * 3.2)
+          if (legT >= 0) {
+            const easeIn = Math.min(1, legT / 0.8, (tripDur - legT) / 0.8)
+            strideAmp = 0.46 * Math.max(0, easeIn)
+            groundSpeed = p.speed * Math.max(0, easeIn)
+            const travelled =
+              dirSign > 0 && legT >= 0 ? legT * p.speed : dist + Math.max(0, legT) * p.speed
+            stridePhase =
+              p.phase + travelled * 4.6 + Math.floor((elapsed + p.phase * 3.7) / cycle) * dist * 2 * 4.6
+          }
         }
       }
       rX[i] = px
-      rY[i] = p.y
+      rY[i] = py
       rZ[i] = pz
-      rRy[i] = ry
+      rRy[i] = p.ry
       rStrideAmp[i] = strideAmp
       rStridePhase[i] = stridePhase
+      rSpeed[i] = groundSpeed
+      rFlight[i] = 0
       rGazeW[i] = 0
       rVisible[i] = 1
     }
@@ -1964,35 +2301,73 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         rY[i] = -500
         rZ[i] = 0
         rStrideAmp[i] = 0
+        rSpeed[i] = 0
+        rFlight[i] = 0
         rGazeW[i] = 0
         continue
       }
       const door = doorFor(a.dir)
+      const plat = PLAT[a.dir]
+      const away = a.dir === 'benThanh' ? 1 : -1 // platform side of the PSD
+      let groundSpeed = 0
 
       if (a.mode === 'queue') {
-        if (a.boardAt > 0 && elapsed >= a.boardAt && door > 0.45) {
-          // Board: through the PSD opening into the train, then vanish.
+        // Compact the queue: if a front slot is empty (boarder left, or a
+        // late arrival took a back slot), shuffle forward into it.
+        let occupiedBelow = 0
+        for (const q of people) {
+          const qa = q.agent
+          if (
+            qa &&
+            q !== p &&
+            qa.dir === a.dir &&
+            qa.doorZ === a.doorZ &&
+            (qa.mode === 'queue' || (qa.mode === 'walk' && qa.path[qa.wp]?.tag === 'queue')) &&
+            qa.slot < a.slot
+          ) {
+            occupiedBelow++
+          }
+        }
+        if (occupiedBelow < a.slot) {
+          a.slot = occupiedBelow
+          const sp = queueSlotPos(a.dir, a.doorZ, a.slot)
+          a.mode = 'walk'
+          a.path = [{ x: sp.x, y: 0, z: sp.z, tag: 'queue', sp: 1.0 }]
+          a.wp = 0
+        } else if (a.boardAt > 0 && elapsed >= a.boardAt && doorPassable(door)) {
+          // Board: straight through the PSD/train door gap on the door
+          // axis, feet stepping up to the train floor (y=0.04).
           a.mode = 'board'
           a.boardAt = -1
-          const thresholdX = PLAT[a.dir].psdX + (a.dir === 'benThanh' ? 0.18 : -0.18)
           a.path = [
-            { x: thresholdX, y: 0, z: a.doorZ, sp: 1.35 },
-            { x: PLAT[a.dir].insideX, y: 0, z: a.doorZ, sp: 1.35, tag: 'board' }
+            { x: plat.psdX + away * 0.18, y: 0, z: a.doorZ, sp: 1.3 },
+            { x: plat.insideX, y: TRAIN_FLOOR_Y, z: a.doorZ, sp: 1.3, tag: 'board' }
           ]
           a.wp = 0
-          // Queue shuffles one slot forward behind the boarder.
+          // Queue shuffles one slot forward behind the boarder (including
+          // people still walking to their slot, so slots never duplicate).
           for (const q of people) {
             const qa = q.agent
-            if (qa && qa.mode === 'queue' && qa.dir === a.dir && qa.doorZ === a.doorZ && qa.slot > a.slot) {
+            if (
+              qa &&
+              qa.dir === a.dir &&
+              qa.doorZ === a.doorZ &&
+              qa.slot > a.slot &&
+              (qa.mode === 'queue' || (qa.mode === 'walk' && qa.path[qa.wp]?.tag === 'queue'))
+            ) {
               qa.slot--
               const sp = queueSlotPos(qa.dir, qa.doorZ, qa.slot)
               qa.mode = 'walk'
-              qa.path = [{ x: sp.x, y: 0, z: sp.z, tag: 'queue', sp: 1.05 }]
+              qa.path = [{ x: sp.x, y: 0, z: sp.z, tag: 'queue', sp: 1.0 }]
               qa.wp = 0
             }
           }
         } else {
           if (door < 0.2) a.boardAt = -1 // missed this train; wait for next
+          else if (a.boardAt < 0 && doorPassable(door)) {
+            // Arrived at the queue while the doors are already open.
+            a.boardAt = elapsed + 0.35 + a.slot * 0.22
+          }
           // Spring back to the queue slot (separation/visitor may displace)
           const home = queueSlotPos(a.dir, a.doorZ, a.slot)
           p.x += (home.x - p.x) * Math.min(1, dt * 1.4)
@@ -2003,32 +2378,49 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
             // Turn head (and shoulders a little) toward the incoming train:
             // Ben Thanh-bound arrives from +Z, Suoi Tien-bound from -Z.
             const lookZ = p.z + (a.dir === 'benThanh' ? 30 : -30)
-            a.gazeYaw = Math.atan2(PLAT[a.dir].psdX - p.x, lookZ - p.z)
+            a.gazeYaw = Math.atan2(plat.psdX - p.x, lookZ - p.z)
             a.gazeW += (0.9 - a.gazeW) * Math.min(1, dt * 3)
-            const shoulder = PLAT[a.dir].faceYaw + Math.max(-0.5, Math.min(0.5, angDiff(a.gazeYaw, PLAT[a.dir].faceYaw))) * 0.45
+            const shoulder = plat.faceYaw + Math.max(-0.5, Math.min(0.5, angDiff(a.gazeYaw, plat.faceYaw))) * 0.45
             p.ry = angLerp(p.ry, shoulder, dt * 2.2)
           } else if (door > 0.1) {
-            a.gazeYaw = Math.atan2(PLAT[a.dir].psdX - p.x, a.doorZ - p.z)
+            a.gazeYaw = Math.atan2(plat.psdX - p.x, a.doorZ - p.z)
             a.gazeW += (0.85 - a.gazeW) * Math.min(1, dt * 3)
-            p.ry = angLerp(p.ry, PLAT[a.dir].faceYaw, dt * 3)
+            p.ry = angLerp(p.ry, plat.faceYaw, dt * 3)
           } else {
             // Idle waiting: gentle look along the platform / at the PID
-            a.gazeYaw = PLAT[a.dir].faceYaw + Math.sin(elapsed * 0.32 + p.phase * 2.1) * 0.75
+            a.gazeYaw = plat.faceYaw + Math.sin(elapsed * 0.32 + p.phase * 2.1) * 0.75
             a.gazeW += (0.35 - a.gazeW) * Math.min(1, dt * 2)
-            p.ry = angLerp(p.ry, PLAT[a.dir].faceYaw + Math.sin(elapsed * 0.21 + p.phase) * 0.14, dt * 1.6)
+            p.ry = angLerp(p.ry, plat.faceYaw + Math.sin(elapsed * 0.21 + p.phase) * 0.14, dt * 1.6)
           }
         }
       }
 
       if (a.mode === 'walk' || a.mode === 'board') {
-        // Doors closing before crossing the PSD: step back and re-queue.
-        const crossed = a.dir === 'benThanh' ? p.x < PLAT[a.dir].psdX : p.x > PLAT[a.dir].psdX
-        if (a.mode === 'board' && door < 0.25 && !crossed) {
+        const target0 = a.path[a.wp]
+        const crossedPsd = away * (p.x - plat.psdX) < 0
+        const insideTrain = away * (p.x - (plat.psdX - away * 0.38)) < -0.1
+        if (a.mode === 'board' && !doorPassable(door) && !insideTrain) {
+          // Doors closing on a boarder who has not reached the train:
+          // step back to the queue slot instead of clipping the leaves.
           const home = queueSlotPos(a.dir, a.doorZ, a.slot)
           a.mode = 'walk'
+          a.boardAt = -1
           a.path = [{ x: home.x, y: 0, z: home.z, tag: 'queue', sp: 0.9 }]
           a.wp = 0
-        } else if (a.pauseT > 0) {
+        } else if (target0?.tag === 'alight' && !doorPassable(door) && crossedPsd) {
+          // Alighter still inside / in the doorway as the doors close:
+          // they stay on the train rather than walking through the PSD.
+          if (insideTrain || a.pauseT > 0) {
+            hideAgent(p, elapsed)
+          } else {
+            // In the PSD gap: hurry clear onto the platform.
+            a.pauseT = 0
+          }
+        }
+      }
+
+      if (a.mode === 'walk' || a.mode === 'board') {
+        if (a.pauseT > 0) {
           a.pauseT -= dt
           a.strideAmp += (0 - a.strideAmp) * Math.min(1, dt * 6)
         } else if (dt > 0 && a.wp < a.path.length) {
@@ -2038,11 +2430,15 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
           const dz = target.z - p.z
           const dist = Math.hypot(dx, dy, dz)
           let sp = target.sp ?? p.speed
-          // Slow down behind someone directly ahead (AFC lane, door, queue)
           const horiz = Math.hypot(dx, dz)
-          if (horiz > 0.01 && target.tag !== 'esc') {
-            const mx = dx / horiz
-            const mz = dz / horiz
+          let mx = horiz > 0.01 ? dx / horiz : 0
+          let mz = horiz > 0.01 ? dz / horiz : 0
+          const onFlightSeg = target.tag === 'esc' || target.tag === 'stair'
+          // Slow down behind someone directly ahead (AFC lane, door, queue,
+          // flight). On an escalator the belt sets the floor speed: a
+          // standing rider cannot go slower than the belt.
+          if (horiz > 0.01) {
+            const floorSp = target.tag === 'esc' ? ESC_RIDE_SPEED : 0.22
             for (let j = 0; j < people.length; j++) {
               if (j === i) continue
               const q = people[j]
@@ -2053,29 +2449,117 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
               const ox = qx - p.x
               const oz = qz - p.z
               const od = Math.hypot(ox, oz)
-              if (od > 0.01 && od < 0.58 && (ox * mx + oz * mz) / od > 0.72) {
-                sp = Math.min(sp, 0.22)
+              if (od > 0.01 && od < 0.62 && (ox * mx + oz * mz) / od > 0.72) {
+                sp = Math.min(sp, floorSp)
                 break
+              }
+              // Head-on / blocked ahead: sidestep right instead of grinding
+              // to a frozen face-off (separation alone equilibrates).
+              if (
+                od > 0.01 &&
+                od < 0.95 &&
+                (ox * mx + oz * mz) / od > 0.55 &&
+                !onFlightSeg &&
+                target.tag !== 'board' &&
+                target.tag !== 'alight' &&
+                target.tag !== 'afc'
+              ) {
+                const perpX = -mz
+                const perpZ = mx
+                mx += perpX * 0.6
+                mz += perpZ * 0.6
+                const ml = Math.hypot(mx, mz) || 1
+                mx /= ml
+                mz /= ml
+              }
+            }
+            // The visitor is a person too: slow and sidestep rather than
+            // walking through them (separation alone shoved NPCs sideways
+            // into PSD glass / cabinets).
+            if (npcVisitorPos && Math.abs(npcVisitorPos.y - p.y) < 1.6 && !onFlightSeg) {
+              const ox = npcVisitorPos.x - p.x
+              const oz = npcVisitorPos.z - p.z
+              const od = Math.hypot(ox, oz)
+              if (od > 0.01 && od < 1.15 && (ox * mx + oz * mz) / od > 0.45) {
+                sp = Math.min(sp, od < 0.65 ? 0.18 : 0.55)
+                const sideSign = mx * oz - mz * ox >= 0 ? 1 : -1
+                const perpX = -mz * sideSign
+                const perpZ = mx * sideSign
+                mx += perpX * 0.55
+                mz += perpZ * 0.55
+                const ml = Math.hypot(mx, mz) || 1
+                mx /= ml
+                mz /= ml
+              }
+            }
+            // Steer around static obstacles ahead (columns, benches,
+            // cabinets, counters) instead of grinding into them; the
+            // post-separation clamp is the hard guarantee.
+            if (!onFlightSeg && target.tag !== 'board' && target.tag !== 'alight') {
+              for (const b of levelObstacles) {
+                if (p.y + 1.5 < b.minY || p.y + 0.15 > b.maxY) continue
+                if (b.w === 0.46 && b.d === 0.3 && Math.abs(Math.abs(b.z) - 24.5) < 0.01) continue
+                const ox = b.x - p.x
+                const oz = b.z - p.z
+                const reach = Math.max(b.w, b.d) + 0.85
+                const od2 = ox * ox + oz * oz
+                if (od2 > reach * reach || od2 < 0.0001) continue
+                const od = Math.sqrt(od2)
+                const ahead = (ox * mx + oz * mz) / od
+                if (ahead < 0.35) continue
+                // Closest point on the box to the body.
+                const cx = Math.max(b.x - b.w, Math.min(b.x + b.w, p.x))
+                const cz = Math.max(b.z - b.d, Math.min(b.z + b.d, p.z))
+                const gap = Math.hypot(p.x - cx, p.z - cz)
+                if (gap > 0.72) continue
+                const sideSign = mx * oz - mz * ox >= 0 ? -1 : 1
+                const wgt = (0.72 - gap) * 1.6
+                const perpX = -mz * sideSign
+                const perpZ = mx * sideSign
+                mx += perpX * wgt
+                mz += perpZ * wgt
+                const ml = Math.hypot(mx, mz) || 1
+                mx /= ml
+                mz /= ml
               }
             }
           }
           const step = Math.min(dist, sp * dt)
           if (dist > 0.001) {
-            p.x += (dx / dist) * step
+            if (onFlightSeg || target.tag === 'board' || target.tag === 'alight') {
+              // Flights and door thresholds: exact waypoint line, no steering.
+              p.x += (dx / dist) * step
+              p.z += (dz / dist) * step
+            } else {
+              const horizStep = Math.min(horiz, step * (horiz / dist))
+              p.x += mx * horizStep
+              p.z += mz * horizStep
+            }
             p.y += (dy / dist) * step
-            p.z += (dz / dist) * step
           }
-          const actualSpeed = dt > 0 ? step / dt : 0
-          a.stride += actualSpeed * dt * 4.6
+          groundSpeed = dt > 0 ? step / dt : 0
+          // Stride phase from ground distance; on stairs one step per tread.
+          if (target.tag === 'stair') {
+            const run = Math.abs(p.z) > 30 ? 10 / 28 : 12 / 26
+            a.stride += (step * (12 / Math.hypot(12, 5.4)) / run) * Math.PI
+          } else {
+            a.stride += step * 4.6
+          }
           const ampTarget = target.tag === 'esc' ? 0 : target.tag === 'stair' ? 0.4 : 0.46
           a.strideAmp += (ampTarget - a.strideAmp) * Math.min(1, dt * 5)
           if (horiz > 0.05) p.ry = angLerp(p.ry, Math.atan2(dx, dz), dt * 7)
           a.gazeYaw = p.ry
           a.gazeW += (0.08 - a.gazeW) * Math.min(1, dt * 3)
-          if (step >= dist - 1e-4 || dist < 0.16) {
-            p.x = target.x
-            p.y = target.y
-            p.z = target.z
+          const arriveR =
+            target.tag === 'esc' || target.tag === 'stair' || target.tag === 'queue' || target.tag === 'board' || target.tag === 'alight'
+              ? 0.03
+              : 0.1
+          if (step >= dist - 1e-4 || dist < arriveR) {
+            if (step >= dist - 1e-4) {
+              p.x = target.x
+              p.y = target.y
+              p.z = target.z
+            }
             if (target.pause) a.pauseT = target.pause
             a.wp++
             if (target.tag === 'queue') {
@@ -2092,19 +2576,36 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         }
       }
 
+      // Feet on the treads: render height follows the actual tread surface
+      // (stairSurfaceY / escalatorSurfaceY), not the floor-to-floor slope
+      // line. The old constant +0.11 lift floated escalator riders ~12cm
+      // above the treads and still sank stair walkers at tread edges.
+      const segTag = a.path[a.wp]?.tag
+      const onFlight = segTag === 'esc' || segTag === 'stair'
+      let liftTarget = 0
+      if (segTag === 'esc') liftTarget = (escalatorSurfaceY(p.z) ?? p.y) - p.y
+      else if (segTag === 'stair') liftTarget = (stairSurfaceY(p.z) ?? p.y) - p.y
+      a.surfaceLift += (liftTarget - a.surfaceLift) * Math.min(1, dt * 10)
+      if (Math.abs(a.surfaceLift - liftTarget) < 0.002) a.surfaceLift = liftTarget
       rVisible[i] = (a.mode as AgentState['mode']) === 'hidden' ? 0 : 1
       rX[i] = p.x
-      rY[i] = p.y
+      rY[i] = p.y + a.surfaceLift
       rZ[i] = p.z
       rRy[i] = p.ry
       rStrideAmp[i] = a.strideAmp
       rStridePhase[i] = a.stride
+      rSpeed[i] = a.mode === 'queue' ? 0 : groundSpeed
+      rFlight[i] = onFlight ? 1 : 0
       rGazeYaw[i] = a.gazeYaw
       rGazeW[i] = a.gazeW
     }
 
-    // Separation: nobody walks through anybody else. Two relaxation passes
-    // over same-floor pairs, plus a keep-clear bubble around the visitor.
+    // Separation: nobody walks through anybody else. Relaxation passes
+    // over same-floor pairs (push capped by dt so the shove speed does not
+    // depend on frame rate), plus a keep-clear bubble around the visitor.
+    // On a flight only the lateral component applies: a z-push would speed
+    // a standing escalator rider past the belt or shove them backwards.
+    const sepCap = Math.min(0.09, 2.6 * dt)
     for (let iter = 0; iter < 3; iter++) {
       for (let i = 0; i < people.length; i++) {
         if (!rVisible[i]) continue
@@ -2113,26 +2614,30 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
           let dx = rX[j] - rX[i]
           let dz = rZ[j] - rZ[i]
           let dist = Math.hypot(dx, dz)
-          const minDist = 0.58
+          const qiMode = people[i].agent?.mode
+          const qjMode = people[j].agent?.mode
+          const minDist =
+            (qiMode === 'queue') !== (qjMode === 'queue') ? 0.48 : 0.58
           if (dist >= minDist) continue
           if (dist < 0.001) {
             dx = Math.sin(people[i].phase * 7 + j)
             dz = Math.cos(people[i].phase * 7 + j)
             dist = 1
           }
-          const qi = people[i].agent?.mode === 'queue' ? 0.35 : 1
-          const qj = people[j].agent?.mode === 'queue' ? 0.35 : 1
-          const push = Math.min(0.09, ((minDist - dist) * 0.5) / Math.max(qi, qj))
+          const qi = qiMode === 'queue' ? 0.35 : 1
+          const qj = qjMode === 'queue' ? 0.35 : 1
+          const push = Math.min(sepCap, ((minDist - dist) * 0.5) / Math.max(qi, qj))
           const nx = dx / dist
           const nz = dz / dist
           rX[i] -= nx * push * qi
-          rZ[i] -= nz * push * qi
+          if (!rFlight[i]) rZ[i] -= nz * push * qi
           rX[j] += nx * push * qj
-          rZ[j] += nz * push * qj
+          if (!rFlight[j]) rZ[j] += nz * push * qj
         }
       }
     }
     if (npcVisitorPos) {
+      const visCap = Math.min(0.07, 2.2 * dt)
       for (let i = 0; i < people.length; i++) {
         if (!rVisible[i] || Math.abs(rY[i] - npcVisitorPos.y) > 1.6) continue
         const dx = rX[i] - npcVisitorPos.x
@@ -2140,19 +2645,104 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         const dist = Math.hypot(dx, dz)
         const keepClear = 0.95
         if (dist < keepClear && dist > 0.001) {
-          const push = Math.min(0.07, keepClear - dist)
+          const push = Math.min(visCap, keepClear - dist)
           rX[i] += (dx / dist) * push
-          rZ[i] += (dz / dist) * push
+          if (!rFlight[i]) rZ[i] += (dz / dist) * push
         }
       }
     }
-    // Write separation back into journey agents so they steer from the
-    // resolved position next frame instead of snapping back.
+
+    // Hard collision clamp for every visible body: static obstacles
+    // (columns, benches, AFC cabinets, glass barriers, elevator shafts,
+    // carts/tables...), PSD + train-wall planes, stair-well holes, and
+    // zone edges (skybridge parapets, crosswalk kerbs). Separation and
+    // the visitor bubble above can propose a position; this disposes.
+    const psdLines: PsdLine[] = [
+      { psdX: -4.23, wallX: -4.61, doorOpen: doors.doorOpenA },
+      { psdX: -12.57, wallX: -12.19, doorOpen: doors.doorOpenB },
+      { psdX: 4.23, wallX: 4.23, doorOpen: 0 }, // ke 1, closed
+      { psdX: -21.03, wallX: -21.03, doorOpen: 0 } // ke 4, closed
+    ]
+    const wellHoles: [number, number, number, number][] = [
+      // [minX, maxX, minZ, maxZ] platform slab holes (deck.ts)
+      [-1.92, 1.92, 8.55, 20.5],
+      [-1.92, 1.92, -20.5, -8.55],
+      [-18.72, -14.88, -20.5, -8.55],
+      [-17.72, -15.88, 8.55, 20.5],
+      [-1.42, 1.42, -1.42, 1.42],
+      [-18.22, -15.38, -1.42, 1.42]
+    ]
+    for (let i = 0; i < people.length; i++) {
+      if (!rVisible[i]) continue
+      const p = people[i]
+      const prevX = rPrevX[i] === 0 && rPrevZ[i] === 0 ? rX[i] : rPrevX[i]
+      const prevZ = rPrevX[i] === 0 && rPrevZ[i] === 0 ? rZ[i] : rPrevZ[i]
+      if (!rFlight[i]) {
+        ;[rX[i], rZ[i]] = pushOutOfObstacles(rX[i], rZ[i], rY[i], NPC_COLLIDER_RADIUS)
+        ;[rX[i], rZ[i]] = pushOutOfObstacles(rX[i], rZ[i], rY[i], NPC_COLLIDER_RADIUS)
+      }
+      if (Math.abs(rY[i]) < 1.6) {
+        for (const line of psdLines) {
+          ;[rX[i], rZ[i]] = clampPsdLine(rX[i], rZ[i], prevX, NPC_COLLIDER_RADIUS, line, DOOR_ZS)
+        }
+        // Stair/elevator well holes: never be pushed over the void. Agents
+        // legitimately entering/leaving a flight are exempt (rFlight, or
+        // their target waypoint is the flight head inside the hole).
+        const target = p.agent?.path[p.agent.wp]
+        const headingToFlight =
+          !!target && Math.abs(target.y) < 0.01 && Math.abs(Math.abs(target.z) - 8.6) < 0.01
+        if (!rFlight[i] && !headingToFlight && Math.abs(rY[i]) < 0.6) {
+          for (const [hx0, hx1, hz0, hz1] of wellHoles) {
+            const m = 0.18
+            if (rX[i] > hx0 - m && rX[i] < hx1 + m && rZ[i] > hz0 - m && rZ[i] < hz1 + m) {
+              const wasInside =
+                prevX > hx0 - m && prevX < hx1 + m && prevZ > hz0 - m && prevZ < hz1 + m
+              if (!wasInside) {
+                // Push back out the side we came from.
+                const dxL = Math.abs(rX[i] - (hx0 - m))
+                const dxR = Math.abs(hx1 + m - rX[i])
+                const dzB = Math.abs(rZ[i] - (hz0 - m))
+                const dzT = Math.abs(hz1 + m - rZ[i])
+                const mm = Math.min(dxL, dxR, dzB, dzT)
+                if (mm === dxL) rX[i] = hx0 - m
+                else if (mm === dxR) rX[i] = hx1 + m
+                else if (mm === dzB) rZ[i] = hz0 - m
+                else rZ[i] = hz1 + m
+              }
+            }
+          }
+        }
+      }
+      if (p.zone === 'skybridge') {
+        // Parapets at z=-14.2+-1.85; keep the body inside the deck.
+        rZ[i] = Math.max(-15.62, Math.min(-12.78, rZ[i]))
+      } else if (p.zone === 'crosswalk') {
+        // Stay inside the zebra band (z=-16.2..-12.2) while crossing.
+        if (rX[i] > 13.6 && rX[i] < 29.6) rZ[i] = Math.max(-15.95, Math.min(-12.45, rZ[i]))
+      }
+      rPrevX[i] = rX[i]
+      rPrevZ[i] = rZ[i]
+    }
+
+    // Write separation/clamp back into journey agents so they steer from
+    // the resolved position next frame instead of snapping back.
     for (let i = 0; i < people.length; i++) {
       const p = people[i]
       if (p.zone === 'journey' && rVisible[i]) {
         p.x = rX[i]
         p.z = rZ[i]
+        // On a flight, pushes must not shove a passenger sideways off the
+        // treads into the balustrade: keep them within their lane (flight
+        // half-width 0.78, lane offset 0.26, body radius 0.32). The G
+        // stair is wider (half-width 1.4, lane offset 0.72).
+        const a = p.agent
+        const target = a?.path[a.wp]
+        if (target && (target.tag === 'esc' || target.tag === 'stair')) {
+          const lim = Math.abs(p.z) > 30 ? 0.34 : 0.18
+          p.x = Math.max(target.x - lim, Math.min(target.x + lim, p.x))
+          rX[i] = p.x
+          rPrevX[i] = p.x
+        }
       }
     }
     // Full rigged models for the nearest visible passengers; the write
@@ -2169,7 +2759,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
           y: rY[i],
           z: rZ[i],
           ry: rRy[i],
-          speed: people[i].speed,
+          speed: Math.max(0.2, rSpeed[i]),
           pose: walking ? 'walk' : 'idle',
           seed: i * 7 + 3,
           scale: people[i].scale

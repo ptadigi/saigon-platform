@@ -464,12 +464,17 @@ export async function illuminate(
   // is a 5-tap Vogel disk + hardware compare). The 144m ortho span makes one
   // texel ~3.5cm at 4096 / ~7cm at 2048. Radius 7 spread the five taps so
   // far apart that penumbras broke into stippled dither that shimmered
-  // under TAA jitter (screenshot 19/12); radius 3/2 keeps a ~10-14cm soft
-  // edge — still well past the old hard 1.6-texel cut — with taps dense
-  // enough to stay smooth. Square map halves the vertical texel size so
-  // horizontal wall bands resolve cleanly; the map only re-renders on
-  // timelapse, so the extra texels cost memory, not frame time.
-  shadow.radius = w >= 4096 ? 3 : 2
+  // under TAA jitter (screenshot 19/12); radius 3 still showed stipple
+  // in the floor shadow next to the stair wall in the later platform
+  // screenshot, because Three's PCF rotates the Vogel disk per pixel.
+  // Radius 2.5/2 keeps a ~9-14cm soft edge — still well past the old
+  // hard 1.6-texel cut — with taps dense enough to stay smooth, and
+  // the stronger walking TAA + desktop supersample in optics.ts now
+  // carry the rest of the edge quality. Square map halves the vertical
+  // texel size so horizontal wall bands resolve cleanly; the map only
+  // re-renders on timelapse, so the extra texels cost memory, not
+  // frame time.
+  shadow.radius = w >= 4096 ? 2.5 : 2
   shadow.autoUpdate = false
   shadow.needsUpdate = true
 

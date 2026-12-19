@@ -38,8 +38,8 @@ liền mạch) và áp lên mô hình, giống ngoài đời nhất có thể tr
 | Mái cầu bộ hành | `skybridge_roof.webp` 2048×384 | V24-10 | `corrugatedRoofMat` photo scale [12,9.7] strength 0.82 + PBR corrugated |
 | PSD panel/tủ điều khiển | `psd_panel.webp` 768² | W-07 (CC BY 4.0) | `rails.ts` `psdPanel` photo scale 0.6 strength 0.88 |
 | Cánh cửa PSD (thanh ngang) | `psd_door.webp` 768×128 | W-07 (CC BY 4.0) | `psdDoorMat()` map 2 thanh ngang lá cửa tĩnh |
-| AFC hông tủ vàng | `afc_side.webp` 1024×720 | V24-08 | `station.ts` `afcSideMat()`; bỏ 2 hộp vạch hình học (vạch xanh/đỏ đã trong ảnh đúng cao độ) |
-| AFC đầu tủ | `afc_front.webp` 320×1024 | V24-08 | panel mỏng 2 đầu tủ, không ngược |
+| AFC hông tủ vàng | `afc_side.webp` 1024×720 | V24-08 | **Đã gỡ khỏi cổng 19/12/2026** theo ảnh thật 2026 anh chốt: thân cổng inox chải; file giữ trong repo, không còn tải |
+| AFC đầu tủ | `afc_front.webp` 320×1024 | V24-08 | **Đã gỡ khỏi cổng 19/12/2026** cùng afc_side; đầu tủ inox sẫm hơn |
 | Biển "Cửa vào / Gate" | `gate_sign.webp` 1440×208 | V24-08 | `gateSignMat(true)` map+emissiveMap, fallback canvas |
 | Quầy thông tin tròn | `info_counter.webp` 1536×512 | V24-09 | thân inox r=1.7, mirror-tile ngang 3× khớp wrap trụ |
 | Sàn ke ga 2F | `floor_platform.webp` 512×256 | V24-05 | `deck.ts` `floorMat` scale [2.4,1.2] strength 0.85 |

@@ -10,8 +10,20 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
 // instanced body. Claims are collected each frame, resolved nearest-first,
 // and the caller hides its instanced body for claimed ids.
 //
-// All six variants share one rig; animation clips ship only in
-// man-casual.glb and are retargeted onto the others by bone name.
+// Animation clips ship only in man-casual.glb. The men share its rest pose
+// exactly, but the women do not: their shoulder/arm rest orientations differ,
+// so applying the men's absolute local rotations put women's elbows up behind
+// the back with wrists crossed behind them (reported 2026-12-19). Clips are
+// therefore retargeted per variant at load: each quaternion track is offset
+// by (variant rest * source rest^-1), which reproduces the source pose in the
+// variant's own bone frames. Leg/foot tracks are exempt: both rigs share the
+// leg local-axis convention, and offsetting them swings knees across the body
+// (verified numerically against wrist/knee world positions for every clip).
+// The pool is deliberately
+// everyday metro passengers only: natural black/brown hair and ordinary
+// clothes. The former woman-punk variant (purple mohawk, revealing outfit)
+// was removed on 2026-12-19 as unsuitable for a Vietnamese metro station;
+// its slot is a second woman-casual variant with different tints.
 
 export type PeoplePose = 'idle' | 'walk' | 'run' | 'sit' | 'crouch' | 'wave' | 'interact'
 
@@ -29,17 +41,28 @@ export interface PeopleClaim {
   scale?: number
 }
 
-const VARIANTS = [
-  'man-casual',
-  'woman-casual',
-  'man-hoodie',
-  'woman-dress',
-  'man-business',
-  'woman-punk'
-] as const
+interface VariantDef {
+  file: string
+  /** Forced tints for repeat-file variants so they read as another person. */
+  shirt?: number
+  hair?: number
+}
+
+const VARIANTS: VariantDef[] = [
+  { file: 'man-casual' },
+  { file: 'woman-casual' },
+  { file: 'man-hoodie' },
+  { file: 'woman-dress' },
+  { file: 'man-business' },
+  // Second everyday woman (same CC0 file, black hair + different outfit wash)
+  // replacing the removed punk variant; no extra download.
+  { file: 'woman-casual', shirt: 0xbfdbfe, hair: 0x17110d }
+]
 
 const SHIRT_TINTS = [0xffffff, 0xdbeafe, 0xfde68a, 0xfecaca, 0xbbf7d0, 0xe9d5ff, 0xfed7aa, 0xcbd5e1]
-const HAIR_TINTS = [0xffffff, 0xd8c7b8, 0xb8a08a, 0x8a6a4a, 0x5a4632]
+// Natural hair only (black / dark brown / brown), set absolutely rather than
+// multiplied so blond/red base hair in the source models never shows.
+const HAIR_COLORS = [0x17110d, 0x241812, 0x332016, 0x45301f, 0x1f1a17]
 const SKIN_NAMES = /skin/i
 const HAIR_NAMES = /hair|eyebrow/i
 const KEEP_NAMES = /eye|white|black|shoe|boot/i
@@ -47,6 +70,45 @@ const KEEP_NAMES = /eye|white|black|shoe|boot/i
 interface Template {
   scene: T.Object3D
   height: number
+  /** Clips retargeted from the source rig onto this variant's rest pose. */
+  clips: T.AnimationClip[]
+}
+
+// Leg/foot bones share one local-axis convention across both rigs; offsetting
+// their tracks breaks knee direction, so they keep the source rotations.
+const LEG_TRACK = /^(UpperLeg|LowerLeg|Foot|PT)/
+
+function restQuaternions(scene: T.Object3D): Map<string, T.Quaternion> {
+  const rest = new Map<string, T.Quaternion>()
+  scene.traverse(obj => {
+    if (obj.name) rest.set(obj.name, obj.quaternion.clone())
+  })
+  return rest
+}
+
+function retargetClips(
+  clips: T.AnimationClip[],
+  sourceRest: Map<string, T.Quaternion>,
+  targetRest: Map<string, T.Quaternion>
+): T.AnimationClip[] {
+  return clips.map(clip => {
+    const tracks = clip.tracks.map(track => {
+      if (!track.name.endsWith('.quaternion')) return track.clone()
+      const bone = track.name.slice(0, -'.quaternion'.length)
+      const source = sourceRest.get(bone)
+      const target = targetRest.get(bone)
+      if (!source || !target || LEG_TRACK.test(bone)) return track.clone()
+      const offset = target.clone().multiply(source.clone().invert())
+      if (offset.angleTo(new T.Quaternion()) < 1e-4) return track.clone()
+      const values = new Float32Array(track.values)
+      const q = new T.Quaternion()
+      for (let i = 0; i < values.length; i += 4) {
+        q.fromArray(values, i).premultiply(offset).toArray(values, i)
+      }
+      return new T.QuaternionKeyframeTrack(track.name, track.times.slice(), values)
+    })
+    return new T.AnimationClip(clip.name, clip.duration, tracks)
+  })
 }
 
 interface PoolEntry {
@@ -59,7 +121,7 @@ interface PoolEntry {
   variant: number
 }
 
-let templatesPromise: Promise<{ templates: Template[]; clips: T.AnimationClip[] }> | null = null
+let templatesPromise: Promise<{ templates: Template[] }> | null = null
 
 function loadTemplates() {
   if (!templatesPromise) {
@@ -67,10 +129,13 @@ function loadTemplates() {
       const loader = new GLTFLoader()
       loader.setMeshoptDecoder(MeshoptDecoder)
       const base = 'models/people/'
-      const results = await Promise.all(
-        VARIANTS.map(v => loader.loadAsync(`${base}${v}.glb`))
-      )
-      const clips = results[0].animations
+      // Repeat-file variants share one download/template.
+      const files = [...new Set(VARIANTS.map(v => v.file))]
+      const loaded = await Promise.all(files.map(f => loader.loadAsync(`${base}${f}.glb`)))
+      const byFile = new Map(files.map((f, i) => [f, loaded[i]]))
+      const results = VARIANTS.map(v => byFile.get(v.file)!)
+      const sourceClips = results[0].animations
+      const sourceRest = restQuaternions(results[0].scene)
       const templates = results.map(gltf => {
         const box = new T.Box3().setFromObject(gltf.scene)
         const height = Math.max(0.1, box.max.y - box.min.y)
@@ -82,19 +147,33 @@ function loadTemplates() {
             mesh.frustumCulled = false
           }
         })
-        return { scene: gltf.scene, height }
+        return {
+          scene: gltf.scene,
+          height,
+          clips: retargetClips(sourceClips, sourceRest, restQuaternions(gltf.scene))
+        }
       })
-      return { templates, clips }
+      return { templates }
     })()
   }
   return templatesPromise
+}
+
+/** Rotate a bone by `angle` around a world-space axis, in parent space. */
+function foldBone(bone: T.Object3D, worldAxis: T.Vector3, angle: number) {
+  if (!bone.parent) return
+  bone.updateWorldMatrix(true, false)
+  const parentQ = new T.Quaternion()
+  bone.parent.getWorldQuaternion(parentQ)
+  const worldQ = new T.Quaternion().setFromAxisAngle(worldAxis, angle)
+  const local = parentQ.clone().invert().multiply(worldQ).multiply(parentQ)
+  bone.quaternion.premultiply(local)
 }
 
 export class PeopleModels {
   private group = new T.Group()
   private pool: PoolEntry[] = []
   private templates: Template[] | null = null
-  private clips: T.AnimationClip[] = []
   private assigned = new Map<string, PoolEntry>()
   private maxFull: number
   private maxDist: number
@@ -105,9 +184,8 @@ export class PeopleModels {
     this.maxDist = maxDist
     scene.add(this.group)
     loadTemplates()
-      .then(({ templates, clips }) => {
+      .then(({ templates }) => {
         this.templates = templates
-        this.clips = clips
       })
       .catch(() => {
         // Models are an enhancement: instanced bodies keep working solo.
@@ -127,16 +205,21 @@ export class PeopleModels {
     model.scale.setScalar(targetH / template.height)
     // Per-person tint: shirt-ish materials get a colour wash, hair/skin vary
     // subtly. Materials are cloned so tints never leak between people.
-    const shirt = new T.Color(SHIRT_TINTS[Math.abs(seed) % SHIRT_TINTS.length])
-    const hair = new T.Color(HAIR_TINTS[Math.abs(seed >> 3) % HAIR_TINTS.length])
+    const def = VARIANTS[variant]
+    const shirt = new T.Color(def.shirt ?? SHIRT_TINTS[Math.abs(seed) % SHIRT_TINTS.length])
+    const hair = new T.Color(def.hair ?? HAIR_COLORS[Math.abs(seed >> 3) % HAIR_COLORS.length])
     model.traverse(obj => {
       const mesh = obj as T.SkinnedMesh
       if (!mesh.isSkinnedMesh) return
+      const isHead = /head/i.test(mesh.name || '')
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
       const cloned = mats.map(m => {
         const c = (m as T.MeshStandardMaterial).clone()
         const name = c.name || ''
-        if (HAIR_NAMES.test(name)) c.color.multiply(hair)
+        // Hair materials are named Hair/Hair_Blond/Eyebrows, except
+        // woman-casual whose head hair uses the generic "Red" material
+        // (Red on feet is shoes and must stay). Force natural colour.
+        if (HAIR_NAMES.test(name) || (isHead && /^red$/i.test(name))) c.color.copy(hair)
         else if (!SKIN_NAMES.test(name) && !KEEP_NAMES.test(name)) c.color.multiply(shirt)
         c.roughness = Math.max(c.roughness ?? 0.8, 0.75)
         return c
@@ -148,7 +231,7 @@ export class PeopleModels {
     this.group.add(root)
     const mixer = new T.AnimationMixer(model)
     const actions = new Map<string, T.AnimationAction>()
-    for (const clip of this.clips) actions.set(clip.name, mixer.clipAction(clip))
+    for (const clip of template.clips) actions.set(clip.name, mixer.clipAction(clip))
     const bones = new Map<string, T.Object3D>()
     model.traverse(obj => {
       if (obj.name) bones.set(obj.name, obj)
@@ -213,7 +296,11 @@ export class PeopleModels {
             ? 'Wave'
             : c.pose === 'interact'
               ? 'Interact'
-              : 'Idle'
+              : sit || crouch
+                ? // Symmetric neutral base so the procedural leg fold below
+                  // bends both knees evenly instead of the Idle stagger.
+                  'Idle_Neutral'
+                : 'Idle'
     if (entry.current !== clip) {
       const next = entry.actions.get(clip)
       const prev = entry.actions.get(entry.current)
@@ -238,16 +325,20 @@ export class PeopleModels {
     for (const entry of this.assigned.values()) {
       entry.mixer.update(dt)
       // No sit/crouch clip in the pack: fold the legs procedurally after
-      // the mixer writes the idle pose.
+      // the mixer writes the neutral pose. GLTFLoader sanitizes bone names
+      // (UpperLeg.L -> UpperLegL), and the fold must rotate around the
+      // person's own sideways axis: Euler x on these bones splays the knees
+      // sideways because their local axes are rotated.
       const pose = entry.root.userData.pose as PeoplePose
       if (pose === 'sit' || pose === 'crouch') {
         const thigh = pose === 'sit' ? -1.45 : -1.9
         const shin = pose === 'sit' ? 1.4 : 2.0
+        const axis = new T.Vector3(1, 0, 0).applyQuaternion(entry.root.quaternion)
         for (const side of ['L', 'R']) {
-          const upper = entry.bones.get(`UpperLeg.${side}`)
-          const lower = entry.bones.get(`LowerLeg.${side}`)
-          if (upper) upper.rotation.x += thigh
-          if (lower) lower.rotation.x += shin
+          const upper = entry.bones.get(`UpperLeg${side}`)
+          const lower = entry.bones.get(`LowerLeg${side}`)
+          if (upper) foldBone(upper, axis, thigh)
+          if (lower) foldBone(lower, axis, shin)
         }
       }
     }

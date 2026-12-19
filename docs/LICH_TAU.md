@@ -69,11 +69,18 @@ tổng lượt từng loại ngày.
   6 phút cảnh = 6 giây thật, ngắn hơn một chu trình tàu, nên không
   phải chuyến cao điểm nào cũng có đoàn tàu riêng xuất hiện; bảng LED
   vẫn đúng lịch từng chuyến. Hai chiều có thể có tàu cùng lúc.
-- **Bảng LED**: bảng ở ke 2/ke 3 hiện hai chuyến kế tiếp của hướng đó
-  (giờ rời, còn X phút, "Tàu đang vào ga", "Đang đón khách", "Tàu
-  đang rời ga"); đồng hồ điện tử ở sảnh và sân ga hiện giờ cảnh cùng
-  chuyến kế tiếp hai hướng. Ngoài giờ vận hành bảng hiện chuyến đầu
-  ngày mai. Canvas chỉ vẽ lại khi phút cảnh hoặc trạng thái tàu đổi.
+- **Bảng LED**: đúng mẫu đen/chữ cam trong ảnh thật. Ke 2/ke 3 mỗi
+  ke 3 bảng treo (số ke lớn, hai chuyến kế tiếp của hướng đó, đồng
+  hồ tích hợp). Sảnh vé có **2 bảng rộng, một bảng cho mỗi hàng cổng
+  soát vé**, treo trước hàng cổng dưới tuyến biển "Cửa vào": nửa trái
+  "2 Ben Thanh" hai chuyến, đồng hồ ở giữa, nửa phải "Suoi Tien
+  Terminal 3" hai chuyến — đối chiếu ảnh Google Maps 09/2026 anh gửi
+  và V24-07. Trước đợt rà soát 19/12 số lượng/vị trí bảng sảnh là
+  **ước lượng** (2 bảng đồng hồ 3,1m + 5 đồng hồ rời ở ke ga), không
+  theo bản vẽ vì bản vẽ MAUR không công khai; nay bỏ đồng hồ rời,
+  đồng hồ tích hợp trong bảng như ảnh thật. Ngoài giờ vận hành bảng
+  hiện chuyến đầu ngày mai. Canvas chỉ vẽ lại khi phút cảnh hoặc
+  trạng thái tàu đổi.
 
 ## Kiểm chứng
 

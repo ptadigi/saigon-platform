@@ -230,10 +230,10 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       If(age.greaterThan(0).and(age.lessThan(2.6)), () => {
         const dVec = xz.sub(rU.xy)
         const dist = length(dVec)
-        const radius = age.mul(1.15)
+        const radius = age.mul(0.55)
         const band = exp(pow(dist.sub(radius), 2).mul(-18))
         const fade = exp(age.mul(-1.45)).mul(rU.w)
-        const ring = cos(dist.sub(radius).mul(26)).mul(band).mul(fade).mul(0.055)
+        const ring = cos(dist.sub(radius).mul(26)).mul(band).mul(fade).mul(0.04)
         base.addAssign(dVec.div(max(dist, 0.001)).mul(ring))
       })
     }
@@ -366,7 +366,8 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       n.assign(normalize(vec3(slope.x, 1, slope.y)))
       If(isDeep, () => {
         refracted.assign(refract(ray, n, 0.751))
-        const path = float(0.68).div(max(refracted.y.negate(), 0.3))
+        const depthBelow = clamp(level.sub(bottom.y), 0.15, 3.4)
+        const path = depthBelow.div(max(refracted.y.negate(), 0.3))
         const bent = mix(
           st,
           projectView(vec3(camRotInv.mul(hit.add(refracted.mul(path)).sub(eye)))),
@@ -408,7 +409,7 @@ export function createShallowsTSL(inp: WaterPassInputs) {
       const water = vec3(0).toVar()
 
       If(isDeep, () => {
-        const depth = clamp(level.sub(wetPoint.y), 0, 1.8)
+        const depth = clamp(level.sub(wetPoint.y), 0, 3.6)
         const c1 = texture(waves, wetPoint.xz.mul(0.32).add(vec2(time.mul(0.04), 0))).level(lod0).b
         const c2 = texture(waves, wetPoint.xz.mul(0.47).sub(vec2(0, time.mul(0.035)))).level(lod0).b
         const caustics = pow(min(c1, c2).mul(1.38), 3).mul(sun).mul(smoothstep(0, 0.25, depth))

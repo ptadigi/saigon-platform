@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { createHighRiseMaterials, createSaigonBillboards, createSaigonFacadeAtlas } from './cityAtlas'
 import { buildFarCity } from './cityFar'
+import { buildOsmCity } from './cityOsm'
 import { buildCityStreets, groundY, paving, sampleDienBienPhuY, tileBox } from './cityStreet'
 import { createTropicalWoodland, foliageMaterial } from './foliage'
 import { box, label, paint, random, rod } from './parts'
@@ -1008,12 +1009,16 @@ export async function buildCity(root: T.Group) {
 
   woodland.finish()
 
-  // 9. Far city: dense ~5 km panorama (Binh Thanh, District 1, Thu Thiem,
-  // Thao Dien / An Phu / An Khanh, Thanh Da loop, Thu Thiem + Ba Son
-  // bridges). Merged instanced-style buckets, +8 draw calls; see cityFar.ts
-  // and docs/DOI_CHIEU_GOOGLE_MAPS.md. Private RNG: near-field layout above
-  // is unchanged.
-  buildFarCity(g)
+  // 9. Surroundings: real OpenStreetMap geometry (roads, building
+  // footprints, water, parks, rail) at true 1:1 scale out to 5 km;
+  // see cityOsm.ts + scripts/osm_build.py. If the static data file
+  // cannot load, fall back to the procedural far city (cityFar.ts).
+  try {
+    await buildOsmCity(g)
+  } catch (err) {
+    console.warn('OSM city data failed, using procedural far city', err)
+    buildFarCity(g)
+  }
 }
 
 function buildFloodedWaterHyacinths(root: T.Group, floodY: number, rnd: () => number) {

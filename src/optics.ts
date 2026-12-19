@@ -58,11 +58,11 @@ import { transit } from './transit'
 import { createShallowsTSL, reflectionView } from './water'
 import { waterSSR } from './waterline'
 
-// Halton(2,3) jitter sequence. Walking uses the first 8 points (unchanged
-// behaviour); the aerial overview uses all 16 so sub-pixel roofs, window
-// grids and road markings get twice the distinct sub-pixel positions
-// before the pattern repeats — with the lower overview alpha below, the
-// accumulation window (~22 frames) finally covers a full cycle.
+// Halton(2,3) jitter sequence, all 16 points in both modes. Walking
+// originally used only the first 8; the 19/12 platform screenshot
+// showed railing/glass edges still crawling, and with the lower
+// walking alpha below the accumulation window (~16 frames) now covers
+// a full 16-point cycle in the station too, not just the overview.
 const HALTON: [number, number][] = [
   [0.5, 1 / 3],
   [0.25, 2 / 3],
@@ -295,6 +295,22 @@ export function optics(
     accum(1, 0, fx.mul(ify))
     accum(0, 1, ifx.mul(fy))
     accum(1, 1, fx.mul(fy))
+    // 3x3 bilateral denoise ring: the half-res AO pass rotates its
+    // horizon taps by per-pixel noise, which printed a checkerboard
+    // stipple on the platform floor next to walls (19/12 screenshot)
+    // — and because contact AO is applied in the film pass AFTER
+    // TAA, that stipple never temporally accumulates away. Averaging
+    // the neighbouring AO cells with the same depth weighting removes
+    // the checkerboard while keeping the contact shadow edge; nine
+    // extra taps of a half-res target in the film pass is cheap.
+    accum(-1, 0, float(0.5))
+    accum(2, 0, float(0.5))
+    accum(0, -1, float(0.5))
+    accum(0, 2, float(0.5))
+    accum(-1, -1, float(0.25))
+    accum(2, -1, float(0.25))
+    accum(-1, 2, float(0.25))
+    accum(2, 2, float(0.25))
     return sumAO.div(sumW)
   })
 
@@ -373,7 +389,11 @@ export function optics(
         const baseUV = uv()
         const tap = (offset: any) => {
           const raw = downFrame.sample(baseUV.add(offset.mul(downTexel))).level(lod0).rgb
-          return threshold ? max(min(raw, vec3(8)).sub(0.78), vec3(0)) : raw
+          // Threshold 0.95 (was 0.78): the bright sky and the LED panel
+          // both sat above 0.78, so bloom bled a shimmering halo over
+          // the thin roof-truss members and board edges in the 19/12
+          // screenshot. Genuine highlights (sun, lamps) still bloom.
+          return threshold ? max(min(raw, vec3(8)).sub(0.95), vec3(0)) : raw
         }
         const total = tap(vec2(0)).mul(4).toVar()
         for (const [dx, dy] of [
@@ -456,16 +476,25 @@ export function optics(
 
         const mean = m1.div(9)
         const sigma = sqrt(max(m2.div(9).sub(mean.mul(mean)), vec3(1e-6)))
-        // 1.6 sigma walking (was 1.25): the tighter box rejected history
-        // on high-contrast shadow penumbras every jitter step, so walls
-        // flickered instead of accumulating. Overview widens to 2.2:
+        // 1.9 sigma walking (1.25 originally, then 1.6): even 1.6
+        // rejected history on the high-contrast glass/steel railing
+        // edges and floor shadow penumbras in the 19/12 platform
+        // screenshot, so those edges crawled instead of accumulating.
+        // Reprojection is exact for the static station, so the wider
+        // box costs little ghosting at walking speed. Overview 2.2:
         // distant roofs/window grids are sub-pixel, so the current frame
         // alternates between two colours as jitter moves; a tight box
         // clips the accumulated average back toward whichever colour
         // this frame sampled and the edge shimmers instead of settling.
         // Reprojection is exact for the static city, so the wider box
         // costs little ghosting on a slow orbit.
-        const sigmaK = mix(float(1.6), float(2.2), overviewU)
+        // 2.05 walking: thin dark truss members against bright sky (and
+        // yellow LED text on black) alternate between two colours per
+        // jitter step; at 1.9 the box still clipped the accumulated
+        // average toward the current sample and those edges crawled
+        // in the 19/12 PID screenshot. Reprojection is exact for the
+        // static station, so the wider box costs little ghosting.
+        const sigmaK = mix(float(2.05), float(2.2), overviewU)
         const cMin = mean.sub(sigma.mul(sigmaK))
         const cMax = mean.add(sigma.mul(sigmaK))
 
@@ -502,15 +531,26 @@ export function optics(
           const histYCC = clamp(toYCoCg(tonemapTAA(histRGB)), cMin, cMax)
           const curYCC = toYCoCg(tonemapTAA(centerRaw))
           const motionPx = length(vel.div(px))
-          // Walking: alpha 0.09 still / 0.24 moving (unchanged — sign
-          // text stays crisp). Overview: 0.045 still (~22-frame
+          // Walking: alpha 0.06 still / 0.18 moving (was 0.09/0.24 —
+          // ~11 effective samples left railing edges aliased in the
+          // 19/12 screenshot; ~16 samples over the Halton-16 cycle
+          // settles them, and sign text gets sharper, not softer,
+          // because accumulation is exact when still). Overview:
+          // 0.045 still (~22-frame
           // accumulation over the Halton-16 cycle) rising only to 0.20
           // with a gentler slope, so a slow orbit (edge motion well
           // under 1px/frame) keeps most of the accumulation instead of
           // dropping to ~4 effective samples and crawling.
-          const alphaStill = mix(float(0.09), float(0.045), overviewU)
-          const alphaMove = mix(float(0.24), float(0.2), overviewU)
-          const alphaSlope = mix(float(0.25), float(0.12), overviewU)
+          // Alpha still 0.05 walking (~20 effective samples over
+          // more than a full Halton-16 cycle): sub-pixel truss
+          // members need the longer window to settle instead of
+          // crawling; sign text sharpens rather than softens
+          // because accumulation is exact when still. Gentler
+          // motion slope keeps most of that accumulation during a
+          // slow pan/look-around, which is when the crawl showed.
+          const alphaStill = mix(float(0.05), float(0.045), overviewU)
+          const alphaMove = mix(float(0.15), float(0.2), overviewU)
+          const alphaSlope = mix(float(0.12), float(0.12), overviewU)
           const alpha = mix(alphaStill, alphaMove, clamp(motionPx.mul(alphaSlope), 0, 1))
           const blended = mix(histYCC, curYCC, alpha)
           out.assign(max(vec3(0), untonemapTAA(fromYCoCg(blended))))
@@ -571,14 +611,17 @@ export function optics(
       const p = point(u)
       const uvRT = rtUV(u)
 
-      // Chromatic aberration is cut to 30% in the overview: at the frame
-      // corners it offsets channels by ~1.6px at 2560 wide, which on
-      // distant roof/road edges reads as coloured aliasing, not lens
-      // character. Walking keeps the full amount.
+      // Chromatic aberration is cut to 30% in the overview and 50%
+      // walking: at the frame corners the full amount offsets
+      // channels by ~1.6px at 2560 wide, which on railing/glass edges
+      // (19/12 screenshot) reads as coloured aliasing, not lens
+      // character.
       const ca = warped
         .mul(r2)
         .mul(float(0.00032).add(motionU.mul(0.00012)))
-        .mul(mix(float(1), float(0.3), overviewU))
+        // 0.35 walking: coloured fringing on the PID board edge and
+        // truss members read as aliasing in the 19/12 screenshot.
+        .mul(mix(float(0.35), float(0.3), overviewU))
       const tapRGB = (o: any) =>
         vec3(
           sceneHDR.sample(rtUV(u.add(ca).add(o))).level(lod0).r,
@@ -625,13 +668,14 @@ export function optics(
       const srgbOut: any = sRGBTransferOETF(linearOut)
       const encoded: any = select(toSRGB.greaterThan(0.5), srgbOut, linearOut)
       const grain = noise(fragCoord().add(fract(timeU.mul(13)).mul(243))).sub(0.5)
-      // Halved grain: at 0.016 the animated noise itself read as wall
-      // shimmer on large flat sunlit surfaces. Halved again in the
+      // Grain at 0.0035 walking (was 0.016, then 0.008/0.005): the animated
+      // noise itself read as floor/wall shimmer on large flat
+      // surfaces in the 19/12 screenshot. Halved again in the
       // overview, where animated noise over a mostly-static distant
       // city is the most visible temporal artefact left once TAA
       // converges.
       const finalRGB = encoded.add(
-        grain.mul(float(0.008).sub(luma.mul(0.004))).mul(mix(float(1), float(0.5), overviewU))
+        grain.mul(float(0.0035).sub(luma.mul(0.0018))).mul(mix(float(1), float(0.5), overviewU))
       )
       return vec4(finalRGB, depth)
     })()
@@ -694,9 +738,15 @@ export function optics(
     let jx = 0
     let jy = 0
     if (singleEra) {
-      const [hx, hy] = HALTON[taaFrame & (overviewOn ? 15 : 7)]
-      jx = (hx - 0.5) * 2 * px.value.x
-      jy = (hy - 0.5) * 2 * px.value.y
+      const [hx, hy] = HALTON[taaFrame & 15]
+      // 0.9x jitter amplitude: full-pixel jitter makes sub-pixel
+      // truss members and LED letter strokes blink between frames,
+      // and variance clipping then rejects the history that would
+      // settle them. 0.9 keeps nearly all sub-pixel coverage with
+      // visibly less temporal variance (jitterNDC below carries the
+      // same scaled value, so reprojection stays exact).
+      jx = (hx - 0.5) * 2 * px.value.x * 0.9
+      jy = (hy - 0.5) * 2 * px.value.y * 0.9
       pe[8] = -jx
       pe[9] = -jy
       taaFrame++
@@ -761,12 +811,7 @@ export function optics(
     film.render(renderer)
   }
 
-  let lastCssW = 0
-  let lastCssH = 0
-
   function resize(width: number, height: number) {
-    lastCssW = width
-    lastCssH = height
     const dpr = renderer.getPixelRatio()
     const canvasW = Math.max(1, Math.round(width * dpr))
     const canvasH = Math.max(1, Math.round(height * dpr))
@@ -774,22 +819,25 @@ export function optics(
     let h = canvasH
     // Cap total render-target pixels on desktop: a large display at
     // DPR 2 would otherwise allocate e.g. 5120x2880 for every full-res
-    // target in the chain. Walking keeps the ~2560x1440 cap (the film
-    // pass upscales to the canvas). The overview is where sub-pixel
-    // city geometry aliases hardest, so it gets its own budget:
-    // 1.25x supersample over the canvas (2400x1350 on a 1080p screen,
-    // 3200x1800 at 1440p) up to a 3840x2160 pixel cap — a 4K display
-    // now renders the aerial view natively instead of upscaling
-    // 2560x1440 by 1.5x. Scale both axes by the same factor so the
-    // aspect ratio is preserved. Mobile keeps its existing behaviour
-    // in both modes (DPR already <= 1.5; the TAA changes above are
-    // the free part of the fix there).
-    // The WebGL 2 fallback runs on GPUs that already failed WebGPU
-    // init/compile, so it keeps the walking budget in the overview
-    // too (same reasoning as its 2048 shadow map in illumination.ts);
-    // it still gets the TAA/reset/fog fixes, which are free.
+    // target in the chain. Desktop WebGPU supersamples 1.25x over the
+    // canvas (2400x1350 on a 1080p screen, 3200x1800 at 1440p) up to
+    // a 3840x2160 pixel cap, in the station and the overview alike.
+    // Scale both axes by the same factor so the aspect ratio is
+    // preserved. Mobile keeps its existing behaviour in both modes
+    // (DPR already <= 1.5; the TAA/AO changes are the free part of
+    // the fix there). The WebGL 2 fallback keeps the ~2560x1440 cap
+    // (same reasoning as its 2048 shadow map in illumination.ts).
     const isWebGPU = !!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend
-    const overviewBudget = overviewOn && isWebGPU
+    // Desktop WebGPU now supersamples 1.25x in BOTH modes: the 19/12
+    // platform screenshot showed glass/steel railing edges and floor
+    // shadow penumbras still aliased at native resolution even with
+    // TAA, because thin geometry and specular highlights are
+    // under-sampled per frame. The box resolve below reconstructs
+    // the canvas pixel correctly. Cost is +56% shaded pixels on
+    // desktop WebGPU only; mobile and the WebGL 2 fallback keep the
+    // walking budget (their GPUs already failed WebGPU init/compile
+    // or are thermally limited) and rely on the TAA/AO fixes above.
+    const overviewBudget = isWebGPU
     if (!isMobile) {
       if (overviewBudget) {
         w = Math.round(w * 1.25)
@@ -842,14 +890,13 @@ export function optics(
 
   return {
     resize,
-    // Mode switch from main.ts. Reallocates the render-target chain at
-    // the overview/walking budget (one hitch during the entry flight,
-    // TAA history resets via resize) — only on an actual toggle, and
-    // a no-op on mobile where the budget does not change.
+    // Mode switch from main.ts. The render-target budget is now the
+    // same in both modes (desktop WebGPU supersamples everywhere,
+    // mobile/WebGL keep their cap), so toggling no longer reallocates
+    // the chain or resets TAA history — the entry flight keeps its
+    // accumulation and loses the resize hitch.
     setOverview(on: boolean) {
-      if (on === overviewOn) return
       overviewOn = on
-      if (!isMobile && lastCssW > 0) resize(lastCssW, lastCssH)
     },
     async prepare(progress: (step: number) => void) {
       const passes = [resolveZ, aoPass, volume, blurFirst, blurNext, water, taaPass, film, crossing]

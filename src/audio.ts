@@ -1,6 +1,78 @@
-import { nose, trainLength } from './daylight'
 import { random } from './parts'
 import { transit } from './transit'
+
+// ---------------------------------------------------------------------------
+// Train acoustics state, published by train.ts every frame (one entry per
+// direction) and consumed here. Defined in this module so audio does not
+// import the train geometry code. Speed/acceleration are signed along the
+// direction of travel; dirSign is the world-Z sign of travel (+1 Suoi
+// Tien-bound on ke 3 x=-10.75, -1 Ben Thanh-bound on ke 2 x=-6.05).
+// ---------------------------------------------------------------------------
+export interface TrainAcousticState {
+  present: boolean
+  phase: 'idle' | 'arriving' | 'dwelling' | 'departing'
+  x: number
+  centerZ: number
+  dirSign: 1 | -1
+  speed: number
+  acceleration: number
+  doorOpen: number
+  axleOffsetsZ: number[]
+}
+
+const blankAcoustics = (): TrainAcousticState => ({
+  present: false,
+  phase: 'idle',
+  x: -8.4,
+  centerZ: 0,
+  dirSign: 1,
+  speed: 0,
+  acceleration: 0,
+  doorOpen: 0,
+  axleOffsetsZ: []
+})
+
+export const trainAcoustics: TrainAcousticState[] = [blankAcoustics(), blankAcoustics()]
+
+// Rolling-noise loudness grows with speed; a dwelling train only idles
+// (HVAC/compressor), it does not rumble at full volume.
+export function trainSpeedFactor(speed: number): number {
+  return Math.pow(Math.max(0, Math.min(1, speed / 18)), 0.7)
+}
+
+export function trainVoiceGain(speed: number, dist: number, present: boolean): number {
+  if (!present) return 0
+  const atten = 9 / (5 + Math.max(0, dist))
+  const farFade = Math.max(0, 1 - Math.max(0, dist - 60) / 130)
+  return Math.min(1.1, atten * farFade * (0.05 + 0.95 * trainSpeedFactor(speed)))
+}
+
+// Stereo pan for a source at (dx, dz) relative to the listener.
+// Camera forward is (-sin yaw, -cos yaw), right is (cos yaw, -sin yaw).
+export function stereoPan(dx: number, dz: number, yaw: number): number {
+  const dist = Math.hypot(dx, dz)
+  if (dist < 0.01) return 0
+  const pan = ((dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist) * 0.72
+  return Math.max(-0.85, Math.min(0.85, pan))
+}
+
+interface BandVoice {
+  filter: BiquadFilterNode
+  gain: GainNode
+  baseFreq: number
+  baseGain: number
+}
+
+interface TrainVoice {
+  bus: GainNode
+  panner: StereoPannerNode
+  bands: BandVoice[]
+  squeal: BandVoice
+  traction: BandVoice
+  prevAxleZ: number[]
+  prevDoor: number
+  wasPresent: boolean
+}
 
 export function audioEngine() {
   let ctx: AudioContext | null = null
@@ -8,17 +80,22 @@ export function audioEngine() {
   let cityBus: GainNode | null = null
   let canopyBus: GainNode | null = null
   let passageBus: GainNode | null = null
-  let trainBus: GainNode | null = null
-  let panner: StereoPannerNode | null = null
   let humBus: GainNode | null = null
   let noiseBuf: AudioBuffer | null = null
+  let voices: TrainVoice[] = []
   let muted = false
-  let prevFront = -180
   let nextBird = 0
   let wasFuture = false
 
-  function addBandWind(f: number, vol: number, rate: number, drift: number, dest: AudioNode) {
-    if (!ctx || !noiseBuf) return
+  function addBandWind(
+    f: number,
+    vol: number,
+    rate: number,
+    drift: number,
+    dest: AudioNode,
+    q = 1.25
+  ): BandVoice | null {
+    if (!ctx || !noiseBuf) return null
     const src = ctx.createBufferSource()
     src.buffer = noiseBuf
     src.loop = true
@@ -27,15 +104,18 @@ export function audioEngine() {
     const filt = ctx.createBiquadFilter()
     filt.type = 'bandpass'
     filt.frequency.value = f
-    filt.Q.value = dest === trainBus ? 0.85 : 1.25
-    const lfo = ctx.createOscillator()
-    lfo.frequency.value = rate
-    const amp = ctx.createGain()
-    amp.gain.value = drift
-    lfo.connect(amp).connect(filt.frequency)
-    lfo.start()
+    filt.Q.value = q
+    if (drift > 0) {
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = rate
+      const amp = ctx.createGain()
+      amp.gain.value = drift
+      lfo.connect(amp).connect(filt.frequency)
+      lfo.start()
+    }
     src.connect(filt).connect(g).connect(dest)
     src.start(0, rate * 17)
+    return { filter: filt, gain: g, baseFreq: f, baseGain: vol }
   }
 
   function impact(dest: AudioNode, cutoff: number, lag: number, vol: number, length: number, q: number) {
@@ -49,7 +129,7 @@ export function audioEngine() {
     filter.frequency.value = cutoff * (0.95 + Math.random() * 0.1)
     const g = ctx.createGain()
     g.gain.setValueAtTime(0.001, t)
-    g.gain.linearRampToValueAtTime(vol, t + 0.005)
+    g.gain.linearRampToValueAtTime(Math.min(0.95, vol), t + 0.005)
     g.gain.exponentialRampToValueAtTime(0.001, t + length)
     s.connect(filter).connect(g).connect(dest)
     s.start(t, Math.random() * 3.5, length + 0.02)
@@ -72,6 +152,37 @@ export function audioEngine() {
       osc.start(now + idx * 0.06)
       osc.stop(now + 2.2)
     })
+  }
+
+  // Door chime (opening, two tones up) / closing warning (three beeps),
+  // panned and distance-scaled with the train that owns the doors.
+  function doorTone(voice: TrainVoice, opening: boolean, dist: number) {
+    if (!ctx || muted) return
+    const vol = 0.16 * (7 / (5 + dist))
+    if (vol < 0.004) return
+    const now = ctx.currentTime
+    const notes = opening
+      ? [
+          [880, 0],
+          [1318.5, 0.16]
+        ]
+      : [
+          [1568, 0],
+          [1568, 0.22],
+          [1568, 0.44]
+        ]
+    for (const [freq, lag] of notes) {
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.value = freq
+      g.gain.setValueAtTime(0.0001, now + lag)
+      g.gain.linearRampToValueAtTime(vol, now + lag + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + lag + (opening ? 0.34 : 0.16))
+      osc.connect(g).connect(voice.panner)
+      osc.start(now + lag)
+      osc.stop(now + lag + 0.4)
+    }
   }
 
   function birdsong() {
@@ -132,14 +243,22 @@ export function audioEngine() {
     addBandWind(1480, 0.13, 0.16, 410, canopyBus)
     addBandWind(6200, 0.038, 0.24, 840, canopyBus)
 
-    // Spatialized Hitachi Metro Line 1 train rumble
-    trainBus = ctx.createGain()
-    trainBus.gain.value = 0
-    panner = ctx.createStereoPanner()
-    trainBus.connect(panner).connect(cityBus)
-    addBandWind(92, 1.35, 0.15, 8, trainBus)
-    addBandWind(340, 0.42, 0.21, 18, trainBus)
-    addBandWind(1320, 0.11, 0.12, 40, trainBus)
+    // One spatial voice per direction: rolling-noise bands whose spectrum
+    // and gain follow speed, plus brake squeal and VVVF traction bands.
+    voices = trainAcoustics.map(() => {
+      const bus = ctx!.createGain()
+      bus.gain.value = 0
+      const panner = ctx!.createStereoPanner()
+      bus.connect(panner).connect(cityBus!)
+      const bands = [
+        addBandWind(92, 1.35, 0.15, 8, bus, 0.85)!,
+        addBandWind(340, 0.42, 0.21, 18, bus, 0.85)!,
+        addBandWind(1320, 0.11, 0.12, 40, bus, 0.85)!
+      ]
+      const squeal = addBandWind(2550, 0, 0.31, 0, bus, 9)!
+      const traction = addBandWind(760, 0, 0.27, 0, bus, 6)!
+      return { bus, panner, bands, squeal, traction, prevAxleZ: [], prevDoor: 0, wasPresent: false }
+    })
 
     // Subtle platform LED / transformer hum
     humBus = ctx.createGain()
@@ -169,13 +288,14 @@ export function audioEngine() {
     step(speed: number, tile: boolean, water: number) {
       if (!ctx || !master || muted) return
       const v = Math.min(speed, 2.6)
-      impact(master, 172, 0, (1.12 - 0.4 * water) * v, 0.2, 3)
-      if (water > 0.02) {
+      const w = Math.max(0, Math.min(1, water))
+      impact(master, 172, 0, (0.62 - 0.22 * w) * v, 0.2, 3)
+      if (w > 0.02) {
         // Multi-band water splash transient
-        impact(canopyBus!, 1450, 0.01, 0.28 * water * v, 0.22, 1.4)
-        impact(canopyBus!, 3800, 0.025, 0.18 * water * v, 0.16, 2.2)
+        impact(canopyBus!, 1450, 0.01, 0.28 * w * v, 0.22, 1.4)
+        impact(canopyBus!, 3800, 0.025, 0.18 * w * v, 0.16, 2.2)
       }
-      const dry = v * (1 - water)
+      const dry = v * (1 - w)
       if (dry > 0.02) {
         impact(master, 950, 0.015, 0.18 * dry, 0.12, 1)
         impact(master, tile ? 3400 : 2300, 0.075, 0.08 * dry, 0.17, 0)
@@ -187,7 +307,7 @@ export function audioEngine() {
       }
     },
     position(x: number, z: number, yaw: number) {
-      if (!ctx || !cityBus || !canopyBus || !humBus || !trainBus || !panner || ctx.state !== 'running') return
+      if (!ctx || !cityBus || !canopyBus || !humBus || ctx.state !== 'running') return
       if (transit.future !== wasFuture) {
         wasFuture = transit.future
         triggerChime(transit.future)
@@ -199,39 +319,100 @@ export function audioEngine() {
 
       if (fade > 0.82 && ctx.currentTime >= nextBird) birdsong()
 
-      // Station sign hum near platform center
-      const dHum = Math.min((z - 14) ** 2 + x ** 2, (z + 12) ** 2 + x ** 2)
-      humBus.gain.setTargetAtTime(0.001 + 0.015 / (1 + dHum * 0.2), ctx.currentTime, 0.16)
-
-      // Track 2 train spatial pan & joint clacks
-      const to = nose.value
-      const along = to - z
-      const away = Math.max(-along, along - trainLength, 0)
-      const dx = -6.45 - x
-      const dz = Math.min(0, along) + Math.max(0, along - trainLength)
-      const dist = Math.hypot(dx, dz)
-      const pan = dist > 0.01 ? (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / dist : 0
-      panner.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.72)), ctx.currentTime, 0.05)
-      const rumble = (10 / (6 + Math.hypot(dx, away))) * Math.max(0, 1 - away / 95)
-      trainBus.gain.setTargetAtTime(rumble * (1 - fade), ctx.currentTime, 0.08)
-
-      if (!muted && fade < 0.5 && to > prevFront && to - prevFront < 2.5) {
-        for (let seam = -60; seam <= 60; seam += 20) {
-          const d = Math.abs(z - seam)
-          const near = to - seam
-          if (d < 28 && near >= 0 && near < trainLength) {
-            const base = seam + 20.5 * Math.floor(near / 20.5)
-            for (const axle of [2.4, 4.3, 15.8, 17.7]) {
-              if (prevFront < base + axle && to >= base + axle) {
-                const v = 0.8 / (1 + 0.02 * d * d)
-                impact(trainBus, 240, d / 343, 1.3 * v, 0.2, 5)
-                impact(trainBus, 1850, d / 343 + 0.005, 0.16 * v, 0.09, 4)
-              }
-            }
-          }
+      // Station sign hum near the suspended PID boards
+      // (x=-2.15 / -14.65, z=-40/-4/36 in station.ts anchors).
+      let dHum = Infinity
+      for (const sx of [-2.15, -14.65]) {
+        for (const sz of [-40, -4, 36]) {
+          dHum = Math.min(dHum, (z - sz) ** 2 + (x - sx) ** 2)
         }
       }
-      prevFront = to
+      humBus.gain.setTargetAtTime(0.001 + 0.015 / (1 + dHum * 0.2), ctx.currentTime, 0.16)
+
+      // Trains: gain/spectrum from speed, pan/distance from the actual
+      // track and body segment, mild Doppler from radial velocity.
+      // The slab track is continuous welded rail, so there is no
+      // clickety-clack; instead each bogie thumps as it passes the
+      // listener and axles clack over the station-throat expansion
+      // joints at z=+-68.
+      trainAcoustics.forEach((ac, i) => {
+        const voice = voices[i]
+        if (!voice) return
+        if (!ac.present || fade > 0.98) {
+          voice.bus.gain.setTargetAtTime(0, ctx!.currentTime, 0.08)
+          voice.prevAxleZ = []
+          voice.prevDoor = ac.doorOpen
+          voice.wasPresent = false
+          return
+        }
+        const halfLen = 30
+        const nearestZ = Math.max(ac.centerZ - halfLen, Math.min(ac.centerZ + halfLen, z))
+        const dx = ac.x - x
+        const dz = nearestZ - z
+        const dist = Math.hypot(dx, dz)
+        const sf = trainSpeedFactor(ac.speed)
+        const closing = dist > 0.01 ? -(ac.dirSign * ac.speed * dz) / dist : 0
+        const doppler = Math.max(0.9, Math.min(1.1, 343 / (343 - closing)))
+        const spectrum = 0.72 + 0.55 * sf
+
+        voice.panner.pan.setTargetAtTime(stereoPan(dx, dz, yaw), ctx!.currentTime, 0.05)
+        voice.bus.gain.setTargetAtTime(
+          trainVoiceGain(ac.speed, dist, true) * (1 - fade),
+          ctx!.currentTime,
+          0.08
+        )
+        const bandMix = [1, 0.35 + 0.65 * sf, 0.1 + 0.9 * sf]
+        voice.bands.forEach((band, bi) => {
+          band.filter.frequency.setTargetAtTime(band.baseFreq * spectrum * doppler, ctx!.currentTime, 0.09)
+          band.gain.gain.setTargetAtTime(band.baseGain * bandMix[bi], ctx!.currentTime, 0.09)
+        })
+        const braking = ac.acceleration < -0.45 && ac.speed > 2.5 && ac.speed < 16
+        voice.squeal.gain.gain.setTargetAtTime(
+          braking ? 0.055 * Math.min(1, -ac.acceleration / 0.85) : 0,
+          ctx!.currentTime,
+          0.12
+        )
+        voice.squeal.filter.frequency.setTargetAtTime(2550 * doppler, ctx!.currentTime, 0.12)
+        const motoring = ac.acceleration > 0.25 && ac.speed > 0.5
+        voice.traction.gain.gain.setTargetAtTime(
+          motoring ? 0.05 * Math.min(1, ac.acceleration / 0.95) : 0,
+          ctx!.currentTime,
+          0.12
+        )
+        voice.traction.filter.frequency.setTargetAtTime(
+          (620 + 38 * ac.speed) * doppler,
+          ctx!.currentTime,
+          0.12
+        )
+
+        if (voice.wasPresent && ac.phase === 'dwelling' && fade < 0.5) {
+          if (voice.prevDoor <= 0.02 && ac.doorOpen > 0.02) doorTone(voice, true, dist)
+          if (voice.prevDoor >= 0.98 && ac.doorOpen < 0.98) doorTone(voice, false, dist)
+        }
+
+        const axleZ = ac.axleOffsetsZ.map(off => ac.centerZ + ac.dirSign * off)
+        if (voice.wasPresent && ac.speed > 2 && fade < 0.5 && !muted) {
+          axleZ.forEach((az, ai) => {
+            const prev = voice.prevAxleZ[ai]
+            if (prev === undefined || Math.abs(az - prev) > 2.5) return
+            const crossed = (a: number, b: number, at: number) =>
+              (a - at) * (b - at) < 0 || (b === at && a !== at)
+            if (Math.abs(dx) < 9 && crossed(prev, az, z)) {
+              impact(voice.panner, 180, dist / 343, (0.5 * sf) / (1 + dist * 0.35), 0.16, 4)
+            }
+            for (const joint of [-68, 68]) {
+              if (crossed(prev, az, joint)) {
+                const jointDist = Math.hypot(dx, joint - z)
+                impact(voice.panner, 1500, jointDist / 343, (0.2 * sf) / (1 + jointDist * 0.2), 0.07, 6)
+                impact(voice.panner, 240, jointDist / 343, (0.3 * sf) / (1 + jointDist * 0.2), 0.12, 5)
+              }
+            }
+          })
+        }
+        voice.prevAxleZ = axleZ
+        voice.prevDoor = ac.doorOpen
+        voice.wasPresent = true
+      })
     }
   }
 }

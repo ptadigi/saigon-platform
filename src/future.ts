@@ -130,13 +130,13 @@ function addPlatformRubble(parent: T.Group, rnd: () => number) {
         const a = rnd() * Math.PI * 2
         const dr = k * 0.06
         const m = new T.Mesh(chunkGeos[(i + k) % chunkGeos.length], stones[(i + k) % stones.length])
-        m.position.set(cx + Math.cos(a) * dr, r * 0.25, cz + Math.sin(a) * dr)
+        m.position.set(cx + Math.cos(a) * dr, r * 0.52, cz + Math.sin(a) * dr)
         m.rotation.set(rnd() * 0.7, a, rnd() * 0.7)
         m.scale.set(r, r * (0.32 + rnd() * 0.45), r * (0.6 + rnd() * 0.8))
         parent.add(m)
       }
       if (i % 5 === 0) {
-        box(parent, rustBar, cx, 0.04, cz, 0.055, 0.016, 0.65 + rnd() * 0.8, 0.04, rnd() * 1.6, 0.12)
+        box(parent, rustBar, cx, 0.012, cz, 0.055, 0.016, 0.65 + rnd() * 0.8, 0.04, rnd() * 1.6, 0.12)
       }
     }
   }
@@ -148,7 +148,7 @@ function addPlatformRubble(parent: T.Group, rnd: () => number) {
     if (cx > -5.5 && cx < -2.1 && Math.abs(cz) > 35 && Math.abs(cz) < 47) continue
     const r = 0.06 + rnd() * 0.1
     const m = new T.Mesh(chunkGeos[i % chunkGeos.length], stones[i % stones.length])
-    m.position.set(cx, -5.4 + r * 0.25, cz)
+    m.position.set(cx, -5.4 + r * 0.52, cz)
     m.rotation.set(rnd() * 0.7, rnd() * Math.PI, rnd() * 0.7)
     m.scale.set(r, r * 0.4, r * 0.8)
     parent.add(m)
@@ -157,9 +157,9 @@ function addPlatformRubble(parent: T.Group, rnd: () => number) {
 
 function addDerelictTrain(parent: T.Group, rnd: () => number) {
   const trainGroup = new T.Group()
-  trainGroup.position.set(-6.05, -0.05, 2.0)
-  trainGroup.rotation.z = 0.036
-  trainGroup.rotation.y = 0.012
+  trainGroup.position.set(-6.05, -0.02, 2.0)
+  trainGroup.rotation.z = 0.02
+  trainGroup.rotation.y = 0.006
   parent.add(trainGroup)
 
   buildTrainCarriage(trainGroup, 0, 1)
@@ -203,13 +203,13 @@ function addSubmergedRiverGrass(parent: T.Group, rnd: () => number) {
     const base = verts.length / 3
     verts.push(
       x - dx,
-      trackLevel - 0.28,
+      trackLevel - 0.34,
       z - dz,
       x + dx,
-      trackLevel - 0.28,
+      trackLevel - 0.34,
       z + dz,
       x + dx * 0.35 + (rnd() - 0.5) * 0.05,
-      trackLevel - 0.28 + h,
+      trackLevel - 0.34 + h,
       z + dz * 0.35
     )
     ix.push(base, base + 1, base + 2)
@@ -261,7 +261,9 @@ export async function transformToFuture(raw: T.Group) {
     }
 
     if (o.userData.psdLeaf && rnd() < 0.26) {
-      o.position.z += (rnd() - 0.5) * 0.48
+      // Local X runs along the PSD line (bay group rotated +-90 degrees):
+      // a jammed leaf slides along the line, not out of it.
+      o.position.x += (rnd() - 0.5) * 0.44
       o.rotation.x += (rnd() - 0.5) * 0.05
     }
 
@@ -361,7 +363,7 @@ export function createFishShoals(scene: T.Object3D) {
       cx,
       cz,
       r: 0.45 + rnd() * 0.9,
-      speed: 0.65 + rnd() * 0.85,
+      speed: 0.45 + rnd() * 0.5,
       phase: rnd() * Math.PI * 2
     })
   }
@@ -371,7 +373,11 @@ export function createFishShoals(scene: T.Object3D) {
       const a = t * f.speed + f.phase
       f.mesh.position.x = f.cx + Math.cos(a) * f.r * 0.55
       f.mesh.position.z = f.cz + Math.sin(a) * f.r
-      f.mesh.rotation.y = -a
+      // Heading from the velocity vector (geometry nose is +Z); -a was up
+      // to ~16 degrees off the swim direction on the elliptical path.
+      const vx = -Math.sin(a) * f.r * 0.55
+      const vz = Math.cos(a) * f.r
+      f.mesh.rotation.y = Math.atan2(vx, vz)
     }
   }
 }
@@ -410,12 +416,32 @@ export function createWindfall(scene: T.Object3D) {
     speed: 0.25 + rnd() * 0.35,
     phase: rnd() * Math.PI * 2
   }))
+  let lastT: number | null = null
+
+  // Landing surface under a leaf: platform deck y=0, flooded track
+  // channel at trackLevel, otherwise the viaduct deck. Leaves used to
+  // fall to y=0.15 everywhere -- through platform puddles and hovering
+  // 39 cm over the channel water before teleporting back up.
+  const floorAt = (x: number) => {
+    if (Math.abs(x) < 4.35 || Math.abs(x + 16.8) < 4.35) return 0.03
+    if (x > -26.85 && x < 10.05) return trackLevel + 0.02
+    return 0.03
+  }
 
   return (t: number) => {
+    const dt = lastT === null ? 0 : Math.max(0, Math.min(0.1, t - lastT))
+    lastT = t
     for (let i = 0; i < count; i++) {
       const l = leaves[i]
-      const py = (((l.y - t * l.speed) % 6.5) + 6.5) % 6.5 + 0.15
-      dummy.position.set(l.x + Math.sin(t * 0.9 + l.phase) * 0.75, py, l.z + Math.cos(t * 0.7 + l.phase) * 0.9)
+      const px = l.x + Math.sin(t * 0.9 + l.phase) * 0.75
+      const pz = l.z + Math.cos(t * 0.7 + l.phase) * 0.9
+      l.y -= l.speed * dt
+      if (l.y <= floorAt(px)) {
+        l.y = 5.5 + rnd() * 1.5
+        l.x = -24.0 + rnd() * 32.0
+        l.z = -64.0 + rnd() * 128.0
+      }
+      dummy.position.set(px, l.y, pz)
       dummy.rotation.set(t * 1.4 + l.phase, t * 0.9, Math.sin(t + l.phase) * 0.8)
       dummy.updateMatrix()
       inst.setMatrixAt(i, dummy.matrix)

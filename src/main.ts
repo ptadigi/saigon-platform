@@ -322,7 +322,10 @@ async function boot() {
       )
       updateBoards(sceneNow(), train.status)
       living(elapsed, doors, walk.getPosition())
-      walk.setNpcPositions([...getNpcColliders(), ...realtime.colliders(transit.future ? 2126 : 2026)])
+      walk.setNpcPositions([
+        ...(transit.future ? [] : getNpcColliders()),
+        ...realtime.colliders(transit.future ? 2126 : 2026)
+      ])
       walk.setTrainState({
         benThanh: train.status('benThanh'),
         suoiTien: train.status('suoiTien')
@@ -330,6 +333,10 @@ async function boot() {
       particles(dustTime)
       drift2026(elapsed)
       tiktokWindow(elapsed, transit.age.value)
+    }
+    if (transit.age.value >= 1) {
+      // Full 2126: NPCs are gone, but realtime peers in 2126 still collide.
+      walk.setNpcPositions(realtime.colliders(2126))
     }
     if (transit.age.value > 0) {
       pollen(elapsed)
@@ -373,7 +380,7 @@ async function boot() {
     if (ovBlend > 0) {
       const camDist = camera.position.distanceTo(overviewCenter)
       const nearOv = T.MathUtils.clamp(camDist * 0.02, 0.6, 28)
-      const farOv = T.MathUtils.clamp(camDist + 6800, 7200, 12500)
+      const farOv = T.MathUtils.clamp(camDist + 6800, 7200, 15000)
       camera.near = overview ? T.MathUtils.lerp(0.08, nearOv, ovBlend) : 0.08
       camera.far = T.MathUtils.lerp(1400, farOv, ovBlend)
       camera.updateProjectionMatrix()

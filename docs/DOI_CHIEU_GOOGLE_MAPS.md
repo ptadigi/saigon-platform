@@ -239,3 +239,102 @@ bộ lớp xa để không phá shadow map gần ga.
 - Kênh Nhiêu Lộc–Thị Nghè ~9 km, đổ ra sông ở Ba Son, chi lưu Văn Thánh/
   Xuyên Tâm, hai bờ Hoàng Sa/Trường Sa trồng cây:
   https://en.wikipedia.org/wiki/Nhi%C3%AAu_L%E1%BB%99c%E2%80%93Th%E1%BB%8B_Ngh%C3%A8_Canal
+
+## 7. Đợt dữ liệu OpenStreetMap thật 5 km (19/12/2026)
+
+Anh Thành hỏi đường xá đã chính xác tuyệt đối chưa — bản trước là xấp xỉ
+tương đối + nén hướng tâm, **chưa tuyệt đối**. Đợt này thay lớp cảnh xa
+procedural bằng dữ liệu OpenStreetMap thật:
+
+- Nguồn: OSM API `api/0.6/map` tải theo 96 ô ~1 km, một lần lúc build
+  bằng `scripts/osm_build.py` (Overpass không truy cập được từ VM nên
+  dùng API chính thức theo ô); trang chỉ đọc file tĩnh
+  `public/data/osm-city.json.gz` (1,17 MB nén), không gọi OSM khi người
+  dùng vào. Dữ liệu © OpenStreetMap contributors, giấy phép ODbL 1.0
+  (https://www.openstreetmap.org/copyright); ghi công trong trang
+  (thanh hướng dẫn + gợi ý toàn cảnh) và README.
+- Toạ độ: gốc tại ga Tân Cảng (10,79865; 106,72332 theo node metro OSM),
+  trục +z theo hướng tuyến metro thật (bearing 81,6° đo từ way subway
+  qua ga), 1 đơn vị mô hình = 1 mét thật, **không nén hướng tâm**.
+  Zoom toàn cảnh mở tới bán kính 6.500 để bao đĩa 5 km.
+- Số lượng thật: **37.509 footprint nhà**, **21.136 đoạn đường** tổng
+  ~1.970 km (gồm hai chiều đường đôi, đường nội bộ, hẻm, lối đi bộ),
+  194 đa giác nước, 585 đa giác công viên/cây xanh, 28 đoạn metro/ray.
+  Tuyến có tên đo được trong đĩa: Mai Chí Thọ 26,6 km (hai chiều),
+  Phạm Văn Đồng 26,5 km, Võ Nguyên Giáp 17,6 km, Điện Biên Phủ 13,9 km,
+  Nguyễn Hữu Cảnh 5,7 km, Xa lộ Hà Nội nằm trong Võ Nguyên Giáp/
+  Song Hành, Trần Não + Nguyễn Văn Hưởng (Thảo Điền) 9,2 km.
+- Dựng: mặt đường đúng tuyến tâm OSM + độ rộng theo thẻ `width`/`lanes`
+  (thiếu thì theo cấp đường), vỉa hè + dải phân cách cho đường lớn,
+  cầu nâng mặt cầu + trụ + trụ tháp/dây văng cho cầu có tên
+  (Sài Gòn, Thủ Thiêm, Ba Son...), nhà đúng footprint OSM đùn theo
+  chiều cao, sông/kênh/công viên đúng đa giác, tuyến metro/cầu cạn
+  đúng tuyến. Gộp 9 mesh (+9 draw calls); ước tính tam giác lớp OSM
+  ~0,62 triệu desktop / ~0,31 triệu mobile sau LOD (chưa đo runtime).
+  LOD điện thoại bỏ nhà nhỏ xa + đường nhỏ xa (`?city=low|high` ghi đè).
+- Vùng gần ga dựng tay (ga, Vinhomes, Saigon Pearl, The Manor, Pearl
+  Plaza, bờ sông) giữ nguyên; nhà/đường OSM trong hình chữ nhật
+  x[-300,430] z[-570,370] bị loại để không chồng lấn (412 nhà bị loại
+  vì vùng này). Hệ quả: mạng đường thật nối vào đường gần ga dựng tay
+  ở rìa vùng này, có thể lệch vài mét tại điểm nối.
+
+### Mức chính xác trung thực
+
+- **Khớp OSM 1:1**: vị trí/tuyến đường, footprint nhà, hình sông/kênh/
+  công viên trong sai số của chính dữ liệu OSM (thường vài mét) +
+  lượng tử hoá 0,5 m + đơn giản hoá đường cong 1–3 m.
+- **Vẫn suy đoán**: chiều cao nhà — chỉ 247 nhà có thẻ `height` và 797
+  nhà có `building:levels`, còn **36.465/37.509 nhà (97%) suy chiều cao**
+  theo loại nhà + diện tích; độ rộng đường khi thiếu thẻ; màu tường/mái;
+  vị trí cây trong công viên; cao độ mặt cầu.
+- **Thiếu dữ liệu**: nhà chưa được vẽ trên OSM thì không có trong cảnh;
+  hẻm nhỏ có thể thiếu; nhà trong vùng gần ga là bản dựng tay cũ,
+  vị trí nén tương đối nên không khớp tuyệt đối với lớp OSM ở rìa.
+- Đối chiếu Google Maps (tham chiếu vị trí, không chép ảnh): các tuyến
+  Võ Nguyên Giáp, Điện Biên Phủ, Nguyễn Hữu Cảnh, Xa lộ Hà Nội,
+  Mai Chí Thọ, đường Thảo Điền và cầu Sài Gòn/Thủ Thiêm/Ba Son nằm đúng
+  vị trí tương đối theo dữ liệu OSM; chưa soi mắt runtime trên máy GPU
+  thật để đối chiếu từng điểm nối.
+
+## 8. Chuẩn hoá theo lớp bán kính + mặt đất/mật độ gần ga (19/12/2026)
+
+Phương pháp anh Thành chốt: chuẩn hoá từ trung tâm ga Tân Cảng ra dần
+theo lớp bán kính, chụp cắt lớp bản đồ/vệ tinh tham chiếu từng lớp rồi
+tái tạo, QA kỹ từng lớp trước khi mở rộng tiếp. Ảnh vệ tinh chỉ là tham
+chiếu; không chép ảnh Google vào sản phẩm, mặt đất và nhà lấp đầy dựng
+procedural từ dữ liệu OSM thật (footprint/đường hẻm/công viên).
+
+- **Lớp 0–300 m (ưu tiên đợt này):** trước đây nhà/đường OSM trong hình
+  chữ nhật dựng tay x[-300,430] z[-570,370] bị loại hết nên khu Tân Cảng
+  bắc ga trống trơn trên nền cát. Nay `scripts/osm_near_build.py` lấy
+  lại dữ liệu OSM thật trong vùng này, trừ các hình chữ nhật loại trừ
+  quanh ga, cầu cạn, Điện Biên Phủ/Cầu Sài Gòn, Nguyễn Hữu Cảnh, dãy
+  nhà phố dựng tay, Vinhomes/Landmark 81, Pearl Plaza, Saigon Pearl,
+  The Manor và lòng sông: **161 footprint nhà thật + 182 đoạn đường
+  hẻm/đường nhỏ thật + 13 đa giác cây xanh** (`public/data/osm-near.json.gz`,
+  7 KB nén). OSM chỉ gắn thẻ ~160 nhà trong vùng trong khi vệ tinh cho
+  thấy nhà phố dày đặc, nên lấp thêm nhà phố procedural theo mạng hẻm
+  thật (tránh footprint/đường thật bằng spatial hash, tránh vùng loại
+  trừ và sông): tối đa 1.900 nhà desktop / 850 điện thoại, mái đủ tông
+  đỏ/xám/xanh/be như vệ tinh, cây sân nhà rải kèm. Mức chuẩn: tuyến
+  hẻm và 161 nhà thật khớp OSM; nhà lấp đầy đúng mật độ/tông màu khu
+  dân cư nhưng vị trí từng căn là procedural, chưa khớp từng nhà trên
+  vệ tinh.
+- **Mặt đất mọi lớp:** bỏ đĩa cát một màu. Nền đô thị ô màu theo khu
+  (bê tông ấm, sân xám, ô xanh, đất trống): ô 16 m trong 700 m, ô 64 m
+  (điện thoại 96 m) tới 5,25 km; sân nhà (apron) quanh footprint trong
+  1,4 km; vỉa hè/dải phân cách đường lớn đã có từ đợt OSM. Không thêm
+  draw call (gộp chung mesh mặt đất/nhà/cây sẵn có), ước tính cộng
+  ~93 nghìn tam giác desktop / ~45 nghìn điện thoại, chưa đo runtime.
+- **Lớp 300 m–1 km:** nhà/đường OSM thật đã có từ đợt 5 km; đợt này
+  thêm ô nền 16 m tới 700 m, sân nhà tới 1,4 km, một dải nhà lấp đầy
+  phía tây tới ~700 m. Còn xấp xỉ: chiều cao nhà suy đoán, nhà chưa vẽ
+  trên OSM vẫn thiếu ngoài dải lấp đầy.
+- **Lớp 1–3 km và 3–5 km:** giữ nguyên dữ liệu OSM thật đợt trước, chỉ
+  đổi nền ô màu và mái đa tông. Chưa QA từng lớp theo vệ tinh; chiều
+  cao/màu mái vẫn suy đoán, LOD điện thoại bỏ nhà/đường nhỏ xa.
+
+Giới hạn: chưa soi mắt runtime trên máy GPU thật; điểm nối nhà lấp đầy
+với dãy nhà phố dựng tay và mép Vinhomes/Pearl Plaza cần anh chụp toàn
+cảnh 0–300 m đối chiếu vệ tinh để QA lớp đầu trước khi chuẩn hoá tiếp
+lớp 300 m–1 km.

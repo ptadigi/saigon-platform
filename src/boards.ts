@@ -8,7 +8,7 @@ import {
 } from './schedule'
 import type { TrainStatus } from './train'
 
-// Live LED departure boards (PID on ke 2/3 + concourse clocks). Canvas
+// Live LED departure boards (PID on ke 2/3 + wide concourse PIDs). Canvas
 // textures are redrawn only when the displayed content changes (scene
 // minute or train phase), never per frame. Materials keep noAtlas so the
 // batcher merges board meshes by material without baking the canvas into
@@ -17,8 +17,9 @@ import type { TrainStatus } from './train'
 type StatusFn = (dir: Direction) => TrainStatus
 
 interface Board {
-  kind: 'pid' | 'clock'
+  kind: 'pid' | 'concourse'
   dir?: Direction
+  flip?: boolean
   canvas: HTMLCanvasElement
   texture: T.CanvasTexture
   lastKey: string
@@ -26,13 +27,26 @@ interface Board {
 
 const boards: Board[] = []
 
-function makeBoardMaterial(kind: Board['kind'], dir: Direction | undefined, w: number, h: number, glow: number, live: boolean) {
+// Canvas supersampling: the PID face is 2.15m wide, so a 1024px canvas
+// is ~2.1mm/texel — at platform viewing distance the yellow LED text
+// magnifies past 1:1 and its edges stair-step (19/12 screenshot).
+// Drawing the same design coordinates at 2x (ctx transform in
+// drawBoard) gives the texture filter real texels to reconstruct
+// from; mipmaps + 16x anisotropy keep it stable at grazing angles
+// down the platform instead of shimmering. Upload cost is one
+// 2048x560 canvas per content change (once a scene minute), trivial.
+const BOARD_SS = 2
+
+function makeBoardMaterial(kind: Board['kind'], dir: Direction | undefined, w: number, h: number, glow: number, live: boolean, flip = false) {
   const canvas = document.createElement('canvas')
-  canvas.width = w
-  canvas.height = h
+  canvas.width = w * BOARD_SS
+  canvas.height = h * BOARD_SS
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
-  texture.anisotropy = 8
+  texture.anisotropy = 16
+  texture.generateMipmaps = true
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.magFilter = T.LinearFilter
   const mat = new T.MeshStandardMaterial({
     map: texture,
     emissiveMap: texture,
@@ -43,23 +57,29 @@ function makeBoardMaterial(kind: Board['kind'], dir: Direction | undefined, w: n
   })
   mat.userData.screen = true
   mat.userData.noAtlas = true
-  const board: Board = { kind, dir, canvas, texture, lastKey: '' }
+  const board: Board = { kind, dir, flip, canvas, texture, lastKey: '' }
   drawBoard(board, 17 * 60 + 26, () => ({ phase: 'idle', departureAt: -Infinity, doorOpen: 0 }))
   if (live) boards.push(board)
   return mat
 }
 
 export function pidBoardMaterial(dir: Direction, live: boolean) {
-  return makeBoardMaterial('pid', dir, 1024, 280, 1.45, live)
+  // Glow trimmed 1.45 -> 1.15: at 1.45 the yellow/green LED text sits
+  // well above 1.0 HDR against a near-black panel, and that extreme
+  // contrast is what TAA variance clipping rejects every jitter step,
+  // so letter edges crawled. 1.15 still reads as a lit LED board in
+  // daylight (screen gain floor 0.88 in materials.ts) with far less
+  // temporal rejection.
+  return makeBoardMaterial('pid', dir, 1024, 280, 1.15, live)
 }
 
-export function clockBoardMaterial(live: boolean) {
-  return makeBoardMaterial('clock', undefined, 512, 192, 1.55, live)
-}
-
-const DEST: Record<Direction, { header: string; row: string }> = {
-  benThanh: { header: 'HƯỚNG BẾN THÀNH  ·  TO BEN THANH', row: 'Ga Bến Thành' },
-  suoiTien: { header: 'HƯỚNG BẾN XE SUỐI TIÊN  ·  TO SUOI TIEN', row: 'BX Suối Tiên' }
+// Wide concourse PID photographed under the blue Gate sign (owner's
+// 09/2026 Google Maps photo; V24-07): one black/orange board per gate
+// line showing platform 2 Ben Thanh on the left, the clock in the
+// middle and platform 3 Suoi Tien Terminal on the right. The flip
+// variant swaps the halves so the back face reads correctly too.
+export function concourseBoardMaterial(live: boolean, flip = false) {
+  return makeBoardMaterial('concourse', undefined, 1600, 200, 1.15, live, flip)
 }
 
 function statusText(dep: Departure, now: number): string {
@@ -94,74 +114,88 @@ function pidRows(dir: Direction, now: number, status: StatusFn): { dep: Departur
 }
 
 function drawPid(ctx: CanvasRenderingContext2D, dir: Direction, now: number, status: StatusFn) {
+  // Real platform PID (W-07/W-11): black panel, orange LED text, big
+  // platform number at the left, two destination/time rows and the
+  // clock at the right — no blue header.
   const rows = pidRows(dir, now, status)
-  ctx.fillStyle = '#0b1116'
+  ctx.fillStyle = '#050505'
   ctx.fillRect(0, 0, 1024, 280)
-  ctx.fillStyle = '#0077c8'
-  ctx.fillRect(0, 0, 1024, 58)
-  ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 28px "DejaVu Sans", sans-serif'
   ctx.textBaseline = 'middle'
-  ctx.textAlign = 'left'
-  ctx.fillText(DEST[dir].header, 28, 30)
-  ctx.textAlign = 'right'
-  ctx.font = 'bold 28px ui-monospace, Consolas, monospace'
-  ctx.fillText(formatMinuteOfDay(now), 994, 30)
-
-  rows.forEach((row, i) => {
-    const y = i === 0 ? 128 : 214
-    ctx.textAlign = 'left'
-    ctx.fillStyle = i === 0 ? '#fbbf24' : '#cbd5e1'
-    ctx.font = `bold ${i === 0 ? 46 : 34}px "DejaVu Sans", sans-serif`
-    ctx.fillText(`0${i + 1}  L1  ${DEST[dir].row}`, 32, y)
-    ctx.textAlign = 'right'
-    ctx.fillStyle = i === 0 ? '#4ade80' : '#94a3b8'
-    ctx.font = `bold ${i === 0 ? 44 : 34}px "DejaVu Sans", sans-serif`
-    ctx.fillText(row.text, 990, y)
-  })
-
-  // LED dot-matrix grille
-  ctx.fillStyle = 'rgba(2, 6, 14, 0.45)'
-  for (let x = 0; x < 1024; x += 5) ctx.fillRect(x, 60, 1.5, 220)
-  for (let y = 60; y < 280; y += 5) ctx.fillRect(0, y, 1024, 1.5)
-}
-
-function nextSummary(dir: Direction, now: number, status: StatusFn): string {
-  const st = status(dir)
-  if (st.phase === 'dwelling') return 'đang đón khách'
-  if (st.phase === 'arriving') return 'tàu đang vào ga'
-  const dep = nextDepartures(dir, now, 1, sceneDayTypeAt)[0]
-  return dep.dayOffset > 0 ? `ngày mai ${formatMinuteOfDay(dep.minuteOfDay)}` : formatMinuteOfDay(dep.minuteOfDay)
-}
-
-function drawClock(ctx: CanvasRenderingContext2D, now: number, status: StatusFn) {
-  ctx.fillStyle = '#090d12'
-  ctx.fillRect(0, 0, 512, 192)
-  ctx.fillStyle = '#0077c8'
-  ctx.fillRect(0, 0, 512, 42)
-  ctx.fillStyle = '#f8fafc'
-  ctx.font = 'bold 20px "DejaVu Sans", sans-serif'
   ctx.textAlign = 'center'
+  ctx.fillStyle = '#e5e7eb'
+  ctx.font = 'bold 120px "DejaVu Sans", sans-serif'
+  ctx.fillText(dir === 'benThanh' ? '2' : '3', 62, 142)
+  rows.forEach((row, i) => {
+    const y = i === 0 ? 82 : 198
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#fb923c'
+    ctx.font = 'bold 62px "DejaVu Sans", sans-serif'
+    ctx.fillText(dir === 'benThanh' ? 'Bến Thành' : 'Bến xe Suối Tiên', 140, y)
+    ctx.textAlign = 'right'
+    ctx.font = 'bold 58px ui-monospace, Consolas, monospace'
+    const serving = status(dir).phase !== 'idle' && i === 0
+    ctx.fillText(serving ? row.text : formatMinuteOfDay(row.dep.minuteOfDay), 800, y)
+  })
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#fdba74'
+  ctx.font = 'bold 54px ui-monospace, Consolas, monospace'
+  ctx.fillText(formatMinuteOfDay(now), 918, 140)
+  ledGrille(ctx, 1024, 280)
+}
+
+function ledGrille(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  // LED dot-matrix grille — kept very subtle. At alpha 0.45 with a
+  // 5px pitch the grille period lands at ~2-3 screen pixels from
+  // normal viewing distance, which is exactly the moire/crawl band.
+  // Alpha 0.13 keeps a hint of LED texture up close while the mip
+  // chain averages it away cleanly at distance.
+  ctx.fillStyle = 'rgba(2, 6, 14, 0.13)'
+  for (let x = 0; x < w; x += 5) ctx.fillRect(x, 0, 1.2, h)
+  for (let y = 0; y < h; y += 5) ctx.fillRect(0, y, w, 1.2)
+}
+
+function drawConcourse(ctx: CanvasRenderingContext2D, now: number, status: StatusFn, flip: boolean) {
+  // 1600x200 design matching the photographed board: "2 Ben Thanh
+  // HH:MM / HH:MM | clock | Suoi Tien Terminal HH:MM / HH:MM 3".
+  ctx.fillStyle = '#050505'
+  ctx.fillRect(0, 0, 1600, 200)
   ctx.textBaseline = 'middle'
-  ctx.fillText('HURC1  ·  L1-05 GA TÂN CẢNG', 256, 21)
-
-  ctx.fillStyle = '#38bdf8'
-  ctx.font = 'bold 72px ui-monospace, Consolas, monospace'
-  ctx.fillText(formatMinuteOfDay(now), 256, 102)
-
-  ctx.fillStyle = '#94a3b8'
-  ctx.font = 'bold 19px "DejaVu Sans", sans-serif'
-  ctx.fillText(
-    `Bến Thành ${nextSummary('benThanh', now, status)}  ·  Suối Tiên ${nextSummary('suoiTien', now, status)}`,
-    256,
-    164
-  )
+  const half = (dir: Direction, x0: number, numAtLeft: boolean) => {
+    const rows = pidRows(dir, now, status)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#e5e7eb'
+    ctx.font = 'bold 104px "DejaVu Sans", sans-serif'
+    ctx.fillText(dir === 'benThanh' ? '2' : '3', numAtLeft ? x0 + 52 : x0 + 668, 102)
+    rows.forEach((row, i) => {
+      const y = i === 0 ? 56 : 144
+      ctx.fillStyle = '#fb923c'
+      ctx.font = 'bold 46px "DejaVu Sans", sans-serif'
+      ctx.textAlign = 'left'
+      ctx.fillText(dir === 'benThanh' ? 'Ben Thanh' : 'Suoi Tien Terminal', x0 + (numAtLeft ? 118 : 24), y)
+      ctx.textAlign = 'right'
+      ctx.font = 'bold 46px ui-monospace, Consolas, monospace'
+      const serving = status(dir).phase !== 'idle' && i === 0
+      ctx.fillText(serving ? row.text : formatMinuteOfDay(row.dep.minuteOfDay), x0 + (numAtLeft ? 696 : 602), y)
+    })
+  }
+  if (!flip) {
+    half('benThanh', 0, true)
+    half('suoiTien', 880, false)
+  } else {
+    half('suoiTien', 0, true)
+    half('benThanh', 880, false)
+  }
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#fdba74'
+  ctx.font = 'bold 52px ui-monospace, Consolas, monospace'
+  ctx.fillText(formatMinuteOfDay(now), 800, 100)
+  ledGrille(ctx, 1600, 200)
 }
 
 function boardKey(board: Board, now: number, status: StatusFn): string {
   const minute = Math.floor(now)
-  if (board.kind === 'clock') {
-    return `clock|${minute}|${status('benThanh').phase}|${status('suoiTien').phase}`
+  if (board.kind === 'concourse') {
+    return `${board.kind}|${minute}|${status('benThanh').phase}|${status('suoiTien').phase}|${status('benThanh').departureAt}|${status('suoiTien').departureAt}`
   }
   const st = status(board.dir!)
   return `pid|${board.dir}|${minute}|${st.phase}|${st.departureAt}`
@@ -169,8 +203,11 @@ function boardKey(board: Board, now: number, status: StatusFn): string {
 
 function drawBoard(board: Board, now: number, status: StatusFn) {
   const ctx = board.canvas.getContext('2d')!
+  // Design coordinates stay 1024x280 / 1600x200; the canvas backing
+  // store is BOARD_SS times larger (see makeBoardMaterial).
+  ctx.setTransform(BOARD_SS, 0, 0, BOARD_SS, 0, 0)
   if (board.kind === 'pid') drawPid(ctx, board.dir!, now, status)
-  else drawClock(ctx, now, status)
+  else drawConcourse(ctx, now, status, board.flip ?? false)
   board.texture.needsUpdate = true
   board.lastKey = boardKey(board, now, status)
 }

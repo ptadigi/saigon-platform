@@ -2,7 +2,7 @@ Character models in this directory:
   man-casual.glb, man-hoodie.glb, man-business.glb
     from "Ultimate Modular Men Pack" by Quaternius
     https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
-  woman-casual.glb, woman-dress.glb, woman-punk.glb
+  woman-casual.glb, woman-dress.glb
     from "Ultimate Modular Women Pack" by Quaternius
     https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
 Author site: https://quaternius.com

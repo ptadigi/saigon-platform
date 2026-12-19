@@ -4,6 +4,7 @@ import { type TimeOfDay, currentTimeOfDay } from './daylight'
 import { isMobile } from './device'
 import {
   BOARDING,
+  DOOR_PASS_OPEN,
   OVERVIEW_VIEW,
   TELEPORT_SPOTS,
   TRAIN_DOOR_ZS,
@@ -11,10 +12,11 @@ import {
   type TrainNavState,
   type ZoneSpotId,
   resolveWalkStep,
+  slopeGradeAt,
   trainInteriorAt
 } from './nav'
 import { collapse, reveal, transit, tremor } from './transit'
-import { splash, waterMargin } from './waterline'
+import { puddleWetFraction, splash } from './waterline'
 
 // --- Coordinator wiring (main.ts) -------------------------------------------
 // Each frame, after train.update() + living() and before walk.step():
@@ -247,16 +249,24 @@ export function walker(
     tilt = clamp(tilt - clamp(dy, -350, 350) * 0.00192, -1.4, 1.4)
   }
 
+  // Tell interact.ts the visitor body is being relocated by something
+  // other than walking (teleport button/key, overview, restart), so a
+  // sitting / lift / panel / escalator session cannot keep overriding
+  // the camera from the old spot or yank the visitor back to it.
+  // kind 'overview': interact settles the session into a standing pose
+  // that becomes the overview return pose. kind 'teleport': the walker
+  // has already moved; interact just drops the session.
+  function dispatchRelocate(kind: 'teleport' | 'overview') {
+    window.dispatchEvent(new CustomEvent('visitor-relocate', { detail: { kind } }))
+  }
+
   function enterOverview() {
     if (overview) return
     // Step off a departing/dwelling train first: the return pose is the
     // platform beside the boarding door, never a moving train interior.
     if (aboard) returnToPlatform()
     clearBoarding()
-    // If seated on a bench, stand up through interact.ts's own key path
-    // (it owns the camera while seated); harmless when not seated.
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))
-    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))
+    dispatchRelocate('overview')
     overview = true
     overviewSince = performance.now()
     ovAz = ovAzCur = OVERVIEW_VIEW.azimuth
@@ -320,6 +330,7 @@ export function walker(
       return
     }
     if (transit.future && spotId === 'street') return
+    dispatchRelocate('teleport')
     if (overview) {
       overview = false
       pinchPointerId = null
@@ -656,6 +667,33 @@ export function walker(
     ui.syncZone?.(x, z, floorY)
   }
 
+  // Position-only sync for interact.ts sessions that own the camera
+  // (elevator cabin): keeps the walker body, realtime pose and NPC
+  // steering at the cabin instead of wherever the visitor boarded,
+  // without touching look direction or velocity.
+  ;(window as unknown as { __syncPose?: (x: number, z: number, floor?: number) => void }).__syncPose = (
+    x: number,
+    z: number,
+    newFloor?: number
+  ) => {
+    pos.set(x, z)
+    last.copy(pos)
+    if (typeof newFloor === 'number') floorY = smoothFloorY = newFloor
+  }
+
+  // Small positional nudge that preserves velocity/input: escalator
+  // carry in interact.ts adds its belt motion on top of whatever the
+  // visitor is doing (standing, walking with or against the belt)
+  // instead of resetting the pose every frame and eating their input.
+  ;(window as unknown as { __nudgePose?: (dx: number, dz: number) => void }).__nudgePose = (
+    dx: number,
+    dz: number
+  ) => {
+    pos.x += dx
+    pos.y += dz
+    last.copy(pos)
+  }
+
   // Mirror of train.ts motion constants (ARRIVE/DEPART 8s, 190m approach,
   // smootherstep easing) used only when the coordinator does not supply
   // offsetZ. Phase-clock alignment matches stepDirectionTrain: the frame a
@@ -695,11 +733,13 @@ export function walker(
 
     if (aboard) {
       const rt = sideRuntime[aboard]
-      // Ride along: carry the visitor with the departing train body. A
-      // discontinuous offset jump means the train was resynced away; do
-      // not yank the camera with it, the fade below handles the return.
+      // Ride along: carry the visitor with the departing train body. The
+      // train peaks at ~44.5 m/s, so at a 72ms frame the body legitimately
+      // moves ~3.2m; only a jump beyond what the train can travel in dt
+      // (a resync teleporting it away) must not yank the camera — the
+      // fade below handles that return instead.
       const dz = rt.offsetZ - aboardOffsetZ
-      if (Math.abs(dz) < 2) pos.y += dz
+      if (Math.abs(dz) <= 46 * dt + 0.05) pos.y += dz
       aboardOffsetZ = rt.offsetZ
       const phase = aboard === 'a' ? trainState.benThanh.phase : trainState.suoiTien.phase
       if (fadePhase === 'none' && (phase === 'idle' || (phase === 'departing' && rt.t >= 2.6))) {
@@ -754,7 +794,7 @@ export function walker(
     if (Math.abs(floorY) < 0.8) {
       for (const side of ['a', 'b'] as const) {
         const state = side === 'a' ? trainState.benThanh : trainState.suoiTien
-        if (state.phase !== 'dwelling' || state.doorOpen <= 0.55) continue
+        if (state.phase !== 'dwelling' || state.doorOpen < DOOR_PASS_OPEN) continue
         const g = BOARDING[side]
         const fromPsd = g.platformDir * (pos.x - g.psdX)
         if (fromPsd < 0 || fromPsd > 1.7) continue
@@ -868,7 +908,16 @@ export function walker(
       trainState = state
     },
     isAboard: () => aboard,
-    step(dt: number, t: number) {
+    step(dtRaw: number, t: number) {
+      // Clamp the physics dt: main.ts already caps at 72ms, but a hitch
+      // or a hidden-tab resume must not turn into a multi-metre stride
+      // (nav substeps stop tunneling either way; this keeps velocity,
+      // head-bob and train carry sane). No jump: this is a station
+      // visitor, and every edge that could be fallen from is railed,
+      // glazed or zone-clamped, so there is no free-fall state to model;
+      // step-downs are capped by nav MAX_STEP_Y and smoothed below.
+      const dt = clamp(dtRaw, 0, 0.1)
+      if (dt <= 0) return weight
       if (overview) { lastSpeed = 0; return stepOverview(dt) }
       const time = transit.seconds
       move(850 * dt * (down('ArrowRight') - down('ArrowLeft')), 620 * dt * (down('ArrowDown') - down('ArrowUp')))
@@ -880,7 +929,12 @@ export function walker(
       pitch = damp(pitch, tilt, 25, dt)
       crouch = damp(crouch, Math.max(down('KeyC'), crouchToggle ? 1 : 0), 10, dt)
       const fast = down('ShiftLeft') || down('ShiftRight') || stickMag > 0.85
-      const pace = (fast ? 3.5 : 1.9) * (1 - crouch * 0.56)
+      // Pace: brisk walk 1.9, jog 3.5 on the flat. Crouching caps at a
+      // shuffle even with Shift held, and stairs/escalators (grade ~0.45,
+      // street stairs ~0.62) slow the horizontal pace to a climb.
+      const grade = slopeGradeAt(pos.x, pos.y, floorY, transit.future)
+      let pace = ((fast ? 3.5 : 1.9) * (1 - crouch * 0.56)) / (1 + 1.4 * grade)
+      if (crouch > 0.5) pace = Math.min(pace, 1.1)
       const moveScale = Math.min(1, Math.hypot(strafe, forward))
       const sin = Math.sin(yaw)
       const cos = Math.cos(yaw)
@@ -935,7 +989,7 @@ export function walker(
         const fx = pos.x + side * cos - 0.17 * sin
         const fz = pos.y - side * sin - 0.17 * cos
         const onUpperPlat = Math.abs(floorY) < 0.8
-        const wet = transit.age.value > 0.5 && onUpperPlat ? T.MathUtils.smoothstep(waterMargin(fx, fz), 0, 0.21) : 0
+        const wet = transit.age.value > 0.5 && onUpperPlat ? puddleWetFraction(fx, fz) : 0
         if (wet > 0) splash(fx, fz, t)
         audio.step(speed, Math.abs(pos.x) > 2.95, wet)
       }

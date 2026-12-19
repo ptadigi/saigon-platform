@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clockBoardMaterial, pidBoardMaterial } from './boards'
+import { concourseBoardMaterial, pidBoardMaterial } from './boards'
 import { blockAt } from './nav'
 import { block, box, label, paint, rod, signFaceDepth, slab } from './parts'
 import { photoTexture, posterTexture } from './textures'
@@ -12,8 +12,14 @@ const blackTrim = paint(0x14181c, 0.65, 0.35)
 const metroBlue = paint(0x0077c8, 0.4, 0.2)
 const redFire = paint(0xdc2626, 0.38, 0.25)
 const whiteShell = paint(0xf1f5f9, 0.42, 0.14)
-// Real AFC cabinets / TVM bodies are bright yellow with green+red side stripes (V24-08/09)
+// TVM bodies keep the bright-yellow livery (V24-08/09). AFC gate cabinets
+// are brushed stainless per the owner's 2026 reference photo (19/12/2026):
+// grey inox body, dark top deck, red X / green arrow LEDs, card readers.
 const afcYellow = paint(0xf5b301, 0.38, 0.12)
+const afcInox = paint(0xb9c0c6, 0.34, 0.82)
+afcInox.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.4, normal: 0.25 } }
+const afcInoxEnd = paint(0x9aa3ab, 0.4, 0.78)
+afcInoxEnd.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.4, normal: 0.25 } }
 const afcStripeGreen = paint(0x1a9e4b, 0.42, 0.1)
 // Standing station-name boards: deep navy posts/frame (V24-05, W-04)
 const signNavy = paint(0x0b2a6b, 0.45, 0.2)
@@ -40,7 +46,7 @@ afcRedLed.userData = { alwaysLit: true }
 // build functions: module scope runs before preloadTextures(), so a
 // top-level photoTexture() call would always miss and fall back.
 function photoMat(
-  name: 'afc_side' | 'afc_front' | 'info_counter' | 'gate_sign',
+  name: 'info_counter' | 'gate_sign',
   fallback: number,
   roughness: number,
   metalness: number,
@@ -61,10 +67,6 @@ function photoMat(
   m.userData = { noAtlas: true }
   return m
 }
-let afcSideMatCache: T.MeshStandardMaterial | null = null
-const afcSideMat = () => (afcSideMatCache ??= photoMat('afc_side', 0xf5b301, 0.38, 0.12))
-let afcFrontMatCache: T.MeshStandardMaterial | null = null
-const afcFrontMat = () => (afcFrontMatCache ??= photoMat('afc_front', 0xf5b301, 0.38, 0.12))
 let infoCounterMatCache: T.MeshStandardMaterial | null = null
 const infoCounterMat = () => (infoCounterMatCache ??= photoMat('info_counter', 0xcfd5da, 0.3, 0.72))
 let gateSignMatCache: T.MeshStandardMaterial | null = null
@@ -93,8 +95,36 @@ function group(parent: T.Object3D, x: number, y: number, z: number, ry = 0) {
   return g
 }
 
+// Suspended platform signs are read from a few metres away and fill a
+// large part of the frame (19/12 screenshot: station sign + yellow
+// exit board behind the PID), where a 1024px canvas over a ~2.45m
+// board magnifies past 1:1 and letter edges stair-step. Draw the
+// same design coordinates at 2x and raise anisotropy to 16 so the
+// mip chain stays stable at grazing angles down the platform.
+// parts.label() itself is shared with small labels, so the boost
+// lives here for the big suspended signs only.
+function label2x(
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+  glow = 0
+) {
+  const m = label(width * 2, height * 2, ctx => {
+    ctx.scale(2, 2)
+    draw(ctx)
+  }, glow)
+  if (m.map) {
+    m.map.anisotropy = 16
+    m.map.generateMipmaps = true
+    m.map.minFilter = T.LinearMipmapLinearFilter
+    m.map.magFilter = T.LinearFilter
+    m.map.needsUpdate = true
+  }
+  return m
+}
+
 function stationSignMat(trackNum: 1 | 2 | 3 | 4, destVi: string, destEn: string, prevStation: string, nextStation: string) {
-  return label(1024, 300, ctx => {
+  return label2x(1024, 300, ctx => {
     ctx.fillStyle = '#f8fafc'
     ctx.fillRect(0, 0, 1024, 300)
     ctx.fillStyle = '#0077c8'
@@ -143,7 +173,7 @@ function stationSignMat(trackNum: 1 | 2 | 3 | 4, destVi: string, destEn: string,
 // Outer platforms 1 & 4 are not in service (reserved for Metro Line 5); only the
 // inner platforms 2 (Ben Thanh) and 3 (Suoi Tien) operate. See docs/KIEM_CHUNG_ANH_THAT.md P0-1.
 function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
-  return label(1024, 300, ctx => {
+  return label2x(1024, 300, ctx => {
     ctx.fillStyle = '#e8eaed'
     ctx.fillRect(0, 0, 1024, 300)
     ctx.fillStyle = '#475569'
@@ -196,24 +226,36 @@ function gateSignMat(entry: boolean) {
     const photo = gateSignPhotoMat()
     if (photo) return photo
   }
-  return label(1024, 192, ctx => {
+  return label2x(1024, 192, ctx => {
     ctx.fillStyle = '#2438e8'
     ctx.fillRect(0, 0, 1024, 192)
     ctx.textBaseline = 'middle'
+    // L1-05 station badge at the left end, as photographed 09/2026
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(28, 52, 88, 88)
+    ctx.fillStyle = '#2438e8'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 30px "DejaVu Sans", sans-serif'
+    ctx.fillText('L1', 72, 82)
+    ctx.font = 'bold 36px "DejaVu Sans", sans-serif'
+    ctx.fillText('05', 72, 120)
     if (!entry) {
       ctx.beginPath()
-      ctx.arc(120, 96, 52, 0, Math.PI * 2)
+      ctx.arc(300, 96, 52, 0, Math.PI * 2)
       ctx.fillStyle = '#dc2626'
       ctx.fill()
+      ctx.lineWidth = 6
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
       ctx.fillStyle = '#ffffff'
-      ctx.fillRect(84, 84, 72, 24)
+      ctx.fillRect(264, 84, 72, 24)
     }
     ctx.fillStyle = '#ffffff'
     ctx.textAlign = 'center'
-    ctx.font = 'bold 64px "DejaVu Sans", sans-serif'
-    ctx.fillText(entry ? 'Cửa vào' : 'Cấm vào', 512, 72)
-    ctx.font = 'bold 40px "DejaVu Sans", sans-serif'
-    ctx.fillText(entry ? 'Gate' : 'No Entry', 512, 142)
+    ctx.font = 'bold 68px "DejaVu Sans", sans-serif'
+    ctx.fillText(entry ? 'Cửa vào' : 'Cấm vào', entry ? 560 : 620, 70)
+    ctx.font = 'bold 42px "DejaVu Sans", sans-serif'
+    ctx.fillText(entry ? 'Gate' : 'No Entry', entry ? 560 : 620, 140)
   }, 0.9)
 }
 
@@ -228,7 +270,7 @@ function stationNameBoardMat(
   rightCode: string,
   nextSide: -1 | 1
 ) {
-  return label(1024, 420, ctx => {
+  return label2x(1024, 420, ctx => {
     ctx.fillStyle = '#0b2a6b'
     ctx.fillRect(0, 0, 1024, 420)
     ctx.textBaseline = 'middle'
@@ -334,7 +376,7 @@ function infoCounterSignMat() {
 
 // Real platform exit signs are plain yellow boards with black text (V24-04)
 function exitBoardMat() {
-  return label(1024, 240, ctx => {
+  return label2x(1024, 240, ctx => {
     ctx.fillStyle = '#f7c948'
     ctx.fillRect(0, 0, 1024, 240)
     ctx.fillStyle = '#111827'
@@ -498,20 +540,6 @@ function suspendBoard(
   const f = box(g, frontMat, 0, 0, 0.075, w, h, 0.01)
   Object.assign(f.material, signFaceDepth)
   const b = box(g, backMat, 0, 0, -0.075, w, h, 0.01, 0, Math.PI, 0)
-  Object.assign(b.material, signFaceDepth)
-}
-
-function digitalClock(parent: T.Group, x: number, y: number, z: number, worldX: number, clockMat: T.Material) {
-  const g = group(parent, x, y, z)
-  const hangH = Math.max(0.5, lowerArchY(worldX) - y)
-  box(g, darkFrame, 0, 0, 0, 1.38, 0.52, 0.16)
-  box(g, inox, 0, 0.27, 0, 1.42, 0.03, 0.18)
-  for (const sx of [-0.45, 0.45]) {
-    rod(g, inox, sx, 0.27, 0, sx, hangH, 0, 0.02, 6)
-  }
-  const f = box(g, clockMat, 0, 0, 0.085, 1.28, 0.44, 0.01)
-  Object.assign(f.material, signFaceDepth)
-  const b = box(g, clockMat, 0, 0, -0.085, 1.28, 0.44, 0.01, 0, Math.PI, 0)
   Object.assign(b.material, signFaceDepth)
 }
 
@@ -797,16 +825,16 @@ function buildAFCGateBank(parent: T.Group, zGate: number, gateEntryMat: T.Materi
     const cx = cabXs[i]
     blockAt(cx, zGate, 0.24, 1.52, -5.4, -3.8)
     const g = group(parent, cx, 0, zGate)
-    // Bright-yellow cabinet (V24-08): photographed side face carries the
-    // green-over-red stripes and panel seams at their real height, so the
-    // old geometry stripe boxes are gone (they would double the stripes).
-    // Slab UVs show the side texture on both flanks (mirrored, no text);
-    // thin end panels carry the photographed end face on both ends, each
-    // viewed from outside, so nothing reads reversed.
-    slab(g, afcSideMat(), 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
+    // Brushed-stainless cabinet per the 2026 reference photo: inox body
+    // with metal PBR grain, slightly darker end panels, dark top deck and
+    // plinth below. The yellow photo textures (afc_side/afc_front, V24-08)
+    // are retired from the gates; interaction/collision anchors unchanged.
+    slab(g, afcInox, 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
     for (const endZ of [-0.743, 0.743]) {
-      box(g, afcFrontMat(), 0, 0.52, endZ, 0.22, 1.04, 0.006)
+      box(g, afcInoxEnd, 0, 0.52, endZ, 0.22, 1.04, 0.006)
     }
+    // Dark top deck strip running the cabinet length, as photographed
+    box(g, blackTrim, 0, 1.045, 0, 0.2, 0.015, 1.4)
     box(g, blackTrim, 0, 0.05, 0, 0.23, 0.1, 1.5)
     box(g, blackTrim, 0, 1.0, 0, 0.23, 0.05, 1.44)
 
@@ -834,10 +862,10 @@ function buildAFCGateBank(parent: T.Group, zGate: number, gateEntryMat: T.Materi
   suspendBoard(
     parent,
     -8.4,
-    2.02,
+    2.05,
     zGate,
-    3.6,
-    0.52,
+    6.4,
+    0.72,
     entryOnPlusZ ? gateEntryMat : gateNoEntryMat,
     entryOnPlusZ ? gateNoEntryMat : gateEntryMat,
     2.52
@@ -851,16 +879,125 @@ function buildAFCGateBank(parent: T.Group, zGate: number, gateEntryMat: T.Materi
     const w = x1 - x0
     const mx = (x0 + x1) * 0.5
     box(parent, inox, mx, 0.08, zGate, w, 0.16, 0.1)
-    box(parent, glassClear, mx, 0.64, zGate, w, 0.96, 0.03)
+    // Vertical-bar stainless railing as photographed, not glass screens
     rod(parent, inox, x0, 1.14, zGate, x1, 1.14, zGate, 0.028, 8)
-    for (let px = x0 + 0.5; px <= x1 - 0.5; px += 2.2) {
-      rod(parent, darkFrame, px, 0.16, zGate, px, 1.14, zGate, 0.024, 6)
+    rod(parent, inox, x0, 0.22, zGate, x1, 0.22, zGate, 0.02, 8)
+    for (let px = x0 + 0.28; px <= x1 - 0.2; px += 0.55) {
+      rod(parent, inox, px, 0.16, zGate, px, 1.14, zGate, 0.014, 5)
     }
     blockAt(mx, zGate, w, 0.18, -5.4, -3.8)
   }
 }
 
-function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clockMat: T.Material) {
+
+// Details from the owner's 09/2026 Google Maps concourse photo: fare
+// adjustment corner, platform direction signs inside the paid area,
+// souvenir/admin/technical signage, standing fan, blue staff stools,
+// staff figures and small flags on the gate cabinets.
+function buildConcoursePhotoDetails(conc: T.Group) {
+  const blueSign = (vi: string, en: string) =>
+    label2x(1024, 192, ctx => {
+      ctx.fillStyle = '#2438e8'
+      ctx.fillRect(0, 0, 1024, 192)
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 62px "DejaVu Sans", sans-serif'
+      ctx.fillText(vi, 512, 68)
+      ctx.font = 'bold 40px "DejaVu Sans", sans-serif'
+      ctx.fillText(en, 512, 138)
+    }, 0.85)
+
+  for (const sgn of [-1, 1]) {
+    const zGate = 24.5 * sgn
+    const unpaid = sgn // unpaid hall lies outward of each gate line
+    // Red floor line in front of the gates
+    box(conc, redFire, -8.4, 0.012, zGate + unpaid * 2.2, 7.2, 0.012, 0.09)
+    // Small flags on two cabinets per bank
+    for (const fx of [-10.2, -6.6]) {
+      rod(conc, darkFrame, fx, 1.04, zGate, fx, 1.42, zGate, 0.008, 5)
+      box(conc, redFire, fx + 0.09, 1.34, zGate, 0.18, 0.12, 0.008)
+      box(conc, paint(0xfacc15, 0.4, 0.1), fx + 0.09, 1.34, zGate + 0.006, 0.05, 0.05, 0.004)
+    }
+    // Blue plastic stools + staff figure beside the gate line
+    const stoolBlue = paint(0x2563eb, 0.5, 0.05)
+    for (const sx of [-4.4, -3.7]) {
+      box(conc, stoolBlue, sx, 0.3, zGate + unpaid * 0.9, 0.34, 0.06, 0.34)
+      for (const [lx, lz] of [[-0.13, -0.13], [0.13, -0.13], [-0.13, 0.13], [0.13, 0.13]] as const)
+        box(conc, stoolBlue, sx + lx, 0.14, zGate + unpaid * 0.9 + lz, 0.05, 0.28, 0.05)
+    }
+    // Staff: light-blue shirt, dark trousers, standing at the railing
+    const staff = group(conc, -4.05, 0, zGate + unpaid * 1.7, unpaid > 0 ? Math.PI : 0)
+    const shirt = paint(0xa8c8e8, 0.6, 0.02)
+    const trousers = paint(0x1f2937, 0.65, 0.02)
+    const skin = paint(0xd9a37e, 0.6, 0.02)
+    box(staff, trousers, -0.09, 0.42, 0, 0.13, 0.84, 0.16)
+    box(staff, trousers, 0.09, 0.42, 0, 0.13, 0.84, 0.16)
+    slab(staff, shirt, 0, 1.12, 0, 0.4, 0.58, 0.22, 0.05)
+    box(staff, shirt, -0.27, 1.08, 0, 0.1, 0.52, 0.12, 0.12, 0, 0.1)
+    box(staff, shirt, 0.27, 1.08, 0, 0.1, 0.52, 0.12, 0.12, 0, -0.1)
+    rod(staff, skin, 0, 1.52, 0, 0, 1.68, 0, 0.105, 12)
+    rod(staff, paint(0x1a1512, 0.7, 0.02), 0, 1.62, -0.02, 0, 1.76, -0.02, 0.11, 12)
+    blockAt(-4.05, zGate + unpaid * 1.7, 0.5, 0.5, -5.4, -3.6)
+
+    // Large black standing fan in the unpaid hall near the gates
+    const fan = group(conc, -2.6, 0, zGate + unpaid * 3.1, unpaid > 0 ? Math.PI : 0)
+    rod(fan, blackTrim, 0, 0, 0, 0, 1.05, 0, 0.035, 8)
+    rod(fan, blackTrim, 0, 0.02, 0, 0, 0.08, 0, 0.3, 16)
+    const cage = new T.Mesh(
+      new T.TorusGeometry(0.42, 0.018, 8, 36),
+      blackTrim
+    )
+    cage.position.set(0, 1.35, 0.05)
+    fan.add(cage)
+    for (const r of [0.14, 0.26, 0.36]) {
+      const ring = new T.Mesh(new T.TorusGeometry(r, 0.006, 6, 28), darkFrame)
+      ring.position.set(0, 1.35, 0.055)
+      fan.add(ring)
+    }
+    for (let i = 0; i < 3; i++) {
+      const blade = box(fan, darkFrame, 0, 1.35, 0.02, 0.16, 0.34, 0.012, 0, 0, (i * Math.PI * 2) / 3)
+      blade.position.x = Math.sin((i * Math.PI * 2) / 3) * 0.17
+      blade.position.y = 1.35 + Math.cos((i * Math.PI * 2) / 3) * 0.17
+    }
+    rod(fan, blackTrim, 0, 1.35, -0.08, 0, 1.35, 0.1, 0.07, 12)
+    blockAt(-2.6, zGate + unpaid * 3.1, 0.7, 0.7, -5.4, -3.6)
+
+    // Fare adjustment sign + machine beside the TVM row
+    const fareMat = blueSign('Điều chỉnh giá vé', 'Fare Adjustment')
+    suspendBoard(conc, -19.6, 2.15, 29.2 * sgn, 2.6, 0.5, fareMat, fareMat, 2.52)
+    const fm = group(conc, -19.6, 0, 29.2 * sgn, sgn > 0 ? Math.PI : 0)
+    slab(fm, inox, 0, 0.85, 0, 0.72, 1.7, 0.5, 0.025)
+    box(fm, darkFrame, 0, 1.25, 0.26, 0.5, 0.42, 0.03)
+    box(fm, paint(0x38bdf8, 0.2, 0.1, 1.1), 0, 1.25, 0.28, 0.42, 0.34, 0.01)
+    box(fm, blackTrim, 0, 0.62, 0.26, 0.44, 0.16, 0.03)
+    blockAt(-19.6, 29.2 * sgn, 0.9, 0.7, -5.4, -3.4)
+
+    // Platform direction sign inside the paid area
+    const dirSign = label2x(1024, 160, ctx => {
+      ctx.fillStyle = '#2438e8'
+      ctx.fillRect(0, 0, 1024, 160)
+      ctx.fillStyle = '#ffffff'
+      ctx.textBaseline = 'middle'
+      ctx.font = 'bold 54px "DejaVu Sans", sans-serif'
+      ctx.textAlign = 'left'
+      ctx.fillText('← 1–2  Đi Bến Thành', 36, 80)
+      ctx.textAlign = 'right'
+      ctx.fillText('3–4  Đi Suối Tiên →', 988, 80)
+    }, 0.85)
+    suspendBoard(conc, -8.4, 2.3, zGate - unpaid * 3.4, 4.6, 0.52, dirSign, dirSign, 2.52)
+  }
+
+  // Souvenir counter sign on the north kiosk + admin/technical door signs
+  const souvenir = blueSign('Quầy lưu niệm', 'Souvenir Shop')
+  box(conc, souvenir, 0.92, 2.2, 34.5, 0.02, 0.44, 3.4, 0, -Math.PI / 2, 0)
+  const admin = blueSign('Phòng hành chính', 'Station Office')
+  box(conc, admin, 1.12, 2.2, -34.2, 0.02, 0.44, 2.6, 0, -Math.PI / 2, 0)
+  const tech = blueSign('Phòng kỹ thuật · PCCC', 'Technical · Fire Safety')
+  box(conc, tech, 1.12, 2.2, -28.8, 0.02, 0.44, 2.6, 0, -Math.PI / 2, 0)
+}
+
+function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, concourseMat: T.Material, concourseMatFlip: T.Material) {
   const tvmScreenMat = label(512, 384, ctx => {
     ctx.fillStyle = '#0f172a'
     ctx.fillRect(0, 0, 512, 384)
@@ -898,6 +1035,7 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
   const gateNoEntryMat = gateSignMat(false)
   buildAFCGateBank(conc, -24.5, gateEntryMat, gateNoEntryMat)
   buildAFCGateBank(conc, 24.5, gateEntryMat, gateNoEntryMat)
+  buildConcoursePhotoDetails(conc)
 
   // Round stainless information counter mid-concourse with suspended "?" sign (V24-09).
   // Sits between the two AFC banks at x = -8.4, z = 0, clear of both gate lines.
@@ -1056,14 +1194,18 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
   suspendBoard(conc, -8.4, 2.75, -21.8, 3.8, 0.72, concWayfinding, concWayfinding, 3.22)
   suspendBoard(conc, -8.4, 2.75, 21.8, 3.8, 0.72, concWayfinding, concWayfinding, 3.22)
 
-  // Concourse Digital LED Clocks (screen: true)
+  // Concourse departure PIDs: ONE wide black/orange board per gate
+  // line, hung just outside the gates under the blue Gate sign line
+  // so it reads before the ticket gates (owner's 09/2026 Google Maps
+  // photo; V24-07 close-up): platform 2 Ben Thanh left, clock centre,
+  // platform 3 Suoi Tien Terminal right, two departures per direction
+  // on the real timetable. Two boards total (one per gate bank at
+  // z = -24.5 / +24.5); the flip material keeps the back face's
+  // left/right halves correct. Count/position before this pass were
+  // estimated (two 3.1m clock boards), not from drawings — no MAUR
+  // drawing is public (docs/KIEM_CHUNG_ANH_THAT.md).
   for (const cz of [-26.8, 26.8]) {
-    const cg = group(conc, -8.4, 2.85, cz)
-    box(cg, darkFrame, 0, 0, 0, 1.38, 0.52, 0.16)
-    rod(cg, inox, -0.45, 0.27, 0, -0.45, 0.5, 0, 0.02, 6)
-    rod(cg, inox, 0.45, 0.27, 0, 0.45, 0.5, 0, 0.02, 6)
-    box(cg, clockMat, 0, 0, 0.085, 1.28, 0.44, 0.01)
-    box(cg, clockMat, 0, 0, -0.085, 1.28, 0.44, 0.01, 0, Math.PI, 0)
+    suspendBoard(conc, -8.4, 2.62, cz, 5.8, 0.72, concourseMat, concourseMatFlip, 3.22)
   }
 }
 
@@ -1087,7 +1229,8 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards =
   const nameBoardB = stationNameBoardMats(vanThanh, thaoDien, 'posZ')
   const pidSuoiTien = pidBoardMaterial('suoiTien', liveBoards)
   const pidBenThanh = pidBoardMaterial('benThanh', liveBoards)
-  const clockMat = clockBoardMaterial(liveBoards)
+  const concourseMat = concourseBoardMaterial(liveBoards)
+  const concourseMatFlip = concourseBoardMaterial(liveBoards, true)
   const exitBoard = exitBoardMat()
   const totemMat = hurc1TotemMat()
   const routeMap = line1MapMat()
@@ -1108,9 +1251,6 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards =
   suspendBoard(g, 0, 3.05, 7.2, 2.65, 0.64, exitBoard, exitBoard, lowerArchY(0))
   for (const z of [-24, 24]) {
     stationNameBoard(g, -2.7, z, -2.7, nameBoardA)
-  }
-  for (const z of [-34, 4, 34]) {
-    digitalClock(g, 0, 3.25, z, 0, clockMat)
   }
 
   for (const z of [-56, -42, -32, 34, 44, 56]) {
@@ -1145,9 +1285,6 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards =
   for (const z of [-24, 24]) {
     stationNameBoard(oppositePlat, 2.7, z, -16.8 + 2.7, nameBoardB)
   }
-  for (const z of [-34, 34]) {
-    digitalClock(oppositePlat, 0, 3.25, z, -16.8, clockMat)
-  }
   for (const z of [-56, -42, -32, 34, 44, 56]) {
     bench(oppositePlat, 1.45, z, 1, -16.8 + 1.45, 0)
     bench(oppositePlat, -1.45, z, -1, -16.8 - 1.45, 0)
@@ -1164,7 +1301,7 @@ export function buildStation(scene: T.Group, oppositePlat: T.Group, liveBoards =
 
   // 1F Concourse (y = -5.4m)
   const conc = group(g, 0, -5.4, 0)
-  build1FConcourseFurniture(conc, routeMap, clockMat)
+  build1FConcourseFurniture(conc, routeMap, concourseMat, concourseMatFlip)
 }
 
 // ---------------------------------------------------------------------------

@@ -52,7 +52,10 @@ export const transit = {
     const t = this.seconds
     const rate = t >= 0 ? 1 - smoothstep(t, 0.05, 1.12) + smoothstep(t, collapse, collapse + 0.66) : 1
     if (this.running) this.railSeconds += dt * rate
-    this.velocity.value = this.running ? trainSpeed * rate : 0
+    // Only the era-transit sequence drives this uniform; otherwise
+    // train.ts owns it with the real train speed (dust/audio logic).
+    if (t >= 0) this.velocity.value = this.running ? trainSpeed * rate : 0
+    else if (!this.running) this.velocity.value = 0
     const night = t >= 0 ? smoothstep(t, 0.47, 1.3) * (1 - smoothstep(t, collapse - 0.08, collapse + 0.74)) : 0
     const size = t >= 0 ? smoothstep(t, reveal, reveal + 0.9) * (1 - smoothstep(t, 10.94, collapse)) : 0
     const ring = Math.max(0, t - reveal - 0.89)
