@@ -205,6 +205,24 @@ export const TIME_TRANSITION_SECONDS = 4.5
 let presentScene: T.Scene | undefined
 let presentSun: T.DirectionalLight | undefined
 let appliedOnce = false
+
+// Aerial-overview fog scales, driven per frame by main.ts from the
+// orbit distance. The walking densities (0.0014 morning / 0.0018
+// sunset / 0.0021 night, 0.0036 in 2126) are tuned for eye-level depth
+// cueing: FogExp2 transmittance exp(-(d*density)^2) is already 0.14 at
+// 1km and ~0 at 2km, so from the overview the whole 5km city would be
+// solid fog colour. main.ts targets an absolute overview density
+// (~0.92/(orbit distance+3800), i.e. ~0.00023 at the default 220m
+// orbit) so the far edge of the city keeps ~25% transmittance at any
+// time of day — aerial perspective without a hard horizon cut — and
+// passes the per-era scale that reaches it (2126 targets 1.25x the
+// density, keeping its mistier air).
+let overviewFogScale = 1
+let overviewFogScaleFuture = 1
+export function setOverviewFogScale(scale: number, futureScale: number): void {
+  overviewFogScale = Math.min(1, Math.max(0.03, scale))
+  overviewFogScaleFuture = Math.min(1, Math.max(0.03, futureScale))
+}
 let transition:
   | {
       from: TimeLightState
@@ -249,7 +267,7 @@ function writeDisplayedTime(): void {
   presentScene.environmentIntensity = displayedTimeLight.envIntensity
   if (presentScene.fog instanceof T.FogExp2) {
     presentScene.fog.color.copy(displayedTimeLight.fogCol)
-    presentScene.fog.density = displayedTimeLight.fogDensity
+    presentScene.fog.density = displayedTimeLight.fogDensity * overviewFogScale
   }
 }
 
@@ -421,12 +439,12 @@ export async function illuminate(
   scene.onBeforeRender = () => {
     if (future) {
       fog.color.copy(dusk)
-      fog.density = 0.0036
+      fog.density = 0.0036 * overviewFogScaleFuture
       return
     }
     const fade = transit.field.value.y
     fog.color.lerpColors(displayedTimeLight.fogCol, night, fade)
-    fog.density = displayedTimeLight.fogDensity + 0.002 * fade
+    fog.density = (displayedTimeLight.fogDensity + 0.002 * fade) * overviewFogScale
   }
 
   if (!future) presentScene = scene

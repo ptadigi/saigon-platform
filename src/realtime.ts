@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { PeopleModels, type PeopleClaim, type PeoplePose } from './peopleModels'
 
 // Realtime visitors: every connected visitor is a FULL 3D person model in
 // the station (head, torso, swinging arms/legs — same visual language as
@@ -271,6 +272,12 @@ export function createRealtime(
   const future = makeBodySet()
   presentScene.add(present.group)
   futureScene.add(future.group)
+  // Real rigged models for the nearest visitors in each era (LOD over the
+  // instanced bodies, which remain the far fallback).
+  const coarsePointer =
+    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const presentModels = new PeopleModels(presentScene, coarsePointer ? 10 : 16, 42)
+  const futureModels = new PeopleModels(futureScene, coarsePointer ? 10 : 16, 42)
 
   const peers = new Map<string, Peer>()
   const freeSlots: number[] = Array.from({ length: MAX_PEERS }, (_, i) => MAX_PEERS - 1 - i)
@@ -574,6 +581,43 @@ export function createRealtime(
           socket.send(JSON.stringify({ t: 'ping', at: Date.now() }))
         }
       }
+      // Resolve full rigged models for the nearest peers per era first, so
+      // the instanced write below can hide claimed bodies. Interpolation
+      // uses last frame's positions for the distance sort — fine at 10 Hz.
+      const local = getLocalState()
+      const claimFor = (era: 2026 | 2126): PeopleClaim[] => {
+        const out: PeopleClaim[] = []
+        for (const peer of peers.values()) {
+          if (!peer.state || peer.state.era !== era || peer.state.pose === 'overview') continue
+          const pose: PeoplePose =
+            peer.state.pose === 'walk'
+              ? 'walk'
+              : peer.state.pose === 'run'
+                ? 'run'
+                : peer.state.pose === 'sit'
+                  ? 'sit'
+                  : peer.state.pose === 'crouch'
+                    ? 'crouch'
+                    : 'idle'
+          let seed = peer.shirt
+          for (const ch of peer.id) seed = (seed * 31 + ch.charCodeAt(0)) | 0
+          out.push({
+            id: peer.id,
+            x: peer.x,
+            y: peer.y,
+            z: peer.z,
+            ry: peer.yaw + Math.PI,
+            speed: peer.state.speed,
+            pose,
+            seed
+          })
+        }
+        return out
+      }
+      const claimedPresent = presentModels.resolve(claimFor(2026), local.x, local.y, local.z)
+      const claimedFuture = futureModels.resolve(claimFor(2126), local.x, local.y, local.z)
+      presentModels.update(dt)
+      futureModels.update(dt)
       // Interpolate + animate every peer model in both era scenes.
       const k = 1 - Math.exp(-12 * dt)
       for (const peer of peers.values()) {
@@ -599,8 +643,16 @@ export function createRealtime(
             peer.phase += dt * (2.2 + peer.state.speed * 2.4)
           }
         }
-        posePeer(present, peer, peer.state?.era === 2026)
-        posePeer(future, peer, peer.state?.era === 2126)
+        posePeer(
+          present,
+          peer,
+          peer.state?.era === 2026 && !claimedPresent.has(peer.id)
+        )
+        posePeer(
+          future,
+          peer,
+          peer.state?.era === 2126 && !claimedFuture.has(peer.id)
+        )
         const labelY = peer.y + (peer.state?.pose === 'sit' || peer.state?.pose === 'crouch' ? 1.55 : 2.02)
         peer.sprites[0].position.set(peer.x, labelY, peer.z)
         peer.sprites[1].position.set(peer.x, labelY, peer.z)

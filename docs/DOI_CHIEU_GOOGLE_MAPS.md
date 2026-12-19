@@ -117,3 +117,125 @@ mô hình đó là `+x/-z`, mô hình đặt tại (185,-195), cách ~269m (nén
   hành thường xuyên:
   https://tuoitre.vn/giaoduc/buyt-duong-song-chinh-thuc-hoat-dong-10865900.htm
   https://localvietnam.com/ho-chi-minh-city/saigon-waterbus/
+
+## 6. Lane A (19/12/2026 chiều): thành phố bán kính ~5 km
+
+Anh Thành chê góc toàn cảnh trên cao nhà lẹt đẹt thưa thớt. Đợt này dựng
+thêm lớp thành phố xa `src/cityFar.ts` (gọi từ cuối `buildCity` trong
+`src/city.ts`), phủ đĩa bán kính ~1.015 đơn vị mô hình quanh ga. Phạm vi
+sửa: `src/cityFar.ts` (mới), `src/city.ts`, `src/nav.ts` (chỉ
+`OVERVIEW_VIEW.maxRadius`, theo yêu cầu lane B), file này. Không commit,
+không deploy, không đụng `optics.ts`/`main.ts`/`ui.ts`/`cityStreet.ts`.
+
+### 6.1 Tham chiếu và nén tỉ lệ
+
+- Nguồn: tọa độ/vị trí tương đối công khai (Wikipedia, trang dự án/cầu,
+  OpenStreetMap được trích trong các trang đó) + quan hệ địa lý đã ghi ở
+  mục 1–5. **Chỉ đo vị trí/tỉ lệ/màu; không chép tile/ảnh Google Maps hay
+  bất kỳ ảnh vệ tinh nào vào repo.** Mọi khối đều tự dựng procedural.
+- Hệ trục giữ nguyên mục 1: `+z` ĐB (Thảo Điền), `-z` TN (Bến Thành),
+  `+x` ĐN (Nguyễn Hữu Cảnh/Vinhomes/Thủ Thiêm), `-x` TB (Bình Thạnh/
+  Thanh Đa).
+- **Nén khoảng cách:** gần ga giữ nguyên hiện trạng (ga 137 m đúng tỉ lệ,
+  cảnh kề nén 0,3–0,65 như mục 1). Lớp xa đặt các khu ở bán kính mô hình
+  ~450–985 cho khoảng cách thật ~1,5–5 km, tức nén hướng tâm ~0,2–0,5
+  tùy khu (càng xa càng nén mạnh): cầu Thủ Thiêm thật ~1,5 km → mô hình
+  r≈746 (0,49); cầu Ba Son thật ~2,5 km → r≈826 (0,33); tâm Thủ Thiêm
+  thật ~3,0 km → r≈971 (0,33); tâm Bình Quới–Thanh Đa thật ~3,6 km →
+  r≈880 (0,25); Bitexco giữ nguyên vị trí cũ r≈627 cho ~3,6 km thật
+  (0,17). **Chiều cao nhà giữ đúng tỉ lệ thật** như skyline hiện có, nên
+  tháp xa trông cao tương xứng khi zoom toàn cảnh.
+- `OVERVIEW_VIEW.maxRadius` nâng 430 → **2.800** (`src/nav.ts`) để zoom
+  ra bao quát cả đĩa (đường kính ~2.030) ở cả góc top-down lẫn góc xiên
+  mặc định; bán kính khởi đầu vẫn 220. Lane B đã làm near/far/sương tự
+  theo bán kính orbit (far tới ~7,5 km+), nên không cần sửa thêm
+  `main.ts`/`illumination.ts`/`optics.ts` cho việc này.
+
+### 6.2 Khu vực đã dựng
+
+| Khu | Thực tế tham chiếu | Đã dựng (mô hình) |
+|---|---|---|
+| Sông Sài Gòn | Uốn cong ôm Vinhomes, chảy xuống phía nam qua Thủ Thiêm/quận 1; vòng ôm bán đảo Bình Quới–Thanh Đa 3 mặt, kênh Thanh Đa cắt cổ bán đảo (~550 ha, làng du lịch Bình Quới, cư xá Thanh Đa cũ) | Ribbon mặt nước: đoạn chính + khúc cong đông + bờ tây Thủ Thiêm chảy xuống nam + **vòng sông quanh Thanh Đa** + kênh Thanh Đa; bán đảo phủ xanh, nhà thấp thưa (fill 0,34), dãy chung cư cũ 5 tầng phía nam, 2 mảng công viên/làng Bình Quới nhiều cây |
+| Kênh Nhiêu Lộc–Thị Nghè | ~9 km, chảy TB→ĐN đổ ra sông ở Ba Son; chi lưu rạch Văn Thánh, rạch Xuyên Tâm | 3 ribbon kênh + cây hai bờ + cầu đường nhỏ tại 3 chỗ đường xa cắt kênh |
+| Cầu Thủ Thiêm (2008) | 6 làn, dây văng, nối Nguyễn Hữu Cảnh (Bình Thạnh) với Mai Chí Thọ (Thủ Thiêm), tọa độ 10,78583/106,71833 | Cầu dây văng 1 trụ tháp ~82 m, mặt cầu rộng 21, dốc dẫn 2 đầu, đèn mép cầu ban đêm |
+| Cầu Ba Son (2022) | 6 làn, dây văng 1 trụ tháp **nghiêng 113 m** về phía Thủ Thiêm, Tôn Đức Thắng ↔ Trần Bạch Đằng, tọa độ 10,77955/106,71017 | Đúng dấu nhận diện: trụ tháp 113 m nghiêng 26 m về phía Thủ Thiêm, quạt cáp, đèn mép cầu |
+| Cầu Sài Gòn 1 & 2 | Đã có ở gần ga (mục 2) | Giữ nguyên |
+| Bình Thạnh (tây/tây-bắc) | Nhà phố 2–6 tầng dày đặc, chung cư dọc kênh, công viên Gia Định/Văn Thánh | Lưới jitter ~14 m, fill 0,84–0,86, nhà 2–6 tầng mái ngói/tôn đỏ-xám-xanh, ~16% khối 7–14 tầng, ~3,5% tháp 52–114 m, tháp dọc kênh có tên chiều cao (88–104 m) |
+| Quận 1 xa | Bitexco 262,5 m (đã có), Saigon Marina IFC 240 m, Vietcombank 206 m, IFC One 195,3 m, Saigon Centre 2 193,7 m, Times Square 164,9 m, Saigon Trade Center 145 m | 10 tháp đúng chiều cao công bố quanh Bitexco + cụm tháp ngẫu nhiên 55–210 m theo mật độ lõi (gaussian quanh Bitexco), nhà phố dày phía nam |
+| Thủ Thiêm | Bán đảo đối diện quận 1, công viên bờ sông ~14 ha, Empire City/Metropole/Sala đã có tháp ở; **Empire 88 (333 m) chưa xây** nên không dựng | Đất bán đảo phủ lên mặt nước chữ nhật cũ phía đông, tháp 58–175 m cao dần về bờ tây (Metropole ~148 m, Empire residences 124–138 m…), lõi trong thưa hơn (fill 0,58), công viên bờ sông + cây, đại lộ Mai Chí Thọ/Trần Bạch Đằng phát sáng |
+| An Khánh | Tháp dọc Mai Chí Thọ (Sun Avenue/Cantavil type ~94–118 m) | Đất phủ bờ đông, tháp dọc đại lộ + nhà phố, fill 0,66 |
+| Thảo Điền / An Phú | Biệt thự/nhà thấp nhiều cây xanh Thảo Điền; tháp Masteri/Vista/Estella phía An Phú | Biệt thự 2–4 tầng mái dốc fill 0,78 + tháp An Phú 58–146 m (5 tháp 104–148 m), đường Nguyễn Văn Hường/Song Hanh |
+| Đường chính | Võ Nguyên Giáp/Điện Biên Phủ, Nguyễn Hữu Cảnh kéo dài xuống nam, Mai Chí Thọ, Tôn Đức Thắng, Xô Viết Nghệ Tĩnh/Phạm Văn Đông, Lê Duẩn, Võ Văn Kiệt, Nam Kỳ Khởi Nghĩa, Ung Văn Khiêm… (Nguyễn Văn Linh ngoài bán kính, không dựng) | 18 tuyến ribbon nhựa đường + 2 vệt đèn mép + chấm đèn đường mỗi ~30 m (ngoài lõi gần ga), phát sáng ban đêm qua cơ chế `exteriorEmissive` sẵn có |
+| Cây xanh | Công viên Gia Định, Văn Thánh, bờ sông Thủ Thiêm, Thảo Điền, An Phú, Thảo Cầm Viên, Tao Đàn, Sala, Thanh Đa/Bình Quới | 12 mảng công viên ellipse + cây trong công viên/bờ sông/bờ kênh/ven đường/rải trong khu dân cư |
+
+Nhà xa: khối hộp merged theo vật liệu (không phải từng mesh), tường
+vertex-color pastel, mái đa dạng đỏ/xám/xanh (dốc 2 mái cho nhà thấp,
+phẳng + khối thang máy/bồn nước trên mái), cửa sổ bằng texture canvas
+256² tự vẽ (tile 4×4 cửa, UV theo kích thước thật) + emissiveMap cửa sổ
+sáng ấm/lạnh ban đêm. Texture anisotropy 16; UV lặp (>1) nên `batch.ts`
+không đưa vào atlas — không có bleed atlas. RNG riêng (seed cố định)
+nên layout procedural gần ga không bị xáo trộn; vùng lõi gần ga, hành
+lang đường/sông/kênh/công viên và footprint tháp có tên đều bị loại trừ
+khỏi lưới nhà xa, không phá va chạm/tương tác gần ga (lớp xa không đăng
+ký collider/nav nào).
+
+### 6.3 Số lượng và ngân sách (đo bằng Node stub, không phải runtime GPU)
+
+| | Desktop | Mobile (`isMobile` hoặc `?city=low`) |
+|---|---|---|
+| Khối nhà xa | 6.048 | 2.549 |
+| Trong đó tháp | 543 | 239 |
+| Cây xa | 2.741 | 1.480 |
+| Triangles cộng thêm | 165.542 | 80.182 |
+| Draw calls cộng thêm | **8** | **8** |
+
+8 mesh merged: mặt đất, mặt nước, đường, nhà, cây, bê tông cầu, cáp cầu,
+glow ban đêm. Trong ngân sách lane (≤15 draws, ≤350K tris). Mật độ theo
+thiết bị qua `isMobile` sẵn có (`src/device.ts`), ghi đè bằng
+`?city=low|high`. Tổng toàn cảnh mục tiêu ≤520 draws/≤1,2M tris cần đo
+lại bằng `scripts/verify.mjs` sau khi gộp lane (VM không có Chrome GPU,
+không khẳng định soi mắt runtime ở đợt này). `castShadow=false` cho toàn
+bộ lớp xa để không phá shadow map gần ga.
+
+### 6.4 Năm 2126 và giới hạn còn lại
+
+- 2126: cửa sổ/đèn đường tắt (cơ chế emissive chết sẵn có + tint riêng
+  trong `reclaimCityFor2126`), nhà/đất/đường/cầu nhuộm xám-xanh rêu,
+  cây giữ xanh (thành phố bị thiên nhiên chiếm lại). Mặt nước ngập
+  chi tiết vẫn chỉ ở gần ga; khu xa không có mặt nước ngập riêng và
+  không có rêu procedural từng khối (vertex-color bị loại khỏi ageing
+  trong `materials.ts`) — ghi nhận là giới hạn, đổi lại rẻ.
+- Vị trí khu/tháp là xấp xỉ theo quan hệ tương đối + nén hướng tâm,
+  không phải bản đồ đo đạc 1:1; một số tháp ngẫu nhiên của vòng skyline
+  cũ (r 400–570) có thể giao nhau với khối nhà xa thấp — đọc như podium,
+  chấp nhận ở LOD xa.
+- Chưa soi mắt runtime: cần chụp overview ở bán kính ~1.200 và ~2.800,
+  ban ngày + ban đêm + 2126, kiểm tra mép đĩa, shoreline Thủ Thiêm/
+  An Khánh, vòng Thanh Đa và độ sáng cửa sổ sau khi gộp lane.
+
+### 6.5 Nguồn bổ sung đợt này (chỉ đo vị trí/tỉ lệ/màu)
+
+- Bình Quới–Thanh Đa: bán đảo ~550 ha, sông ôm 3 mặt + kênh Thanh Đa,
+  tọa độ 10,82750/106,73694, làng du lịch Bình Quới, cư xá cũ:
+  https://en.wikipedia.org/wiki/B%C3%ACnh_Qu%E1%BB%9Bi
+  https://theinvestor.vn/forgotten-peninsula-in-hcmc-left-in-limbo-d4237.html
+  https://vietcetera.com/en/a-30-year-old-urban-dream-returns-could-thanh-da-finally-catch-up-with-thao-dien
+- Cầu Ba Son: 10,77955/106,71017, mở 28/04/2022, trụ tháp 113 m nghiêng
+  về Thủ Thiêm, 6 làn:
+  https://en.wikipedia.org/wiki/Ba_Son_Bridge
+  https://www.wsp.com/en-sg/projects/thu-thiem-2-cable-stayed-bridge
+- Cầu Thủ Thiêm: 10,78583/106,71833, mở 2008, 6 làn, Bình Thạnh ↔ Thủ Thiêm:
+  https://en.wikipedia.org/wiki/Th%E1%BB%A7_Thi%C3%AAm_Bridge
+- Thủ Thiêm/Empire City: tháp ở đã bàn giao, Empire 88 333 m **chưa xây**,
+  công viên bờ sông ~14 ha:
+  https://futuresoutheastasia.com/empire-city/
+  https://www.oftmw.com/projects/empire-88-tower/
+  https://saigon-scene.com/thu-thiem/
+- Quận 1: Bitexco 262,5 m tại 10,77167/106,70444; Marina IFC 240 m;
+  Vietcombank 206 m; IFC One 195,3 m; Saigon Centre 2 193,7 m;
+  Times Square 164,9 m:
+  https://en.wikipedia.org/wiki/Bitexco_Financial_Tower
+  https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Ho_Chi_Minh_City
+- Kênh Nhiêu Lộc–Thị Nghè ~9 km, đổ ra sông ở Ba Son, chi lưu Văn Thánh/
+  Xuyên Tâm, hai bờ Hoàng Sa/Trường Sa trồng cây:
+  https://en.wikipedia.org/wiki/Nhi%C3%AAu_L%E1%BB%99c%E2%80%93Th%E1%BB%8B_Ngh%C3%A8_Canal

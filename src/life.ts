@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { lightMaterials } from './materials'
 import { random } from './parts'
+import { PeopleModels, type PeopleClaim } from './peopleModels'
 import { lastDeparture, nextDepartures, sceneDayTypeAt, sceneNow, type Direction } from './schedule'
 
 export function sampleDienBienPhuY(z: number): number {
@@ -790,6 +791,10 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
   const group = new T.Group()
   group.name = 'Living Saigon Layer'
   scene.add(group)
+  // Real rigged models for the nearest passengers (LOD over instanced).
+  const coarsePointer =
+    typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const peopleModels = new PeopleModels(scene, coarsePointer ? 12 : 20, 42)
 
   const rnd = random(202605)
 
@@ -2150,6 +2155,35 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
         p.z = rZ[i]
       }
     }
+    // Full rigged models for the nearest visible passengers; the write
+    // loop below hides the instanced body of anyone claimed.
+    let claimedPeople: Set<string> = new Set()
+    if (peopleModels.ready && npcVisitorPos) {
+      const claims: PeopleClaim[] = []
+      for (let i = 0; i < people.length; i++) {
+        if (!rVisible[i]) continue
+        const walking = rStrideAmp[i] > 0.01
+        claims.push({
+          id: `npc-${i}`,
+          x: rX[i],
+          y: rY[i],
+          z: rZ[i],
+          ry: rRy[i],
+          speed: people[i].speed,
+          pose: walking ? 'walk' : 'idle',
+          seed: i * 7 + 3,
+          scale: people[i].scale
+        })
+      }
+      claimedPeople = peopleModels.resolve(
+        claims,
+        npcVisitorPos.x,
+        npcVisitorPos.y,
+        npcVisitorPos.z
+      )
+      peopleModels.update(dt)
+    }
+
     // Publish colliders for the visitor-collision lane.
     npcColliders.length = 0
     for (let i = 0; i < people.length; i++) {
@@ -2175,7 +2209,7 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
 
       dummy.position.set(px, py + bob, pz)
       dummy.rotation.set(walking ? 0.04 : 0.015, ry, hipRoll)
-      dummy.scale.setScalar(rVisible[i] ? p.scale : 0.0001)
+      dummy.scale.setScalar(rVisible[i] && !claimedPeople.has(`npc-${i}`) ? p.scale : 0.0001)
       dummy.updateMatrix()
       personRoot.copy(dummy.matrix)
 

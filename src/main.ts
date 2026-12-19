@@ -3,11 +3,18 @@ import { PMREMGenerator, WebGPURenderer } from 'three/webgpu'
 import { setMaxAtlasSize } from './batch'
 import { createDistantClouds } from './clouds'
 import { updateBoards } from './boards'
-import { displayClock, type TimeOfDay, trainSpeed } from './daylight'
+import { displayClock, displayedTimeLight, type TimeOfDay, trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
-import { advanceSceneTime, applyRealTime, applySceneTime, illuminate, updateRealLighting } from './illumination'
+import {
+  advanceSceneTime,
+  applyRealTime,
+  applySceneTime,
+  illuminate,
+  setOverviewFogScale,
+  updateRealLighting
+} from './illumination'
 import { createInteract } from './interact'
 import { createLivingSaigon, getNpcColliders } from './life'
 import { breeze, lightMaterials } from './materials'
@@ -135,6 +142,52 @@ async function boot() {
   ui.progress(91)
   await yieldPage()
 
+  // Anisotropy for tiling surfaces (roofs, roads, platforms — the
+  // RepeatWrapping PBR/procedural maps, currently 4-8): from the aerial
+  // overview these are seen at grazing angles where 4x anisotropy
+  // smears/shimmers along the view direction. 16x on desktop, 8x on
+  // mobile, capped by the device. ClampToEdge textures (facades, signs,
+  // the batch atlas with its 2px extrude) are left alone — higher
+  // anisotropy there risks atlas bleed between tiles. Done once at
+  // boot, before the first frame; needsUpdate re-uploads any texture
+  // the lighting compile already pushed.
+  {
+    const maxAniso =
+      (renderer as unknown as { capabilities?: { getMaxAnisotropy?: () => number } }).capabilities
+        ?.getMaxAnisotropy?.() ?? 16
+    const targetAniso = Math.min(isMobile ? 8 : 16, maxAniso)
+    const seen = new Set<T.Texture>()
+    const slots = [
+      'map',
+      'normalMap',
+      'roughnessMap',
+      'metalnessMap',
+      'emissiveMap',
+      'aoMap',
+      'alphaMap',
+      'bumpMap',
+      'displacementMap',
+      'lightMap'
+    ] as const
+    for (const root of [scene, later]) {
+      root.traverse(obj => {
+        const mat = (obj as T.Mesh).material as T.Material | T.Material[] | undefined
+        if (!mat) return
+        for (const m of Array.isArray(mat) ? mat : [mat]) {
+          for (const slot of slots) {
+            const tex = (m as unknown as Record<string, unknown>)[slot] as T.Texture | null | undefined
+            if (!tex || seen.has(tex)) continue
+            seen.add(tex)
+            if (tex.wrapS === T.RepeatWrapping && tex.anisotropy < targetAniso) {
+              tex.anisotropy = targetAniso
+              tex.needsUpdate = true
+            }
+          }
+        }
+      })
+    }
+  }
+
   const film = optics(renderer, camera, { scene, sun }, { scene: later, sun: futureSun }, weather)
   const perf = perfMonitor(renderer, showPerf)
   ui.bindPerf(() => perf.toggle())
@@ -233,6 +286,10 @@ async function boot() {
   let prev = performance.now()
   let elapsed = 0
   let dustTime = 0
+  // Aerial-overview blend 0 (walking) -> 1 (orbit), eased over the
+  // entry flight; drives optics quality, near/far and fog scale below.
+  let ovBlend = 0
+  const overviewCenter = new T.Vector3(-8.4, 4, 0)
 
   function frame(now: number) {
     // GPU device lost (after ready the error overlay is up): stop the
@@ -283,9 +340,60 @@ async function boot() {
     const speed = walk.step(dt, elapsed)
     interact.update(dt)
     realtime.update(dt, transit.future ? 2126 : 2026)
+
+    // --- Aerial overview optics -------------------------------------
+    // Entry eases in over ~0.95s (matching walk.ts's camera blend);
+    // exit snaps the camera back to the walking pose, so the blend
+    // returns faster. While blended, near/far and fog follow the
+    // orbit distance:
+    // - far: walking 1400m would clip the 5km-radius city outright.
+    //   Overview far = orbit distance + 6.8km (min 7.2km, max 12.5km)
+    //   keeps the far edge of a 5km city in frame at any zoom the
+    //   orbit allows, without pushing the depth range further than
+    //   needed.
+    // - near: 0.08m exists for close sign/wall inspection on foot.
+    //   From orbit it only destroys depth precision (24-bit depth
+    //   step at 430m is ~14cm with near=0.08 — coplanar roofs/roads
+    //   z-fight; at 5km it would be metres). Overview near scales
+    //   with distance (2% of orbit radius, 0.6-28m), restoring
+    //   millimetre-to-centimetre depth steps across the city. Near
+    //   snaps back to 0.08 the frame overview exits so close walls
+    //   never clip while the blend decays. Shadow camera/frustum is
+    //   untouched — near-station shadows keep their exact setup, and
+    //   geometry outside the ±72m shadow box was already unshadowed.
+    // - fog: absolute overview density target 0.92/(distance+3800)
+    //   (~0.00023 at the default 220m orbit, ~0.00014 at 3km) so the
+    //   5km edge keeps ~25% transmittance at any time of day instead
+    //   of solid fog colour; converted to per-era scales here (2126
+    //   base density is 0.0036 and targets 1.25x the density).
+    const overview = walk.isOverview()
+    film.setOverview(overview)
+    ovBlend += ((overview ? 1 : 0) - ovBlend) * (1 - Math.exp(-(overview ? 3.2 : 10) * dt))
+    if (ovBlend < 0.001) ovBlend = 0
+    if (ovBlend > 0) {
+      const camDist = camera.position.distanceTo(overviewCenter)
+      const nearOv = T.MathUtils.clamp(camDist * 0.02, 0.6, 28)
+      const farOv = T.MathUtils.clamp(camDist + 6800, 7200, 12500)
+      camera.near = overview ? T.MathUtils.lerp(0.08, nearOv, ovBlend) : 0.08
+      camera.far = T.MathUtils.lerp(1400, farOv, ovBlend)
+      camera.updateProjectionMatrix()
+      const fogDensityOv = 0.92 / (camDist + 3800)
+      const fogScaleOv = T.MathUtils.clamp(fogDensityOv / displayedTimeLight.fogDensity, 0.04, 0.3)
+      const fogScaleFutureOv = T.MathUtils.clamp((fogDensityOv * 1.25) / 0.0036, 0.03, 0.3)
+      setOverviewFogScale(
+        1 + (fogScaleOv - 1) * ovBlend,
+        1 + (fogScaleFutureOv - 1) * ovBlend
+      )
+    } else if (camera.far !== 1400 || camera.near !== 0.08) {
+      camera.near = 0.08
+      camera.far = 1400
+      camera.updateProjectionMatrix()
+      setOverviewFogScale(1, 1)
+    }
+
     perf.setFuture(transit.age.value >= 0.5)
     perf.begin(now)
-    film.draw(elapsed, speed)
+    film.draw(elapsed, speed, ovBlend)
     perf.end(now)
     requestAnimationFrame(frame)
   }

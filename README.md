@@ -90,4 +90,5 @@ node server/realtime.mjs         # server realtime cục bộ ws://127.0.0.1:878
 
 * Lấy cảm hứng kiến trúc kỹ thuật từ [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (MIT License).
 * Texture PBR: [Poly Haven](https://polyhaven.com) (CC0 1.0), liệt kê từng bộ trong [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Ảnh tham chiếu kiểm chứng: nguồn và giấy phép từng ảnh trong `docs/refs-tancang/sources.md`; texture phái sinh từ ảnh báo chí cần chốt quyền trước khi phát hành (xem `docs/PHOTO_TEXTURES.md`).
+* Model người 3D (hành khách + người truy cập realtime ở gần): Quaternius, Ultimate Modular Men/Women Pack qua [Poly Pizza](https://poly.pizza) (CC0 1.0), chi tiết từng model và xử lý file tại [`docs/PEOPLE_MODELS.md`](docs/PEOPLE_MODELS.md).
 * Phát hành theo giấy phép **MIT License** ([`LICENSE`](LICENSE)).

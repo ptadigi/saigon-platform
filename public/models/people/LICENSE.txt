@@ -1,0 +1,20 @@
+Character models in this directory:
+  man-casual.glb, man-hoodie.glb, man-business.glb
+    from "Ultimate Modular Men Pack" by Quaternius
+    https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
+  woman-casual.glb, woman-dress.glb, woman-punk.glb
+    from "Ultimate Modular Women Pack" by Quaternius
+    https://poly.pizza/bundle/Ultimate-Modular-Women-Pack-aCBDXDdTNN
+Author site: https://quaternius.com
+
+License: Creative Commons Zero 1.0 Universal (CC0 1.0), as stated per model
+on Poly Pizza when downloaded on 2026-12-19.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+CC0: free for personal, educational and commercial use, modification and
+redistribution, no attribution required. Attribution is kept here and in
+docs/PEOPLE_MODELS.md anyway.
+
+Files were processed with glTF-Transform (animation clips trimmed to
+Idle/Idle_Neutral/Walk/Run/Wave/Interact in man-casual.glb, shared by the
+other variants; resampled, quantized, meshopt-compressed).

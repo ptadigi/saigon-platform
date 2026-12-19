@@ -115,7 +115,11 @@ export const OVERVIEW_VIEW = {
   polar: 1.145, // from +Y; ~24 degrees elevation, oblique aerial
   radius: 220,
   minRadius: 70,
-  maxRadius: 430,
+  // Far city disc is ~1015 model units in radius (5 km real, radially
+  // compressed; see cityFar.ts). 2800 frames the whole disc top-down
+  // (minPolar) and at the default oblique polar, with margin. Lane B's
+  // dynamic near/far/fog in main.ts already scales to this orbit range.
+  maxRadius: 2800,
   minPolar: 0.18,
   maxPolar: 1.45
 }

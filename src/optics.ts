@@ -58,6 +58,11 @@ import { transit } from './transit'
 import { createShallowsTSL, reflectionView } from './water'
 import { waterSSR } from './waterline'
 
+// Halton(2,3) jitter sequence. Walking uses the first 8 points (unchanged
+// behaviour); the aerial overview uses all 16 so sub-pixel roofs, window
+// grids and road markings get twice the distinct sub-pixel positions
+// before the pattern repeats — with the lower overview alpha below, the
+// accumulation window (~22 frames) finally covers a full cycle.
 const HALTON: [number, number][] = [
   [0.5, 1 / 3],
   [0.25, 2 / 3],
@@ -66,8 +71,20 @@ const HALTON: [number, number][] = [
   [0.625, 7 / 9],
   [0.375, 2 / 9],
   [0.875, 5 / 9],
-  [0.0625, 8 / 9]
+  [0.0625, 8 / 9],
+  [0.5625, 1 / 27],
+  [0.3125, 10 / 27],
+  [0.8125, 19 / 27],
+  [0.1875, 4 / 27],
+  [0.6875, 13 / 27],
+  [0.4375, 22 / 27],
+  [0.9375, 7 / 27],
+  [0.03125, 16 / 27]
 ]
+
+// Station centre the overview orbit targets (nav.ts OVERVIEW_VIEW.target);
+// used only as a distance proxy for TAA reset thresholds.
+const OVERVIEW_CENTER = new T.Vector3(-8.4, 4, 0)
 
 function makeTarget(depthBuffer = false, alpha = false) {
   return new T.RenderTarget(1, 1, {
@@ -158,6 +175,18 @@ export function optics(
   const deltaU = uniform(0.016)
   const motionU = uniform(0)
   const exposureU = uniform(1.06)
+  // 0 = walking (every look parameter at its tuned value), 1 = aerial
+  // overview. Blended by main.ts over the entry flight so TAA strength,
+  // grain and chromatic aberration ease across instead of popping.
+  const overviewU = uniform(0)
+  // 4-tap box resolve offset (uv) for the overview supersample; zero
+  // while walking / at native resolution, where the film pass keeps its
+  // single tap exactly as before.
+  const resolvePx = uniform(new T.Vector2(0, 0))
+  // Volumetric shafts are a near-camera (first 40m) effect; from the
+  // overview they only veil the city, so the pass is skipped and the
+  // stale quarter-res target is multiplied out.
+  const beamGainU = uniform(1)
 
   const rtUV = (u: any) => vec2(u.x, u.y.oneMinus())
   const stNode = () => vec2(uv().x, uv().y.oneMinus())
@@ -427,12 +456,18 @@ export function optics(
 
         const mean = m1.div(9)
         const sigma = sqrt(max(m2.div(9).sub(mean.mul(mean)), vec3(1e-6)))
-        // 1.6 sigma (was 1.25): the tighter box rejected history on
-        // high-contrast shadow penumbras every jitter step, so walls
-        // flickered instead of accumulating. Wider box + the smaller PCF
-        // radius lets TAA converge when standing still.
-        const cMin = mean.sub(sigma.mul(1.6))
-        const cMax = mean.add(sigma.mul(1.6))
+        // 1.6 sigma walking (was 1.25): the tighter box rejected history
+        // on high-contrast shadow penumbras every jitter step, so walls
+        // flickered instead of accumulating. Overview widens to 2.2:
+        // distant roofs/window grids are sub-pixel, so the current frame
+        // alternates between two colours as jitter moves; a tight box
+        // clips the accumulated average back toward whichever colour
+        // this frame sampled and the edge shimmers instead of settling.
+        // Reprojection is exact for the static city, so the wider box
+        // costs little ghosting on a slow orbit.
+        const sigmaK = mix(float(1.6), float(2.2), overviewU)
+        const cMin = mean.sub(sigma.mul(sigmaK))
+        const cMax = mean.add(sigma.mul(sigmaK))
 
         const dilatedU = u.add(bestOff.mul(px))
         const ndcUnj = dilatedU.mul(2).sub(1).sub(jitterNDC)
@@ -467,7 +502,16 @@ export function optics(
           const histYCC = clamp(toYCoCg(tonemapTAA(histRGB)), cMin, cMax)
           const curYCC = toYCoCg(tonemapTAA(centerRaw))
           const motionPx = length(vel.div(px))
-          const alpha = mix(0.09, 0.24, clamp(motionPx.mul(0.25), 0, 1))
+          // Walking: alpha 0.09 still / 0.24 moving (unchanged — sign
+          // text stays crisp). Overview: 0.045 still (~22-frame
+          // accumulation over the Halton-16 cycle) rising only to 0.20
+          // with a gentler slope, so a slow orbit (edge motion well
+          // under 1px/frame) keeps most of the accumulation instead of
+          // dropping to ~4 effective samples and crawling.
+          const alphaStill = mix(float(0.09), float(0.045), overviewU)
+          const alphaMove = mix(float(0.24), float(0.2), overviewU)
+          const alphaSlope = mix(float(0.25), float(0.12), overviewU)
+          const alpha = mix(alphaStill, alphaMove, clamp(motionPx.mul(alphaSlope), 0, 1))
           const blended = mix(histYCC, curYCC, alpha)
           out.assign(max(vec3(0), untonemapTAA(fromYCoCg(blended))))
         })
@@ -489,7 +533,11 @@ export function optics(
         for (let i = 0; i < 5; i++) {
           const tap = vec2(Math.cos(i * 1.257) * 0.004, Math.sin(i * 1.257) * 0.004)
           const d = readLinearZ(sunUV.xy.add(tap))
-          amount.addAssign(step(1150, d).mul(0.2))
+          // Sky test relative to the far plane (was a fixed 1150m when
+          // far was always 1400): in the overview far rises past 7km,
+          // and a fixed threshold would count distant city blocks in
+          // front of the sun as open sky.
+          amount.addAssign(step(farU.mul(0.9), d).mul(0.2))
         }
         const r = u.sub(sunUV.xy).mul(vec2(px.y.div(px.x), 1))
         const l = length(r)
@@ -523,12 +571,34 @@ export function optics(
       const p = point(u)
       const uvRT = rtUV(u)
 
-      const ca = warped.mul(r2).mul(float(0.00032).add(motionU.mul(0.00012)))
-      const baseRGB = vec3(
-        sceneHDR.sample(rtUV(u.add(ca))).level(lod0).r,
-        sceneHDR.sample(uvRT).level(lod0).g,
-        sceneHDR.sample(rtUV(u.sub(ca))).level(lod0).b
-      ).toVar()
+      // Chromatic aberration is cut to 30% in the overview: at the frame
+      // corners it offsets channels by ~1.6px at 2560 wide, which on
+      // distant roof/road edges reads as coloured aliasing, not lens
+      // character. Walking keeps the full amount.
+      const ca = warped
+        .mul(r2)
+        .mul(float(0.00032).add(motionU.mul(0.00012)))
+        .mul(mix(float(1), float(0.3), overviewU))
+      const tapRGB = (o: any) =>
+        vec3(
+          sceneHDR.sample(rtUV(u.add(ca).add(o))).level(lod0).r,
+          sceneHDR.sample(rtUV(u.add(o))).level(lod0).g,
+          sceneHDR.sample(rtUV(u.sub(ca).add(o))).level(lod0).b
+        )
+      const baseRGB = tapRGB(vec2(0)).toVar()
+      // Overview supersample resolve: a 2x2 box over one canvas pixel.
+      // Bilinear downscale alone undersamples the 1.25x target and
+      // throws away much of the extra resolution; the box is the
+      // correct reconstruction for the scale factor resize() chose.
+      If(resolvePx.x.greaterThan(0), () => {
+        baseRGB.assign(
+          tapRGB(resolvePx)
+            .add(tapRGB(vec2(resolvePx.x.negate(), resolvePx.y)))
+            .add(tapRGB(vec2(resolvePx.x, resolvePx.y.negate())))
+            .add(tapRGB(resolvePx.negate()))
+            .mul(0.25)
+        )
+      })
 
       If(abandoned.lessThan(0.5), () => {
         baseRGB.assign(contact(baseRGB, u, p))
@@ -542,7 +612,7 @@ export function optics(
         .add(blurTex[2].sample(uvRT).level(lod0).rgb.mul(0.19))
         .add(blurTex[3].sample(uvRT).level(lod0).rgb.mul(0.15))
 
-      const beam = sampleBilateralVolume(u, p.z.negate())
+      const beam = sampleBilateralVolume(u, p.z.negate()).mul(beamGainU)
       const pixel = baseRGB.add(bloom.mul(0.19)).add(beam).toVar()
       pixel.addAssign(sunlight(u).mul(mix(vec3(1), vec3(0.72, 1.18, 1.65), abandoned)))
       pixel.mulAssign(float(1).sub(float(0.16).sub(abandoned.mul(0.07)).mul(r2)))
@@ -556,8 +626,13 @@ export function optics(
       const encoded: any = select(toSRGB.greaterThan(0.5), srgbOut, linearOut)
       const grain = noise(fragCoord().add(fract(timeU.mul(13)).mul(243))).sub(0.5)
       // Halved grain: at 0.016 the animated noise itself read as wall
-      // shimmer on large flat sunlit surfaces.
-      const finalRGB = encoded.add(grain.mul(float(0.008).sub(luma.mul(0.004))))
+      // shimmer on large flat sunlit surfaces. Halved again in the
+      // overview, where animated noise over a mostly-static distant
+      // city is the most visible temporal artefact left once TAA
+      // converges.
+      const finalRGB = encoded.add(
+        grain.mul(float(0.008).sub(luma.mul(0.004))).mul(mix(float(1), float(0.5), overviewU))
+      )
       return vec4(finalRGB, depth)
     })()
   )
@@ -572,14 +647,31 @@ export function optics(
   const previous = new T.Matrix4()
   const lastCamPos = new T.Vector3(999, 999, 999)
   const lastCamQuat = new T.Quaternion()
+  // Set by draw()/setOverview() from main.ts (walk.ts owns the mode).
+  let overviewOn = false
 
   function renderWorld(world: World, output: T.RenderTarget | null) {
     const after = world === future
     const singleEra = output === null
     const eraId = after ? 1 : 0
+    // TAA history reset on camera jumps. The walking thresholds
+    // (1.2m / quat dot 0.992) are absolute, which silently disabled
+    // TAA in the overview: at the 220m orbit radius any orbit faster
+    // than ~19°/s — and the whole 0.95s entry flight — moves the
+    // camera more than 1.2m per frame, so history reset every frame
+    // and the aerial view was a single jittered sample (the reported
+    // răng cưa). Overview thresholds scale with orbit distance
+    // (~9% of radius per frame ≈ 5°/frame at any radius): reprojection
+    // + variance clipping handle real orbit motion, and only a true
+    // teleport-scale jump still resets.
+    const camDist = camera.position.distanceTo(OVERVIEW_CENTER)
+    const jumpLimit = overviewOn ? Math.max(2.5, camDist * 0.09) : 1.2
+    const quatLimit = overviewOn ? 0.9 : 0.992
     const camMoved =
-      camera.position.distanceTo(lastCamPos) > 1.2 || Math.abs(camera.quaternion.dot(lastCamQuat)) < 0.992
+      camera.position.distanceTo(lastCamPos) > jumpLimit ||
+      Math.abs(camera.quaternion.dot(lastCamQuat)) < quatLimit
     const resetTAA = !singleEra || taaLastEra !== eraId || camMoved
+    beamGainU.value = overviewOn ? 0 : 1
 
     // 2026 sun direction is the animated timelapse state, not the destination preset
     sunDirU.value.copy(after ? summerSun : displayedTimeLight.sunVec)
@@ -602,7 +694,7 @@ export function optics(
     let jx = 0
     let jy = 0
     if (singleEra) {
-      const [hx, hy] = HALTON[taaFrame & 7]
+      const [hx, hy] = HALTON[taaFrame & (overviewOn ? 15 : 7)]
       jx = (hx - 0.5) * 2 * px.value.x
       jy = (hy - 0.5) * 2 * px.value.y
       pe[8] = -jx
@@ -628,8 +720,14 @@ export function optics(
       water.render(renderer)
     }
 
-    renderer.setRenderTarget(rays)
-    volume.render(renderer)
+    // Skipped in the overview (beamGainU = 0 above): the shafts only
+    // integrate the first 40m in front of the camera, so from orbit
+    // height they are a veil over empty air. Saves the quarter-res
+    // 14-tap shadow pass, part-offsetting the overview supersample.
+    if (!overviewOn) {
+      renderer.setRenderTarget(rays)
+      volume.render(renderer)
+    }
 
     const rawRadiance = after ? flooded : frame
     let radiance = rawRadiance
@@ -663,52 +761,95 @@ export function optics(
     film.render(renderer)
   }
 
-  return {
-    resize(width: number, height: number) {
-      const dpr = renderer.getPixelRatio()
-      let w = Math.max(1, Math.round(width * dpr))
-      let h = Math.max(1, Math.round(height * dpr))
-      // Cap total render-target pixels at ~2560x1440 on desktop: a large
-      // display at DPR 2 would otherwise allocate e.g. 5120x2880 for every
-      // full-res target in the chain. Scale both axes by the same factor so
-      // the aspect ratio is preserved; the final film pass upscales to the
-      // canvas. Mobile keeps its existing behaviour (DPR already <= 1.5).
-      const maxPixels = 2560 * 1440
-      if (!isMobile && w * h > maxPixels) {
+  let lastCssW = 0
+  let lastCssH = 0
+
+  function resize(width: number, height: number) {
+    lastCssW = width
+    lastCssH = height
+    const dpr = renderer.getPixelRatio()
+    const canvasW = Math.max(1, Math.round(width * dpr))
+    const canvasH = Math.max(1, Math.round(height * dpr))
+    let w = canvasW
+    let h = canvasH
+    // Cap total render-target pixels on desktop: a large display at
+    // DPR 2 would otherwise allocate e.g. 5120x2880 for every full-res
+    // target in the chain. Walking keeps the ~2560x1440 cap (the film
+    // pass upscales to the canvas). The overview is where sub-pixel
+    // city geometry aliases hardest, so it gets its own budget:
+    // 1.25x supersample over the canvas (2400x1350 on a 1080p screen,
+    // 3200x1800 at 1440p) up to a 3840x2160 pixel cap — a 4K display
+    // now renders the aerial view natively instead of upscaling
+    // 2560x1440 by 1.5x. Scale both axes by the same factor so the
+    // aspect ratio is preserved. Mobile keeps its existing behaviour
+    // in both modes (DPR already <= 1.5; the TAA changes above are
+    // the free part of the fix there).
+    // The WebGL 2 fallback runs on GPUs that already failed WebGPU
+    // init/compile, so it keeps the walking budget in the overview
+    // too (same reasoning as its 2048 shadow map in illumination.ts);
+    // it still gets the TAA/reset/fog fixes, which are free.
+    const isWebGPU = !!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend
+    const overviewBudget = overviewOn && isWebGPU
+    if (!isMobile) {
+      if (overviewBudget) {
+        w = Math.round(w * 1.25)
+        h = Math.round(h * 1.25)
+      }
+      const maxPixels = overviewBudget ? 3840 * 2160 : 2560 * 1440
+      if (w * h > maxPixels) {
         const scale = Math.sqrt(maxPixels / (w * h))
         w = Math.max(1, Math.floor(w * scale))
         h = Math.max(1, Math.floor(h * scale))
       }
-      frame.setSize(w, h)
-      linearZ.setSize(w, h)
-      flooded.setSize(w, h)
-      present.setSize(w, h)
-      ruins.setSize(w, h)
-      for (const rt of taaHistory) rt.setSize(w, h)
-      taaLastEra = -1
-      px.value.set(1 / w, 1 / h)
+    }
+    // Box-resolve only when the target really is larger than the
+    // canvas (overview supersample); at or below native the film
+    // pass keeps its single bilinear tap.
+    const resolveScale = w / canvasW
+    if (resolveScale > 1.04) resolvePx.value.set(0.25 / canvasW, 0.25 / canvasH)
+    else resolvePx.value.set(0, 0)
+    frame.setSize(w, h)
+    linearZ.setSize(w, h)
+    flooded.setSize(w, h)
+    present.setSize(w, h)
+    ruins.setSize(w, h)
+    for (const rt of taaHistory) rt.setSize(w, h)
+    taaLastEra = -1
+    px.value.set(1 / w, 1 / h)
 
-      const aoW = Math.max(1, Math.ceil(w / 2))
-      const aoH = Math.max(1, Math.ceil(h / 2))
-      aoRT.setSize(aoW, aoH)
-      aoRes.value.set(aoW, aoH)
-      aoPx.value.set(1 / aoW, 1 / aoH)
+    const aoW = Math.max(1, Math.ceil(w / 2))
+    const aoH = Math.max(1, Math.ceil(h / 2))
+    aoRT.setSize(aoW, aoH)
+    aoRes.value.set(aoW, aoH)
+    aoPx.value.set(1 / aoW, 1 / aoH)
 
-      const raysW = Math.max(1, Math.ceil(w / 4))
-      const raysH = Math.max(1, Math.ceil(h / 4))
-      rays.setSize(raysW, raysH)
-      raysRes.value.set(raysW, raysH)
-      raysPx.value.set(1 / raysW, 1 / raysH)
+    const raysW = Math.max(1, Math.ceil(w / 4))
+    const raysH = Math.max(1, Math.ceil(h / 4))
+    rays.setSize(raysW, raysH)
+    raysRes.value.set(raysW, raysH)
+    raysPx.value.set(1 / raysW, 1 / raysH)
 
-      reflected.track.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
-      reflected.puddle.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
-      let bw = w
-      let bh = h
-      for (const rt of blur) {
-        bw = Math.max(1, bw >> 1)
-        bh = Math.max(1, bh >> 1)
-        rt.setSize(bw, bh)
-      }
+    reflected.track.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
+    reflected.puddle.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1))
+    let bw = w
+    let bh = h
+    for (const rt of blur) {
+      bw = Math.max(1, bw >> 1)
+      bh = Math.max(1, bh >> 1)
+      rt.setSize(bw, bh)
+    }
+  }
+
+  return {
+    resize,
+    // Mode switch from main.ts. Reallocates the render-target chain at
+    // the overview/walking budget (one hitch during the entry flight,
+    // TAA history resets via resize) — only on an actual toggle, and
+    // a no-op on mobile where the budget does not change.
+    setOverview(on: boolean) {
+      if (on === overviewOn) return
+      overviewOn = on
+      if (!isMobile && lastCssW > 0) resize(lastCssW, lastCssH)
     },
     async prepare(progress: (step: number) => void) {
       const passes = [resolveZ, aoPass, volume, blurFirst, blurNext, water, taaPass, film, crossing]
@@ -726,11 +867,14 @@ export function optics(
       await gpuReady(renderer)
       progress(2)
     },
-    draw(elapsed: number, speed: number) {
+    // overviewBlend eases 0 (walking) -> 1 (aerial) in main.ts over the
+    // entry flight; the boolean mode itself arrives via setOverview().
+    draw(elapsed: number, speed: number, overviewBlend = 0) {
       const nextDelta = Math.max(0.001, elapsed - timeU.value)
       deltaU.value = Math.min(nextDelta, 0.05)
       timeU.value = elapsed
       motionU.value = speed
+      overviewU.value = overviewBlend
       const a = transit.age.value
       if (a <= 0) {
         renderWorld(current, null)

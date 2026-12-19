@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { createHighRiseMaterials, createSaigonBillboards, createSaigonFacadeAtlas } from './cityAtlas'
+import { buildFarCity } from './cityFar'
 import { buildCityStreets, groundY, paving, sampleDienBienPhuY, tileBox } from './cityStreet'
 import { createTropicalWoodland, foliageMaterial } from './foliage'
 import { box, label, paint, random, rod } from './parts'
@@ -1006,6 +1007,13 @@ export async function buildCity(root: T.Group) {
   }
 
   woodland.finish()
+
+  // 9. Far city: dense ~5 km panorama (Binh Thanh, District 1, Thu Thiem,
+  // Thao Dien / An Phu / An Khanh, Thanh Da loop, Thu Thiem + Ba Son
+  // bridges). Merged instanced-style buckets, +8 draw calls; see cityFar.ts
+  // and docs/DOI_CHIEU_GOOGLE_MAPS.md. Private RNG: near-field layout above
+  // is unchanged.
+  buildFarCity(g)
 }
 
 function buildFloodedWaterHyacinths(root: T.Group, floodY: number, rnd: () => number) {
@@ -1102,6 +1110,37 @@ export async function reclaimCityFor2126(root: T.Group) {
   // River surge surface sits at y = -7.85m (rendered in water.ts with live waves/SSR reflections), submerging -8.35m parking roofs cleanly
   const floodY = -7.81
   buildFloodedWaterHyacinths(floodedStreet, floodY, rnd)
+
+  // Far city in 2126: vertex-coloured merged buckets skip the per-material
+  // moss ageing in materials.ts, so tint them mossy grey-green here and kill
+  // window/road emissive (the generic traverse below then leaves them be).
+  // Flood water itself stays near-field; far districts read as drowned,
+  // unlit, overgrown silhouettes. See docs/DOI_CHIEU_GOOGLE_MAPS.md.
+  const farTints: Record<string, number> = {
+    buildings: 0x8f9a8c,
+    ground: 0x77856e,
+    roads: 0x6d7a6e,
+    trees: 0x9db08e,
+    bridges: 0x7e8a80,
+    cables: 0x7e8a80,
+    glow: 0x4a524e
+  }
+  root.traverse(o => {
+    if (o instanceof T.Mesh && typeof o.userData.farCity === 'string') {
+      const tint = farTints[o.userData.farCity]
+      if (tint === undefined) return
+      const m = o.material
+      if (m instanceof T.MeshStandardMaterial) {
+        const dead = m.clone()
+        dead.color.setHex(tint)
+        dead.emissiveIntensity = 0
+        dead.emissiveMap = null
+        dead.emissive.setHex(0x000000)
+        dead.userData = { ...m.userData, exteriorEmissive: false }
+        o.material = dead
+      }
+    }
+  })
 
   const woodland = createTropicalWoodland(floodedStreet, 212688)
   const rooftops: { x: number; y: number; z: number }[] = []
