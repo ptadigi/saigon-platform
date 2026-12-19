@@ -13,9 +13,9 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
 | Tên dự án | `saigon-platform` — Ga Tân Cảng (L1-05) 3D, `2026` ⇄ `2126` |
 | Demo trực tiếp | https://tancang.leadsfinder.vn/ |
 | Cảm hứng | [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (Nhật Bản, MIT) — kiến trúc kỹ thuật ga 3D góc nhìn thứ nhất trên trình duyệt; dự án này tái tạo ga Việt Nam theo ảnh thật, không dùng mã nguồn/asset của repo gốc |
-| Công nghệ | Three.js 0.187 (`three/webgpu` + TSL, lùi WebGL 2), TypeScript 5, Vite 6, Playwright (kiểm thử), texture PBR CC0 Poly Haven |
+| Công nghệ | Three.js 0.187 (`three/webgpu` + TSL, lùi WebGL 2), TypeScript 5, Vite 6, Playwright (kiểm thử), texture PBR CC0 Poly Haven + texture ảnh thật trích từ ảnh tham chiếu |
 | Yêu cầu | Node.js 20+, trình duyệt hỗ trợ WebGPU hoặc WebGL 2 |
-| Giấy phép | MIT (xem `LICENSE`; texture Poly Haven CC0, ảnh tham chiếu báo chí trong `docs/refs-tancang/` chỉ để đối chiếu nội bộ) |
+| Giấy phép | MIT (xem `LICENSE`; texture Poly Haven CC0; texture ảnh thật phái sinh từ ảnh tham chiếu — xem cảnh báo giấy phép trong `docs/PHOTO_TEXTURES.md`) |
 | Kiểm chứng | Đối chiếu 49 ảnh thật Ga Tân Cảng — [`docs/KIEM_CHUNG_ANH_THAT.md`](docs/KIEM_CHUNG_ANH_THAT.md); quy trình xây dựng A–Z — [`docs/QUY_TRINH_XAY_DUNG_A-Z.md`](docs/QUY_TRINH_XAY_DUNG_A-Z.md) |
 | Chia sẻ mạng xã hội | Thẻ Open Graph/Twitter + ảnh `public/og-image.jpg` (1200×630) đã gắn trong `index.html` |
 
@@ -40,7 +40,7 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
   * Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** bằng hiệu ứng **timelapse ~4,5 giây**: nắng quét vòng cung, màu trời/đèn/sương mù nội suy mượt, đồng hồ HUD chạy theo giờ (`src/daylight.ts`, `src/illumination.ts`).
   * Xe cộ, người đi lại, hàng quán vỉa hè và đèn đường sống động quanh ga (`src/life.ts`), toàn bộ dùng InstancedMesh để giữ ngân sách hiệu năng.
 * **Texture PBR CC0, ánh sáng GI 3D & Âm thanh Web Audio (`src/textures.ts`, `src/probes.ts`, `src/materials.ts`, `src/audio.ts`)**:
-  * Bề mặt chính (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn, kim loại) dùng bộ **PBR CC0 của Poly Haven**, chiếu theo tọa độ thế giới; chi tiết tại [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) tạo bằng code, hỗ trợ cả **WebGPU** và **WebGL 2**.
+  * Bề mặt chính (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn, kim loại) dùng bộ **PBR CC0 của Poly Haven**, chiếu theo tọa độ thế giới; chi tiết tại [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Mặt tiền, biển hiệu, màng mái, PSD, cổng AFC, quầy thông tin, sàn và cột ốp dùng thêm **texture trích từ ảnh thật của ga** (nắn phối cảnh, khử ám sáng, tile liền mạch); chi tiết và cảnh báo giấy phép tại [`docs/PHOTO_TEXTURES.md`](docs/PHOTO_TEXTURES.md). Lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) tạo bằng code, hỗ trợ cả **WebGPU** và **WebGL 2**.
   * Mô hình được đối chiếu với 49 ảnh thật của ga; bảng chỗ sai theo ưu tiên và nguồn ảnh tại [`docs/KIEM_CHUNG_ANH_THAT.md`](docs/KIEM_CHUNG_ANH_THAT.md).
 
 ---
@@ -85,5 +85,5 @@ npm run verify
 ## Tham khảo & Bản quyền / Credits & License
 
 * Lấy cảm hứng kiến trúc kỹ thuật từ [`norio/tokyo-platform`](https://github.com/norio/tokyo-platform) (MIT License).
-* Texture PBR: [Poly Haven](https://polyhaven.com) (CC0 1.0), liệt kê từng bộ trong [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Ảnh tham chiếu kiểm chứng chỉ dùng nội bộ, nguồn và giấy phép từng ảnh trong `docs/refs-tancang/sources.md`.
+* Texture PBR: [Poly Haven](https://polyhaven.com) (CC0 1.0), liệt kê từng bộ trong [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Ảnh tham chiếu kiểm chứng: nguồn và giấy phép từng ảnh trong `docs/refs-tancang/sources.md`; texture phái sinh từ ảnh báo chí cần chốt quyền trước khi phát hành (xem `docs/PHOTO_TEXTURES.md`).
 * Phát hành theo giấy phép **MIT License** ([`LICENSE`](LICENSE)).

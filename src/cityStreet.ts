@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { createTropicalWoodland } from './foliage'
 import { addNavZone, blockAt } from './nav'
 import { box, label, paint, rod, slab, tube } from './parts'
-import { surfaceMap } from './textures'
+import { photoTexture, surfaceMap } from './textures'
 
 export const groundY = -11.2
 
@@ -627,7 +627,10 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   })
   corrugatedRoofMat.userData = {
     noAtlas: true,
-    pbr: { set: 'corrugated', scale: 1.35, albedo: 0.45, rough: 0.55, normal: 0.85 }
+    pbr: { set: 'corrugated', scale: 1.35, albedo: 0.45, rough: 0.55, normal: 0.85 },
+    // Real-photo skybridge roof sheet (V24-10, docs/photo-lane1.md). Only used
+    // by the skybridge + street-stair roofs; mirrored tile, ~0.1m rib pitch.
+    photo: { set: 'skybridge_roof', scale: [12, 9.7], strength: 0.82 }
   }
 
   // =========================================================================
@@ -1544,8 +1547,11 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   //     floor bands, blue station name sign, inclined outer columns.
   // =========================================================================
   {
+    // Facade name sign stays canvas: in the clearest photo (W-09) the blue 3D
+    // letters are only ~65px wide, illegible when stretched over the 13.5m
+    // panel; the canvas keeps the correct text/colour (docs/photo-lane1.md).
     const facadeSign = label(1024, 128, c => {
-      c.fillStyle = '#d9d6cd'
+      c.fillStyle = '#cfc8ba'
       c.fillRect(0, 0, 1024, 128)
       c.fillStyle = '#0057a8'
       c.textAlign = 'center'
@@ -1555,31 +1561,67 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       c.font = 'bold 34px "DejaVu Sans", sans-serif'
       c.fillText('Tan Cang Station', 512, 94)
     })
-    const entranceSign = label(512, 96, c => {
-      c.fillStyle = '#0057a8'
-      c.fillRect(0, 0, 512, 96)
-      c.fillStyle = '#ffffff'
-      c.textAlign = 'center'
-      c.textBaseline = 'middle'
-      c.font = 'bold 44px "DejaVu Sans", sans-serif'
-      c.fillText('Tân Cảng · Tan Cang', 256, 50)
-    }, 0.55)
-    entranceSign.userData.exteriorEmissive = true
-    entranceSign.userData.cityLamp = true
+    // Entrance sign: real-photo panel from V24-11 (readable "Tân Cảng Tan
+    // Cang"), padded with sampled sign blue to the 5.6m panel aspect so the
+    // lettering is not stretched. Canvas fallback if the photo is absent.
+    const entrancePhoto = photoTexture('entrance_sign')
+    const entranceSign = entrancePhoto
+      ? new T.MeshStandardMaterial({
+          map: entrancePhoto,
+          emissiveMap: entrancePhoto,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.55,
+          roughness: 0.48,
+          metalness: 0.05
+        })
+      : label(512, 96, c => {
+          c.fillStyle = '#0057a8'
+          c.fillRect(0, 0, 512, 96)
+          c.fillStyle = '#ffffff'
+          c.textAlign = 'center'
+          c.textBaseline = 'middle'
+          c.font = 'bold 44px "DejaVu Sans", sans-serif'
+          c.fillText('Tân Cảng · Tan Cang', 256, 50)
+        }, 0.55)
+    entranceSign.userData = { noAtlas: true, exteriorEmissive: true, cityLamp: true }
     const cladDark = paint(0x2b3038, 0.5, 0.4)
+
+    // Real-photo facade surfaces (V24-03, docs/photo-lane1.md): dedicated
+    // materials so the shared concreteMat/glassRail stay untouched elsewhere.
+    const facadeBandMat = new T.MeshStandardMaterial({
+      map: surfaceMap('concrete'),
+      color: 0xb8b0a4,
+      roughness: 0.84,
+      metalness: 0.04
+    })
+    facadeBandMat.userData = {
+      noAtlas: true,
+      finish: 'concrete',
+      pbr: { set: 'concrete', scale: 3.6, albedo: 0.35, rough: 0.5, normal: 0.55 },
+      photo: { set: 'facade_band', scale: [9.6, 1.7], strength: 0.88 }
+    }
+    const facadeGlassMat = new T.MeshStandardMaterial({
+      color: 0x5d7684,
+      roughness: 0.22,
+      metalness: 0.45
+    })
+    facadeGlassMat.userData = {
+      noAtlas: true,
+      photo: { set: 'facade_glass', scale: [9.8, 4.6], strength: 0.92 }
+    }
 
     for (const side of [1, -1] as const) {
       const fx = side > 0 ? 7.92 : -24.62
       // Concrete floor bands above and below the concourse glass strip
-      tileBox(g, concreteMat, fx + side * 0.1, -2.5, 0, 0.42, 0.85, 112.4, 5)
-      tileBox(g, concreteMat, fx + side * 0.1, -5.68, 0, 0.42, 0.55, 112.4, 5)
+      tileBox(g, facadeBandMat, fx + side * 0.1, -2.5, 0, 0.42, 0.85, 112.4, 5)
+      tileBox(g, facadeBandMat, fx + side * 0.1, -5.68, 0, 0.42, 0.55, 112.4, 5)
       // Glass concourse strip, split at the skybridge portal z in [-16, -12.4]
       for (const [gz0, gz1] of [
         [-56, -16],
         [-12.4, 56]
       ] as [number, number][]) {
         const gl = gz1 - gz0
-        box(g, glassRail, fx, -4.12, (gz0 + gz1) * 0.5, 0.06, 2.3, gl)
+        box(g, facadeGlassMat, fx, -4.12, (gz0 + gz1) * 0.5, 0.06, 2.3, gl)
         for (let mz = gz0 + 2; mz <= gz1 - 1; mz += 4) {
           box(g, darkSteel, fx + side * 0.05, -4.12, mz, 0.09, 2.3, 0.09)
         }
@@ -1602,6 +1644,9 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
         blockAt(ex + 2.2, pz, 0.85, 0.85, groundY, groundY + 3.4)
       }
       box(g, entranceSign, ex + 2.78, groundY + 3.05, ez, 5.6, 0.72, 0.06, 0, Math.PI / 2, 0)
+      // Dark backing plate so the mirrored lettering on the panel's back face
+      // is never visible from inside the entrance (1 extra batched mesh).
+      box(g, cladDark, ex + 2.735, groundY + 3.05, ez, 5.66, 0.78, 0.03, 0, Math.PI / 2, 0)
       box(g, yellowLine, ex + 2.9, groundY + 0.03, ez, 0.14, 0.015, 7.2)
     }
   }

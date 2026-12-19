@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { box, label, paint, rod, slab } from './parts'
-import { normalMap, posterTexture, surfaceMap } from './textures'
+import { normalMap, photoTexture, posterTexture, surfaceMap } from './textures'
 
 export const PSD_COUNT = 28
 export const PSD_FIRST_Z = -60.75
@@ -10,8 +10,32 @@ export const PSD_STOP_START_IDX = 8
 const inox = paint(0xcad0d4, 0.28, 0.76)
 inox.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }
 const satin = paint(0x8a9298, 0.48, 0.55)
-// Operating PSD frames/panels are charcoal-black, not white (W-07)
-const psdPanel = paint(0x23272b, 0.5, 0.35)
+// Operating PSD frames/panels are charcoal-black, not white (W-07).
+// Real-photo charcoal panel grain (W-07 lower cabinet) world-projected over
+// the charcoal base; no text in the texture, so the track side never shows
+// reversed lettering. Dedicated material: paint() instances are shared.
+const psdPanel = new T.MeshStandardMaterial({ color: 0x23272b, roughness: 0.5, metalness: 0.35 })
+psdPanel.userData = {
+  noAtlas: true,
+  photo: { set: 'psd_panel', scale: 0.6, strength: 0.88, gain: 1.05 }
+}
+
+// Door-leaf rail strip (W-07 seam band). Created lazily inside the build:
+// module scope runs before preloadTextures(), so photoTexture() would miss.
+let psdDoorMatCache: T.MeshStandardMaterial | null = null
+function psdDoorMat() {
+  if (!psdDoorMatCache) {
+    const map = photoTexture('psd_door')
+    psdDoorMatCache = new T.MeshStandardMaterial({
+      map: map ?? undefined,
+      color: map ? 0xffffff : 0x23272b,
+      roughness: 0.46,
+      metalness: 0.38
+    })
+    psdDoorMatCache.userData = { noAtlas: true }
+  }
+  return psdDoorMatCache
+}
 const metroBlue = paint(0x0077c8, 0.36, 0.2)
 const safetyYellow = paint(0xf2b705, 0.46, 0.1)
 const darkRubber = paint(0x21262b, 0.76, 0.1)
@@ -233,8 +257,8 @@ function buildPSDBay(
       const dx = dir * 0.46
       const glass = box(leaf, psdGlass, dx, 0.62, 0, 0.88, 0.94, 0.024)
       glass.userData.glassPane = true
-      slab(leaf, psdPanel, dx, 0.14, 0, 0.9, 0.14, 0.058, 0.008)
-      slab(leaf, psdPanel, dx, 1.14, 0, 0.9, 0.12, 0.058, 0.008)
+      slab(leaf, psdDoorMat(), dx, 0.14, 0, 0.9, 0.14, 0.058, 0.008)
+      slab(leaf, psdDoorMat(), dx, 1.14, 0, 0.9, 0.12, 0.058, 0.008)
       box(leaf, blackHardware, dx + dir * 0.42, 0.62, 0, 0.036, 0.96, 0.036)
       box(leaf, safetyYellow, dir * 0.025, 0.62, 0.018, 0.032, 0.9, 0.012)
       box(leaf, darkRubber, dir * 0.008, 0.62, 0, 0.016, 1.04, 0.048)
@@ -248,7 +272,10 @@ function buildPSDBay(
     // Flanking motor & control posts/cabinets (0.55m wide each at cx = ±1.18m)
     const cx = dir * 1.18
     slab(g, psdPanel, cx, 0.625, 0, 0.54, 1.25, 0.22, 0.014)
-    box(g, blackHardware, cx, 0.625, 0.108, 0.48, 1.1, 0.008)
+    // Cabinet control face: same photographed charcoal panel (badge, LED and
+    // stop button stay as geometry/canvas art on top; small printed decals in
+    // the photos are not legible enough to extract honestly)
+    box(g, psdPanel, cx, 0.625, 0.108, 0.48, 1.1, 0.008)
     box(g, darkRubber, cx, 0.03, 0, 0.56, 0.06, 0.24)
     slab(g, blackHardware, cx, 1.23, 0, 0.55, 0.05, 0.23, 0.01)
     box(g, greenLight, cx, 1.19, 0.116, 0.12, 0.016, 0.006)

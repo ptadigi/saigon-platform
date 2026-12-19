@@ -71,7 +71,17 @@ import {
   sunDirU,
   trainLength
 } from './daylight'
-import { PBR_MEAN, PBR_MEAN_ROUGH, pbrMaps, scuffMap, surfaceMap, type AgeMaps, type PbrName } from './textures'
+import {
+  PBR_MEAN,
+  PBR_MEAN_ROUGH,
+  pbrMaps,
+  photoTexture,
+  scuffMap,
+  surfaceMap,
+  type AgeMaps,
+  type PbrName,
+  type PhotoName
+} from './textures'
 
 /** userData.pbr contract: CC0 set name, metres per texture repeat, detail strengths. */
 export type PbrSpec = {
@@ -81,6 +91,20 @@ export type PbrSpec = {
   rough?: number
   normal?: number
   tint?: boolean
+}
+
+/**
+ * userData.photo contract: real-photo albedo (docs/PHOTO_TEXTURES.md),
+ * world-projected per dominant axis like userData.pbr. `scale` = metres per
+ * texture repeat (use [x, y] when the repeat is not square), `strength`
+ * blends photo colour over the material colour (1 = photo replaces it),
+ * `gain` re-exposes the white-balanced photo albedo.
+ */
+export type PhotoSpec = {
+  set: PhotoName
+  scale: number | [number, number]
+  strength?: number
+  gain?: number
 }
 import { collapse, transit } from './transit'
 import { puddleLevel, trackLevel, waterMargin, waterMarginTSL } from './waterline'
@@ -349,6 +373,7 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
   private surfaceRelief: any = null
   private pbrDelta: any = null
   private pbr: ReturnType<typeof pbrMaps> = null
+  private photo: T.Texture | null = null
 
   constructor(source: T.MeshStandardMaterial, opts: StationMaterialOptions) {
     super()
@@ -356,6 +381,8 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
     this.opts = opts
     const pbrSpec = source.userData.pbr as PbrSpec | undefined
     this.pbr = pbrSpec ? pbrMaps(pbrSpec.set) : null
+    const photoSpec = source.userData.photo as PhotoSpec | undefined
+    this.photo = photoSpec ? photoTexture(photoSpec.set) : null
     const lampTier = source.userData.alwaysLit
       ? 'always'
       : source.userData.exteriorEmissive || source.userData.cityFacade || source.userData.billboardFace
@@ -378,6 +405,9 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
       !!opts.clipFloor,
       !!opts.reflection,
       pbrSpec && this.pbr ? `${pbrSpec.set}:${pbrSpec.scale}:${pbrSpec.tint ? 1 : 0}` : 'nopbr',
+      photoSpec && this.photo
+        ? `photo:${photoSpec.set}:${JSON.stringify(photoSpec.scale)}:${photoSpec.strength ?? 1}:${photoSpec.gain ?? 1}`
+        : 'nophoto',
       JSON.stringify(source.userData.tile ?? null) + String(source.userData.stagger ?? '')
     ].join('-')
 
@@ -655,6 +685,28 @@ export class StationNodeMaterial extends MeshStandardNodeMaterial {
         .toVar()
     } else {
       this.pbrDelta = null
+    }
+
+    // Real-photo albedo, world-projected per dominant axis (docs/PHOTO_TEXTURES.md).
+    // Runs after the PBR detail layer and before 2126 ageing, so the flooded
+    // future still moss/oxidises over the photographed surface.
+    if (this.photo) {
+      const spec = this.source.userData.photo as PhotoSpec
+      const nG = normalWorldGeometry
+      const absN = abs(nG)
+      const topF = absN.y.greaterThan(max(absN.x, absN.z))
+      const xF = absN.x.greaterThan(absN.z)
+      const sY = select(nG.y.greaterThanEqual(0), float(1), float(-1))
+      const sX = select(nG.x.greaterThanEqual(0), float(1), float(-1))
+      const sZ = select(nG.z.greaterThanEqual(0), float(1), float(-1))
+      const p = positionWorld
+      const uvTop = vec2(p.x, p.z.mul(sY).negate())
+      const uvX = vec2(p.z.mul(sX).negate(), p.y)
+      const uvZ = vec2(p.x.mul(sZ), p.y)
+      const scale = Array.isArray(spec.scale) ? vec2(spec.scale[0], spec.scale[1]) : vec2(spec.scale, spec.scale)
+      const uv = select(topF, uvTop, select(xF, uvX, uvZ)).div(scale)
+      const photoCol = texture(this.photo, uv).rgb.mul(spec.gain ?? 1)
+      diffuseColor.rgb.assign(mix(diffuseColor.rgb, photoCol, float(spec.strength ?? 1)))
     }
 
     // 2126 tropical moss, oxidation, rainwater drips, and wet rims matching waterline SDF

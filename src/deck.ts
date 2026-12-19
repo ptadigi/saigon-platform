@@ -21,6 +21,10 @@ steel.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, ro
 const columnCladMat = paint(0x262b33, 0.36, 0.55)
 columnCladMat.userData.pbr = { set: 'metal', scale: 1.4, albedo: 0, rough: 0.35, normal: 0.25 }
 columnCladMat.userData.noAtlas = true
+// Real-photo panel face (V24-07 1F column, docs/photo-lane3.md); paint combo
+// 0x262b33/0.36/0.55 is unique in src, so the shared cache is safe to tag.
+// One repeat = column face 1.0 x 2.56m; lightbox stays emissive geometry.
+columnCladMat.userData.photo = { set: 'column_clad', scale: [1.0, 2.56], strength: 0.9, gain: 1.45 }
 const cladJointMat = paint(0x0d0f12, 0.6, 0.3)
 const columnLightboxMat = new T.MeshStandardMaterial({
   color: 0xf3f5f7,
@@ -32,6 +36,14 @@ const columnLightboxMat = new T.MeshStandardMaterial({
 const darkSteel = paint(0x373e45, 0.54, 0.6)
 const rubberBlack = paint(0x191d22, 0.72, 0.12)
 const tactileYellow = paint(0xeab308, 0.56, 0.04)
+// Real ribbed tactile tile (V24-04, docs/photo-lane3.md) on the platform
+// warning strip only; stair nosings keep plain tactileYellow (atlas-eligible).
+// One repeat = 0.36m strip width x 0.30m tile length, ribs along z.
+const tactilePhotoMat = new T.MeshStandardMaterial({ color: 0xeab308, roughness: 0.56, metalness: 0.04 })
+tactilePhotoMat.userData = {
+  noAtlas: true,
+  photo: { set: 'tactile', scale: [0.36, 0.3], strength: 0.9, gain: 0.95 }
+}
 // Red safety line inboard of the tactile strip along operating PSD (W-07)
 const safetyRedLine = paint(0xc1272d, 0.55, 0.05)
 const cableSteel = paint(0x7c848c, 0.36, 0.82)
@@ -72,6 +84,13 @@ const safetyCopingMat = graniteMat('edge', 0x8e9194)
 const concourseFloorMat = graniteMat('floor', 0xd3ccc2, [0.6, 0.6], false)
 // Ground G entrance plaza: flamed grey granite pavers (vnx24_10 ≈ #adadb2)
 const plazaFloorMat = graniteMat('floor', 0xbfc0c4, [0.6, 0.6], false, 'granite')
+// Real-photo floor albedo (docs/photo-lane3.md). Textures are grout-softened
+// tile interiors, mirror-tiled; scale = exact multiple of the real tile size
+// (2x2 tiles per repeat) and strength < 1 so the procedural 'floor' grout —
+// correct grid/stagger/roughness — shows through instead of doubling seams.
+floorMat.userData.photo = { set: 'floor_platform', scale: [2.4, 1.2], strength: 0.85, gain: 0.98 }
+concourseFloorMat.userData.photo = { set: 'floor_concourse', scale: 1.2, strength: 0.85, gain: 0.98 }
+plazaFloorMat.userData.photo = { set: 'floor_plaza', scale: 1.2, strength: 0.88, gain: 0.98 }
 // 1F concourse suspended ceiling: white metal tray panels + downlights (procedural 'ceiling' finish)
 const ceilingMat = new T.MeshStandardMaterial({ color: 0xeef0f0, roughness: 0.42, metalness: 0.18 })
 ceilingMat.userData = { finish: 'ceiling', noAtlas: true, noAge: true }
@@ -473,7 +492,7 @@ function buildIslandSlab(
 
     // Yellow tactile warning strip inboard of PSD line (x_edge ± 0.72m -> PSD at ±0.12m, tactile at ±0.72m)
     const tacX = localCX + s * (halfW - 0.72)
-    box(renderParent, tactileYellow, tacX, 0.005, 0, 0.36, 0.012, length - 1.2)
+    box(renderParent, tactilePhotoMat, tacX, 0.005, 0, 0.36, 0.012, length - 1.2)
     // Red safety line just inboard of the tactile strip (W-07)
     box(renderParent, safetyRedLine, localCX + s * (halfW - 1.02), 0.006, 0, 0.08, 0.008, length - 1.2)
     for (const cOff of [-0.1, -0.034, 0.034, 0.1]) {

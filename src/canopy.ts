@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { blockAt } from './nav'
 import { block, box, label, paint, rod, slab, tube } from './parts'
-import { surfaceMap } from './textures'
+import { photoTexture, surfaceMap } from './textures'
 
 const archWhite = paint(0xf2f4f6, 0.38, 0.28)
 const trimSteel = paint(0xd4dae0, 0.34, 0.58)
@@ -30,14 +30,19 @@ function lowerArchY(x: number) {
 }
 
 function makeTensileMat() {
-  const map = surfaceMap('tensile')
+  // Real-photo membrane panel (W-06 aerial, docs/photo-lane1.md): the panel
+  // geometry UV is 0..1 per 5.75m x 8m panel, so the photo (seam border +
+  // faint sag shadow) aligns with the modelled panel divisions. Falls back
+  // to the procedural tensile weave when the photo file is absent.
+  const photo = photoTexture('membrane')
   const m = new T.MeshStandardMaterial({
-    map,
+    map: photo ?? surfaceMap('tensile'),
     color: 0xf7f9fb,
     roughness: 0.72,
     metalness: 0.04,
     emissive: 0xffe4c4,
-    emissiveIntensity: 0.09,
+    emissiveMap: photo ?? undefined,
+    emissiveIntensity: 0.1,
     side: T.DoubleSide
   })
   m.userData.finish = 'tensile'

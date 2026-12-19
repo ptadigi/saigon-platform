@@ -125,6 +125,13 @@ export async function preloadTextures() {
     }),
     loadWebP(loader, 'poster_metro', 'station/poster_metro.webp', true, false),
     loadWebP(loader, 'poster_caphe', 'station/poster_caphe.webp', true, false),
+    // Real-photo textures extracted from docs/refs-tancang (see docs/PHOTO_TEXTURES.md).
+    // Loaded tolerantly: a missing file falls back to the procedural/PBR material.
+    ...Object.entries(PHOTO_SOURCES).map(([name, file]) =>
+      loadWebP(loader, `photo_${name}`, `textures/photo/${file}`, true, PHOTO_TILE.has(name as PhotoName)).catch(
+        () => null
+      )
+    ),
     ...Object.entries(PBR_SOURCES).flatMap(([name, id]) => [
       loadWebP(loader, `pbr_${name}_diff`, `textures/pbr/${id}_diff.webp`, true, true),
       loadWebP(loader, `pbr_${name}_nor`, `textures/pbr/${id}_nor_gl.webp`, false, true),
@@ -146,6 +153,60 @@ const PBR_SOURCES = {
   porcelain: 'concrete_floor_01',
   brick: 'brick_pavement_02'
 } as const
+
+
+/**
+ * Real-photo albedo textures extracted from the 49 reference photos in
+ * docs/refs-tancang/ (perspective-corrected, white-balanced, seamless where
+ * tiled). Provenance per texture: docs/PHOTO_TEXTURES.md.
+ * Discrete panels (signs, PSD/AFC faces) are used as material `map` via
+ * photoTexture(); tiling surfaces go through userData.photo world projection
+ * in materials.ts. Missing files are tolerated (fallback material stays).
+ */
+const PHOTO_SOURCES = {
+  facade_band: 'facade_band.webp',
+  facade_glass: 'facade_glass.webp',
+  station_sign: 'station_sign.webp',
+  entrance_sign: 'entrance_sign.webp',
+  membrane: 'membrane.webp',
+  membrane_seam: 'membrane_seam.webp',
+  skybridge_roof: 'skybridge_roof.webp',
+  psd_panel: 'psd_panel.webp',
+  psd_door: 'psd_door.webp',
+  afc_front: 'afc_front.webp',
+  afc_side: 'afc_side.webp',
+  tvm_front: 'tvm_front.webp',
+  info_counter: 'info_counter.webp',
+  gate_sign: 'gate_sign.webp',
+  floor_platform: 'floor_platform.webp',
+  floor_concourse: 'floor_concourse.webp',
+  floor_plaza: 'floor_plaza.webp',
+  column_clad: 'column_clad.webp',
+  column_platform: 'column_platform.webp',
+  tactile: 'tactile.webp'
+} as const
+
+export type PhotoName = keyof typeof PHOTO_SOURCES
+
+const PHOTO_TILE = new Set<PhotoName>([
+  'facade_band',
+  'facade_glass',
+  'membrane',
+  'membrane_seam',
+  'skybridge_roof',
+  'psd_panel',
+  'afc_side',
+  'floor_platform',
+  'floor_concourse',
+  'floor_plaza',
+  'column_clad',
+  'column_platform',
+  'tactile'
+])
+
+export function photoTexture(name: PhotoName): T.Texture | null {
+  return loadedImages.get(`photo_${name}`) ?? null
+}
 
 export type PbrName = keyof typeof PBR_SOURCES
 

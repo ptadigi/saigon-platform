@@ -6,3 +6,6 @@ previews/
 .DS_Store
 
 previews-local/
+
+.photo-scratch/
+__pycache__/

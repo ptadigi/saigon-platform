@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { blockAt } from './nav'
 import { block, box, label, paint, rod, signFaceDepth, slab } from './parts'
-import { posterTexture } from './textures'
+import { photoTexture, posterTexture } from './textures'
 
 const inox = paint(0xcfd5da, 0.28, 0.74)
 // Brushed stainless: metal PBR rough/normal detail only (albedo 0 keeps the bright inox tone)
@@ -34,6 +34,41 @@ const afcRedLed = new T.MeshStandardMaterial({
   emissiveIntensity: 1.8
 })
 afcRedLed.userData = { alwaysLit: true }
+
+// Real-photo materials (docs/photo-lane2.md). Created lazily inside the
+// build functions: module scope runs before preloadTextures(), so a
+// top-level photoTexture() call would always miss and fall back.
+function photoMat(
+  name: 'afc_side' | 'afc_front' | 'info_counter' | 'gate_sign',
+  fallback: number,
+  roughness: number,
+  metalness: number,
+  glow = 0
+) {
+  const map = photoTexture(name)
+  const m = new T.MeshStandardMaterial({
+    map: map ?? undefined,
+    // map already carries the photographed colour; tinting it again with the
+    // fallback colour would double-darken it
+    color: map ? 0xffffff : fallback,
+    emissive: glow && map ? 0xffffff : 0x000000,
+    emissiveMap: glow && map ? map : null,
+    emissiveIntensity: glow,
+    roughness,
+    metalness
+  })
+  m.userData = { noAtlas: true }
+  return m
+}
+let afcSideMatCache: T.MeshStandardMaterial | null = null
+const afcSideMat = () => (afcSideMatCache ??= photoMat('afc_side', 0xf5b301, 0.38, 0.12))
+let afcFrontMatCache: T.MeshStandardMaterial | null = null
+const afcFrontMat = () => (afcFrontMatCache ??= photoMat('afc_front', 0xf5b301, 0.38, 0.12))
+let infoCounterMatCache: T.MeshStandardMaterial | null = null
+const infoCounterMat = () => (infoCounterMatCache ??= photoMat('info_counter', 0xcfd5da, 0.3, 0.72))
+let gateSignMatCache: T.MeshStandardMaterial | null = null
+const gateSignPhotoMat = () =>
+  (gateSignMatCache ??= photoTexture('gate_sign') ? photoMat('gate_sign', 0x2438e8, 0.4, 0.05, 0.85) : null)
 
 const glassClear = new T.MeshStandardMaterial({
   color: 0xbfe8fa,
@@ -151,8 +186,15 @@ function closedPlatformSignMat(trackNum: 1 | 4, usePlatform: 2 | 3) {
   }, 0.5)
 }
 
-// Suspended royal-blue gate signs over each AFC bank (V24-08/09): entry side vs no-entry side
+// Suspended royal-blue gate signs over each AFC bank (V24-08/09): entry side vs no-entry side.
+// Entry face uses the photographed sign (V24-08, text readable, correct
+// orientation on its own panel); the no-entry face stays canvas art because
+// no photo shows it large/clear enough to extract (V24-09 is distant).
 function gateSignMat(entry: boolean) {
+  if (entry) {
+    const photo = gateSignPhotoMat()
+    if (photo) return photo
+  }
   return label(1024, 192, ctx => {
     ctx.fillStyle = '#2438e8'
     ctx.fillRect(0, 0, 1024, 192)
@@ -799,11 +841,17 @@ function buildAFCGateBank(parent: T.Group, zGate: number, gateEntryMat: T.Materi
     const cx = cabXs[i]
     blockAt(cx, zGate, 0.24, 1.52, -5.4, -3.8)
     const g = group(parent, cx, 0, zGate)
-    // Bright-yellow cabinet with green/red side stripes and black plinth (V24-08/09)
-    slab(g, afcYellow, 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
+    // Bright-yellow cabinet (V24-08): photographed side face carries the
+    // green-over-red stripes and panel seams at their real height, so the
+    // old geometry stripe boxes are gone (they would double the stripes).
+    // Slab UVs show the side texture on both flanks (mirrored, no text);
+    // thin end panels carry the photographed end face on both ends, each
+    // viewed from outside, so nothing reads reversed.
+    slab(g, afcSideMat(), 0, 0.52, 0, 0.22, 1.04, 1.48, 0.02)
+    for (const endZ of [-0.743, 0.743]) {
+      box(g, afcFrontMat(), 0, 0.52, endZ, 0.22, 1.04, 0.006)
+    }
     box(g, blackTrim, 0, 0.05, 0, 0.23, 0.1, 1.5)
-    box(g, afcStripeGreen, 0, 0.9, 0, 0.235, 0.04, 1.46)
-    box(g, redFire, 0, 0.845, 0, 0.235, 0.04, 1.46)
     box(g, blackTrim, 0, 1.0, 0, 0.23, 0.05, 1.44)
 
     // Contactless IC / VietQR card reader pads on top at both ends
@@ -902,7 +950,10 @@ function build1FConcourseFurniture(conc: T.Group, routeMapMat: T.Material, clock
     const cz = 0
     blockAt(cx, cz, 3.7, 3.7, -5.4, -3.4)
     const counter = group(conc, cx, 0, cz)
-    rod(counter, inox, 0, 0.02, 0, 0, 1.02, 0, 1.7, 28)
+    // Outer drum: photographed brushed stainless (V24-09), mirror-tiled in
+    // the texture file so the cylinder wrap meets itself; inner well and
+    // rim keep the plain inox material
+    rod(counter, infoCounterMat(), 0, 0.02, 0, 0, 1.02, 0, 1.7, 28)
     rod(counter, blackTrim, 0, 0.0, 0, 0, 0.07, 0, 1.72, 28)
     rod(counter, blackTrim, 0, 1.02, 0, 0, 1.1, 0, 1.8, 28)
     rod(counter, inox, 0, 0.86, 0, 0, 1.04, 0, 1.28, 24)
