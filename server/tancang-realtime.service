@@ -1,0 +1,25 @@
+[Unit]
+Description=Tan Cang realtime visitor relay (WebSocket)
+After=network.target
+
+[Service]
+Type=simple
+# Adjust User/WorkingDirectory to where the repo is deployed on the VPS.
+User=www-data
+WorkingDirectory=/opt/saigon-platform
+ExecStart=/usr/bin/node server/realtime.mjs
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=MAX_PEERS=100
+Restart=always
+RestartSec=2
+# Hardening: the relay needs no filesystem writes and no privileges.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

@@ -264,10 +264,11 @@ export function lerpTimeLightState(
   out: TimeLightState,
   from: TimeLightState,
   to: TimeLightState,
-  e: number
+  e: number,
+  arcHeight = 0.55
 ): void {
   for (const k of VEC_KEYS) out[k].lerpVectors(from[k], to[k], e)
-  out.sunVec.y += Math.sin(Math.PI * e) * 0.55
+  out.sunVec.y += Math.sin(Math.PI * e) * arcHeight
   out.sunVec.normalize()
   for (const k of COL_KEYS) out[k].lerpColors(from[k], to[k], e)
   for (const k of NUM_KEYS) out[k] = from[k] + (to[k] - from[k]) * e

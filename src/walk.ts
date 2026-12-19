@@ -95,6 +95,7 @@ export function walker(
   let cycle = 0
   let weight = 0
   let crouch = 0
+  let lastSpeed = 0
   let crouchToggle = false
   let dragging = false
   let stickX = 0
@@ -851,12 +852,24 @@ export function walker(
       )
     },
     getPosition: () => ({ x: pos.x, y: floorY, z: pos.y }),
+    // Full pose for the realtime person model other visitors see.
+    getPose: () => ({
+      x: pos.x,
+      y: floorY,
+      z: pos.y,
+      yaw,
+      pitch,
+      crouch,
+      overview,
+      aboard: aboard !== null,
+      speed: lastSpeed
+    }),
     setTrainState(state: TrainState) {
       trainState = state
     },
     isAboard: () => aboard,
     step(dt: number, t: number) {
-      if (overview) return stepOverview(dt)
+      if (overview) { lastSpeed = 0; return stepOverview(dt) }
       const time = transit.seconds
       move(850 * dt * (down('ArrowRight') - down('ArrowLeft')), 620 * dt * (down('ArrowDown') - down('ArrowUp')))
       const strafe = clamp(down('KeyD') - down('KeyA') + stickX, -1, 1)
@@ -913,6 +926,7 @@ export function walker(
 
       const traveled = pos.distanceTo(last)
       const speed = traveled / Math.max(0.0001, dt)
+      lastSpeed = speed
       const stride = 0.64 + 0.085 * speed
       const old = Math.floor(cycle / Math.PI)
       cycle += (traveled * Math.PI) / stride

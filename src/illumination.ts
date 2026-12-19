@@ -56,7 +56,7 @@ import {
 } from './daylight'
 import { isMobile } from './device'
 import { breeze } from './materials'
-import { sceneClock } from './schedule'
+import { sceneClock, setPresetClockMode, setRealClockMode, vnNow } from './schedule'
 import { gpuReady, uploadCanvases } from './startup'
 import { transit } from './transit'
 
@@ -206,8 +206,40 @@ let presentScene: T.Scene | undefined
 let presentSun: T.DirectionalLight | undefined
 let appliedOnce = false
 let transition:
-  | { from: TimeLightState; to: TimeLightState; fromMinutes: number; toMinutes: number; elapsed: number }
+  | {
+      from: TimeLightState
+      to: TimeLightState
+      fromMinutes: number
+      toMinutes: number
+      elapsed: number
+      toReal?: boolean
+    }
   | undefined
+
+// Lighting for an arbitrary minute of day: interpolate between the three
+// preset anchors (07:30 morning, 17:26 sunset, 20:30 night, wrapping
+// through midnight). Used by real-clock mode so 09:00, 18:40 or 23:15 all
+// look like themselves instead of snapping to the nearest preset.
+export function timeLightStateAt(minutes: number): TimeLightState {
+  const anchors: [number, TimeOfDay][] = [
+    [TIME_MINUTES.morning, 'morning'],
+    [TIME_MINUTES.sunset, 'sunset'],
+    [TIME_MINUTES.night, 'night'],
+    [TIME_MINUTES.morning + 1440, 'morning']
+  ]
+  let m = ((minutes % 1440) + 1440) % 1440
+  if (m < TIME_MINUTES.morning) m += 1440
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const [t0, mode0] = anchors[i]
+    const [t1, mode1] = anchors[i + 1]
+    if (m >= t0 && m <= t1) {
+      const out = timePresetState(mode0)
+      lerpTimeLightState(out, timePresetState(mode0), timePresetState(mode1), (m - t0) / (t1 - t0), 0)
+      return out
+    }
+  }
+  return timePresetState('night')
+}
 
 function writeDisplayedTime(): void {
   if (!presentScene || !presentSun) return
@@ -229,6 +261,10 @@ export function applySceneTime(
 ): void {
   presentScene = scene
   presentSun = sun
+  // A preset is personal: it changes lighting/clock/trains on this screen
+  // only (realtime peers keep seeing this visitor's 3D model normally).
+  const wasReal = sceneClock.mode === 'real'
+  setPresetClockMode()
   if (instant || !appliedOnce) {
     // Boot and the verify script (__setTime) apply immediately.
     appliedOnce = true
@@ -241,7 +277,7 @@ export function applySceneTime(
     sun.shadow.needsUpdate = true
     return
   }
-  if (mode === currentTimeOfDay.value) return // already there / already heading there
+  if (!wasReal && mode === currentTimeOfDay.value && !transition?.toReal) return // already there
   // The clock always timelapses forward. Interrupting a sweep that
   // already crossed midnight leaves displayClock.minutes >= 1440: bank
   // those whole days into the scene calendar (sceneClock.dayOffset,
@@ -271,6 +307,60 @@ export function applySceneTime(
   displayClock.active = true
 }
 
+// "Giờ thật": timelapse back to the real Vietnam clock, then follow it at
+// real speed (updateRealLighting). Instant at boot / verify hooks.
+export function applyRealTime(scene: T.Scene, sun: T.DirectionalLight, instant = false): void {
+  presentScene = scene
+  presentSun = sun
+  const now = vnNow()
+  if (instant || !appliedOnce) {
+    appliedOnce = true
+    transition = undefined
+    setRealClockMode()
+    copyTimeLightState(displayedTimeLight, timeLightStateAt(now.minutes))
+    displayClock.minutes = now.minutes
+    displayClock.active = false
+    currentTimeOfDay.value =
+      now.minutes < 11 * 60 ? 'morning' : now.minutes < 19 * 60 ? 'sunset' : 'night'
+    writeDisplayedTime()
+    sun.shadow.needsUpdate = true
+    return
+  }
+  if (sceneClock.mode === 'real' && !transition) return
+  let fromMinutes = displayClock.minutes
+  const sweptDays = Math.floor(fromMinutes / 1440)
+  if (sweptDays > 0) fromMinutes -= sweptDays * 1440
+  let toMinutes = now.minutes
+  while (toMinutes < fromMinutes) toMinutes += 1440
+  transition = {
+    from: cloneTimeLightState(displayedTimeLight),
+    to: timeLightStateAt(now.minutes),
+    fromMinutes,
+    toMinutes,
+    elapsed: 0,
+    toReal: true
+  }
+  displayClock.active = true
+}
+
+let lastRealShadowAt = 0
+// Per-frame in real mode (no transition): lighting + HUD clock track the
+// real Vietnam clock continuously; the shadow map refreshes at most every
+// 20 s as the sun creeps (it is manual-update for performance).
+export function updateRealLighting(): void {
+  if (sceneClock.mode !== 'real' || transition || !presentSun) return
+  const now = vnNow()
+  copyTimeLightState(displayedTimeLight, timeLightStateAt(now.minutes))
+  displayClock.minutes = now.minutes
+  currentTimeOfDay.value =
+    now.minutes < 11 * 60 ? 'morning' : now.minutes < 19 * 60 ? 'sunset' : 'night'
+  writeDisplayedTime()
+  if (performance.now() - lastRealShadowAt > 20_000) {
+    lastRealShadowAt = performance.now()
+    presentSun.shadow.needsUpdate = true
+  }
+}
+
 // Called once per frame from main.ts. Shadow maps are manual
 // (autoUpdate=false), so flag needsUpdate every frame while the sun sweeps;
 // once settled the shadow map goes back to updating only on demand.
@@ -285,7 +375,19 @@ export function advanceSceneTime(dt: number): void {
   writeDisplayedTime()
   presentSun.shadow.needsUpdate = true
   if (t >= 1) {
+    const toReal = transition.toReal
     copyTimeLightState(displayedTimeLight, transition.to)
+    if (toReal) {
+      // Landed back on the real clock: re-anchor date/minutes to Vietnam
+      // now (the sweep may have crossed midnight on paper only).
+      setRealClockMode()
+      displayClock.minutes = sceneClock.minutes
+      displayClock.active = false
+      transition = undefined
+      writeDisplayedTime()
+      presentSun.shadow.needsUpdate = true
+      return
+    }
     // Land on the new day: unwrap whole days swept past midnight into
     // sceneClock.dayOffset and set both clocks together, so the HUD
     // clock, the x60 scene clock and the timetable all agree on the

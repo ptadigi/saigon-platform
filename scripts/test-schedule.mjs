@@ -86,13 +86,25 @@ check('dayTypeOf 24/12/2026 special', S.dayTypeOf(new Date(2026, 11, 24)) === 's
 check('dayTypeOf 31/12/2026 special', S.dayTypeOf(new Date(2026, 11, 31)) === 'special')
 check('dayTypeOf 24/12/2027 not special', S.dayTypeOf(new Date(2027, 11, 24)) !== 'special')
 
-// Scene clock x60 + midnight wrap
+// Real clock is the default: minutes track Asia/Ho_Chi_Minh wall time.
+check('scene clock defaults to real mode', S.sceneClock.mode === 'real')
+const vn = S.vnNow(new Date('2026-12-19T11:20:30Z')) // 18:20:30 in Vietnam
+check('vnNow converts to Vietnam time', Math.abs(vn.minutes - (18 * 60 + 20.5)) < 0.01, `${vn.minutes}`)
+check('vnNow date is VN calendar day', vn.date.getFullYear() === 2026 && vn.date.getMonth() === 11 && vn.date.getDate() === 19)
+const vnLate = S.vnNow(new Date('2026-12-19T17:30:00Z')) // 00:30 next day VN
+check('vnNow crosses VN midnight', vnLate.date.getDate() === 20 && Math.abs(vnLate.minutes - 30) < 0.01)
+S.setRealClockMode()
+S.advanceSceneClock(0.016, S.sceneClock.minutes, false)
+check('real clock stays on VN now', Math.abs(S.sceneClock.minutes - S.vnNow().minutes) < 0.1)
+
+// Preset clock x60 + midnight wrap (personal Sáng/Chiều/Tối mode)
+S.setPresetClockMode()
 S.sceneClock.minutes = 23 * 60 + 59.5
 S.sceneClock.dayOffset = 0
 const jumped = S.advanceSceneClock(1, 23 * 60 + 59.5, false)
-check('scene clock x60 wraps midnight', !jumped && S.sceneClock.minutes < 1 && S.sceneClock.dayOffset === 1, `${S.sceneClock.minutes}`)
+check('preset clock x60 wraps midnight', !jumped && S.sceneClock.minutes < 1 && S.sceneClock.dayOffset === 1, `${S.sceneClock.minutes}`)
 const jump2 = S.advanceSceneClock(0.016, 7 * 60 + 30, false)
-check('scene clock preset jump detected', jump2 && S.sceneClock.minutes === 450)
+check('preset clock jump detected', jump2 && S.sceneClock.minutes === 450)
 
 console.log(failures ? `\n${failures} FAILURES` : '\nALL PASS')
 process.exit(failures ? 1 : 0)

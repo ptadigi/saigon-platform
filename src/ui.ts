@@ -9,6 +9,7 @@ import {
 import { isMobile } from './device'
 import { OVERVIEW_VIEW, type ZoneSpotId, currentZoneLabel } from './nav'
 import { waterSSR } from './waterline'
+import { sceneClock } from './schedule'
 
 const messages = {
   vi: {
@@ -18,6 +19,7 @@ const messages = {
       timeTitle: 'Ánh sáng',
       zoneTitle: 'Khu vực',
       zonePrefix: 'Vị trí:',
+      btnRealTime: 'Giờ thật',
       btnMorning: 'Sáng 07:30',
       btnSunset: 'Chiều 17:26',
       btnNight: 'Tối 20:30',
@@ -26,7 +28,8 @@ const messages = {
       btnZoneSkybridge: 'Cầu bộ hành',
       btnZoneStreet: 'Đường phố G',
       btnZoneOverview: 'Toàn cảnh',
-      btnMap: 'Bản đồ'
+      btnMap: 'Bản đồ',
+      mpToggle: 'Nhiều người'
     },
     map: {
       title: 'Ga Tân Cảng trên Google Maps',
@@ -41,7 +44,7 @@ const messages = {
     },
     touch: { crouch: 'Ngồi thấp', mute: 'Âm thanh', restart: 'Đặt lại', perf: 'Thông số' },
     canvas:
-      'Sân ga Tân Cảng tuyến Metro số 1 TP.HCM. Nhấp để bắt đầu. Dùng WASD để di chuyển nhiều tầng, chuột để nhìn quanh, E để tương tác (quẹt thẻ cổng AFC, máy bán vé, thang máy, ghế chờ), 1/2/3 hoặc L đổi Sáng/Chiều/Tối, 5/6/7/8 chuyển nhanh 2F/1F/Cầu bộ hành/Phố G, 9 xem toàn cảnh từ trên cao (kéo xoay, lăn chuột hoặc +/- zoom, WASD bay chậm, 9 quay lại chỗ cũ), G mở bản đồ Google Maps, T để chuyển giữa năm 2026 và 2126.',
+      'Sân ga Tân Cảng tuyến Metro số 1 TP.HCM. Nhấp để bắt đầu. Dùng WASD để di chuyển nhiều tầng, chuột để nhìn quanh, E để tương tác (quẹt thẻ cổng AFC, máy bán vé, thang máy, ghế chờ), 1/2/3 hoặc L đổi Sáng/Chiều/Tối, 5/6/7/8 chuyển nhanh 2F/1F/Cầu bộ hành/Phố G, 9 xem toàn cảnh từ trên cao (kéo xoay, lăn chuột hoặc +/- zoom, WASD bay chậm, 9 quay lại chỗ cũ), G mở bản đồ Google Maps, T để chuyển giữa năm 2026 và 2126. Mặc định đồng hồ ga chạy giờ thật Việt Nam; Sáng/Chiều/Tối chỉ đổi trên màn hình của bạn, nút Giờ thật quay lại giờ thật. Người truy cập khác xuất hiện như model người 3D trong ga.',
     nowTitlePrefix: 'Ga Tân Cảng (L1-05)',
     futureTitle: 'Ga Tân Cảng (L1-05) Mùa mưa 2126 | Metro TP.HCM',
     future: '100 năm sau · Ngập nước',
@@ -61,6 +64,7 @@ const messages = {
       timeTitle: 'Lighting',
       zoneTitle: 'Levels',
       zonePrefix: 'Zone:',
+      btnRealTime: 'Real time',
       btnMorning: '07:30 AM',
       btnSunset: '17:26 Dusk',
       btnNight: '20:30 Night',
@@ -69,7 +73,8 @@ const messages = {
       btnZoneSkybridge: 'Skybridge',
       btnZoneStreet: 'Ground G',
       btnZoneOverview: 'Overview',
-      btnMap: 'Map'
+      btnMap: 'Map',
+      mpToggle: 'Multiplayer'
     },
     map: {
       title: 'Tan Cang Station on Google Maps',
@@ -84,7 +89,7 @@ const messages = {
     },
     touch: { crouch: 'Crouch', mute: 'Mute', restart: 'Restart', perf: 'Stats' },
     canvas:
-      'Tan Cang Station, HCMC Metro Line 1. Click to start. Use WASD to walk across levels, mouse to look, E to interact (AFC fare gates, ticket machines, elevator, benches), 1/2/3 or L for Morning/Sunset/Night lighting, 5/6/7/8 for 2F/1F/Skybridge/Ground zones, 9 for the aerial overview (drag to orbit, scroll or +/- to zoom, WASD to fly slowly, 9 to return), G for the Google Maps panel, T to switch between 2026 and 2126.',
+      'Tan Cang Station, HCMC Metro Line 1. Click to start. Use WASD to walk across levels, mouse to look, E to interact (AFC fare gates, ticket machines, elevator, benches), 1/2/3 or L for Morning/Sunset/Night lighting, 5/6/7/8 for 2F/1F/Skybridge/Ground zones, 9 for the aerial overview (drag to orbit, scroll or +/- to zoom, WASD to fly slowly, 9 to return), G for the Google Maps panel, T to switch between 2026 and 2126. The station clock runs on real Vietnam time by default; Morning/Sunset/Night change only your screen, Real time returns to the real clock. Other visitors appear as 3D people in the station.',
     nowTitlePrefix: 'Tan Cang Station (L1-05)',
     futureTitle: 'Tan Cang Station (L1-05) Summer 2126 | HCMC Metro',
     future: '100 years later · Flooded',
@@ -111,6 +116,7 @@ export function stationUI(startInFuture: boolean) {
   const timeGroup = document.getElementById('timeGroup')!
   const ssr = document.getElementById('ssr')!
   const planar = document.getElementById('planar')!
+  const btnRealTime = document.getElementById('btnRealTime')!
   const btnMorning = document.getElementById('btnMorning')!
   const btnSunset = document.getElementById('btnSunset')!
   const btnNight = document.getElementById('btnNight')!
@@ -152,6 +158,7 @@ export function stationUI(startInFuture: boolean) {
   let peekTimer = 0
   let onPerfToggle: (() => boolean) | undefined
   let onTimeSelect: ((mode: TimeOfDay) => void) | undefined
+  let onRealSelect: (() => void) | undefined
   let onZoneSelect: ((spot: ZoneSpotId) => void) | undefined
   let lastZoneText = ''
   let overviewActive = false
@@ -178,11 +185,14 @@ export function stationUI(startInFuture: boolean) {
   setSSR(waterSSR.value)
 
   function syncTimeButtons(mode: TimeOfDay) {
-    btnMorning.setAttribute('aria-pressed', String(mode === 'morning'))
-    btnSunset.setAttribute('aria-pressed', String(mode === 'sunset'))
-    btnNight.setAttribute('aria-pressed', String(mode === 'night'))
+    const real = sceneClock.mode === 'real'
+    btnRealTime.setAttribute('aria-pressed', String(real))
+    btnMorning.setAttribute('aria-pressed', String(!real && mode === 'morning'))
+    btnSunset.setAttribute('aria-pressed', String(sceneClock.mode !== 'real' && mode === 'sunset'))
+    btnNight.setAttribute('aria-pressed', String(sceneClock.mode !== 'real' && mode === 'night'))
   }
 
+  btnRealTime.onclick = () => onRealSelect?.()
   btnMorning.onclick = () => onTimeSelect?.('morning')
   btnSunset.onclick = () => onTimeSelect?.('sunset')
   btnNight.onclick = () => onTimeSelect?.('night')
@@ -295,7 +305,11 @@ export function stationUI(startInFuture: boolean) {
     const periodName = TIME_LABELS[clockPeriod(displayClock.minutes)][lang].split(' · ')[0]
     if (loadClock) loadClock.textContent = clockStr
     era.textContent =
-      age === 1 ? text.future : age === 0 ? `${periodName} · ${clockStr}` : text.station
+      age === 1
+        ? text.future
+        : age === 0
+          ? `${periodName} · ${clockStr}${sceneClock.mode === 'real' ? (lang === 'en' ? ' · Real time' : ' · Giờ thật') : ''}`
+          : text.station
     const dest = future ? text.back : text.forward
     next.textContent = dest
     mobileCross.textContent = dest
@@ -373,9 +387,18 @@ export function stationUI(startInFuture: boolean) {
         /* ignore */
       }
     },
-    bindEnv(onTime: (mode: TimeOfDay) => void, onZone: (spot: ZoneSpotId) => void) {
+    bindEnv(
+      onTime: (mode: TimeOfDay) => void,
+      onZone: (spot: ZoneSpotId) => void,
+      onReal?: () => void
+    ) {
       onTimeSelect = onTime
       onZoneSelect = onZone
+      onRealSelect = onReal
+    },
+    syncRealTime() {
+      syncTimeButtons(currentTimeOfDay.value)
+      updateTime()
     },
     syncTime(mode: TimeOfDay) {
       syncTimeButtons(mode)

@@ -7,7 +7,7 @@ import { displayClock, type TimeOfDay, trainSpeed } from './daylight'
 import { isMobile, pixelRatio } from './device'
 import { dustMotes } from './dust'
 import { createFishShoals, createWindfall } from './future'
-import { advanceSceneTime, applySceneTime, illuminate } from './illumination'
+import { advanceSceneTime, applyRealTime, applySceneTime, illuminate, updateRealLighting } from './illumination'
 import { createInteract } from './interact'
 import { createLivingSaigon, getNpcColliders } from './life'
 import { breeze, lightMaterials } from './materials'
@@ -19,6 +19,7 @@ import { buildProbes } from './probes'
 import { yieldPage } from './startup'
 import { loadAgeMaps, preloadTextures, skyTexture } from './textures'
 import { advanceSceneClock, sceneClock, sceneNow } from './schedule'
+import { createRealtime, type VisitorPose, type VisitorState } from './realtime'
 import { createTikTokWindow } from './tiktokWindow'
 import { passingTrain } from './train'
 import { transit } from './transit'
@@ -143,11 +144,47 @@ async function boot() {
     applySceneTime(scene, sun, mode, instant)
     ui.syncTime(mode)
   }
+  function setRealTime(instant = false) {
+    applyRealTime(scene, sun, instant)
+    ui.syncRealTime()
+  }
 
   const walk = walker(canvas, camera, ui, setTimeMode)
   const interact = createInteract({ scene, camera, ui, probes })
-  ui.bindEnv(setTimeMode, spot => walk.teleport(spot))
-  setTimeMode('sunset')
+  ui.bindEnv(setTimeMode, spot => walk.teleport(spot), () => setRealTime())
+  // Default: the real Vietnam clock at real speed. Presets are personal.
+  setRealTime(true)
+
+  // Realtime visitors: full 3D person models of other people in the
+  // station. Local pose broadcast 10x/s; server absent => solo fallback.
+  const realtime = createRealtime(scene, later, (): VisitorState => {
+    const pose = walk.getPose()
+    const sitting = interact.state === 'sitting'
+    const visitorPose: VisitorPose = pose.overview
+      ? 'overview'
+      : sitting
+        ? 'sit'
+        : pose.aboard
+          ? 'aboard'
+          : pose.crouch > 0.5
+            ? 'crouch'
+            : pose.speed > 2.6
+              ? 'run'
+              : pose.speed > 0.25
+                ? 'walk'
+                : 'stand'
+    return {
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      yaw: pose.yaw,
+      pitch: pose.pitch,
+      speed: pose.speed,
+      pose: visitorPose,
+      zone: pose.overview ? 'overview' : pose.aboard ? 'train' : pose.y < -8 ? 'street' : pose.y < -2.5 ? 'concourse' : 'platform',
+      era: transit.future ? 2126 : 2026
+    }
+  })
 
   if (startInFuture) {
     transit.travel()
@@ -168,6 +205,7 @@ async function boot() {
   }
   // Verify script screenshots right after __setTime: keep it instant.
   win.__setTime = (mode: TimeOfDay) => setTimeMode(mode, true)
+  ;(win as unknown as { __setRealTime?: () => void }).__setRealTime = () => setRealTime(true)
   win.__setZone = (spot: TeleportSpotId) => walk.teleport(spot)
 
   function layout() {
@@ -209,6 +247,7 @@ async function boot() {
     }
     elapsed += dt
     advanceSceneTime(dt)
+    updateRealLighting()
     // Scene clock runs x60 from the chosen preset; timelapse sweeps and
     // instant preset jumps re-sync trains/boards instead of chasing them.
     const clockJumped = advanceSceneClock(dt, displayClock.minutes, displayClock.active)
@@ -226,7 +265,7 @@ async function boot() {
       )
       updateBoards(sceneNow(), train.status)
       living(elapsed, doors, walk.getPosition())
-      walk.setNpcPositions(getNpcColliders())
+      walk.setNpcPositions([...getNpcColliders(), ...realtime.colliders(transit.future ? 2126 : 2026)])
       walk.setTrainState({
         benThanh: train.status('benThanh'),
         suoiTien: train.status('suoiTien')
@@ -243,6 +282,7 @@ async function boot() {
     }
     const speed = walk.step(dt, elapsed)
     interact.update(dt)
+    realtime.update(dt, transit.future ? 2126 : 2026)
     perf.setFuture(transit.age.value >= 0.5)
     perf.begin(now)
     film.draw(elapsed, speed)
@@ -254,6 +294,7 @@ async function boot() {
   ready = true
   ui.progress(100)
   ui.ready()
+  realtime.maybePromptName()
 }
 
 boot().catch(error => {

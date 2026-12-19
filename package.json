@@ -12,7 +12,10 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 4326 --strictPort",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "test:schedule": "node scripts/test-schedule.mjs",
+    "test:realtime": "node server/test-realtime.mjs",
+    "realtime": "node server/realtime.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

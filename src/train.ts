@@ -3,7 +3,7 @@ import { batchScene } from './batch'
 import { nose, trainLength } from './daylight'
 import { lightMaterials } from './materials'
 import { box, label, rod, slab } from './parts'
-import { nextDepartures, sceneDayTypeAt, type Direction } from './schedule'
+import { nextDepartures, sceneDayTypeAt, type Direction, sceneClock } from './schedule'
 import { transit } from './transit'
 
 function makeNoAgePaint(
@@ -456,7 +456,10 @@ const ARRIVE_SECONDS = 8
 const DWELL_SECONDS = 7
 const DEPART_SECONDS = 8
 const APPROACH_METRES = 190
-const LEAD_MINUTES = 10
+// x60 preset clock: start arriving 10 scene-minutes out (~10 real seconds).
+// Real clock: the train must only appear ~15 real seconds before its
+// scheduled minute, otherwise it would dwell 10 minutes early.
+const leadMinutes = () => (sceneClock.mode === 'real' ? 0.25 : 10)
 
 function smootherstep(t: number): number {
   const x = Math.max(0, Math.min(1, t))
@@ -484,7 +487,7 @@ function stepDirectionTrain(tr: DirectionTrain, dt: number, now: number): void {
     tr.doorOpen = 0
     tr.speed = 0
     const next = nextDepartures(tr.dir, now - 2, 3, sceneDayTypeAt)
-    const due = next.find(d => d.at - now <= LEAD_MINUTES)
+    const due = next.find(d => d.at - now <= leadMinutes())
     if (!due) return
     tr.departureAt = due.at
     if (Math.abs(due.at - now) <= 1.5) {

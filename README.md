@@ -32,12 +32,13 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
   * Hệ thống **biển báo song ngữ Việt / Anh**, bảng LED lịch tàu sống `L1 Bến Thành` / `L1 BX Suối Tiên` (chuyến kế tiếp, đếm ngược, trạng thái tàu), bảng chỉ dẫn lối ra màu vàng, sơ đồ 14 ga tuyến Metro số 1, máy bán nước và ghế chờ inox (`src/station.ts`).
 * **Cảnh quan Sài Gòn & Đoàn tàu Hitachi (`src/city.ts`, `src/train.ts`)**:
   * Đường chân trời với **Landmark 81**, **Vinhomes Central Park**, **Bitexco**, **Sông Sài Gòn**, **Cầu Sài Gòn**, đại lộ Điện Biên Phủ / Võ Nguyên Giáp và **cầu bộ hành** nối hai phía đường.
-  * Đoàn tàu **Hitachi Metro số 1 (3 toa màu xanh dương – trắng)** chạy theo **biểu đồ thật áp dụng 02/12/2026** (Quyết định 1848/QĐ-TTQLGTCC 01/12/2026, đến hết 31/12/2026): đồng hồ cảnh chạy x60 từ giờ preset, tàu hai chiều vào ke 2/ke 3 đúng phút lịch qua Tân Cảng, PSD mở/đóng đồng bộ, bảng LED ở ke ga và sảnh hiện chuyến kế tiếp thật; nguồn lịch, phần suy ra và giới hạn tại [`docs/LICH_TAU.md`](docs/LICH_TAU.md).
+  * Đoàn tàu **Hitachi Metro số 1 (3 toa màu xanh dương – trắng)** chạy theo **biểu đồ thật áp dụng 02/12/2026** (Quyết định 1848/QĐ-TTQLGTCC 01/12/2026, đến hết 31/12/2026): mặc định đồng hồ ga chạy **giờ thật Việt Nam** đúng tốc độ thật (bấm Sáng/Chiều/Tối thì đồng hồ x60 chỉ trên màn của người đó), tàu hai chiều vào ke 2/ke 3 đúng phút lịch qua Tân Cảng, PSD mở/đóng đồng bộ, bảng LED ở ke ga và sảnh hiện chuyến kế tiếp thật; nguồn lịch, phần suy ra và giới hạn tại [`docs/LICH_TAU.md`](docs/LICH_TAU.md).
 * **Chuyển đổi niên đại `2026` ⇄ `2126` (`T`) & Phản chiếu nước (`F`)**:
   * Bấm **`T`** để kích hoạt sóng chuyển thời gian (`src/chronology.ts`) biến nhà ga thành khung cảnh 100 năm sau: mái bạt rách đón nắng nhiệt đới, đoàn tàu Hitachi phủ rêu nằm yên giữa lòng ray ngập nước, **rễ cây đa**, dây leo, dương xỉ, **lục bình trôi**, đàn cá bơi (`src/future.ts`).
   * Bấm **`F`** ở năm `2126` để chuyển đổi tức thì giữa phản chiếu mặt nước **SSR** (Screen-Space Reflections) và **Planar** (gương phẳng theo thời gian thực), kèm gợn sóng bước chân tương tác (`src/water.ts`, `src/waterline.ts`).
-* **Ba chế độ thời gian & lớp "Sài Gòn sống"**:
-  * Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** bằng hiệu ứng **timelapse ~4,5 giây**: nắng quét vòng cung, màu trời/đèn/sương mù nội suy mượt, đồng hồ HUD chạy theo giờ (`src/daylight.ts`, `src/illumination.ts`).
+* **Giờ thật, ba mốc giờ riêng & lớp "Sài Gòn sống"**:
+  * Mặc định ga chạy **giờ thật Việt Nam** (ánh sáng/tàu/bảng LED theo giờ thật, mọi người giống nhau). Phím **`1`/`2`/`3`** hoặc **`L`** chuyển **Sáng 07:30 / Chiều 17:26 / Tối 20:30** bằng **timelapse ~4,5 giây** — chỉ trên màn hình của người bấm; nút **Giờ thật** quay lại đồng hồ thật (`src/daylight.ts`, `src/illumination.ts`, `src/schedule.ts`).
+  * **Realtime nhiều người:** người truy cập khác xuất hiện như **model người 3D đầy đủ** đi lại trong ga (màu áo/kiểu tóc riêng, tên tự đặt trên đầu, không cần tài khoản), đồng bộ vị trí/tư thế 10 lần/giây qua WebSocket `/realtime`; kiến trúc, giao thức, riêng tư và cách deploy tại [`docs/REALTIME.md`](docs/REALTIME.md).
   * Xe cộ, người đi lại, hàng quán vỉa hè và đèn đường sống động quanh ga (`src/life.ts`), toàn bộ dùng InstancedMesh để giữ ngân sách hiệu năng.
 * **Texture PBR CC0, ánh sáng GI 3D & Âm thanh Web Audio (`src/textures.ts`, `src/probes.ts`, `src/materials.ts`, `src/audio.ts`)**:
   * Bề mặt chính (bê tông, granite, sàn porcelain, nhựa đường, gạch vỉa hè, mái tôn, kim loại) dùng bộ **PBR CC0 của Poly Haven**, chiếu theo tọa độ thế giới; chi tiết tại [`docs/PBR_TEXTURES.md`](docs/PBR_TEXTURES.md). Mặt tiền, biển hiệu, màng mái, PSD, cổng AFC, quầy thông tin, sàn và cột ốp dùng thêm **texture trích từ ảnh thật của ga** (nắn phối cảnh, khử ám sáng, tile liền mạch); chi tiết và cảnh báo giấy phép tại [`docs/PHOTO_TEXTURES.md`](docs/PHOTO_TEXTURES.md). Lưới GI 3D (`Data3DTexture`), bầu trời và âm thanh (tiếng gió, tiếng tàu chạy, tiếng bước chân trên đá khô / vũng nước, tiếng chim nhiệt đới) tạo bằng code, hỗ trợ cả **WebGPU** và **WebGL 2**.
@@ -51,7 +52,7 @@ Trải nghiệm tương tác góc nhìn thứ nhất trên trình duyệt bằng
 |---|---|---|
 | **Click / Kéo chuột** | Bắt đầu & nhìn quanh | Start & look around |
 | **`WASD`** / Stick | Di chuyển nhiều tầng G / 1F / 2F / cầu bộ hành | Walk across G / 1F / 2F / skybridge |
-| **`1` / `2` / `3`, `L`** | Sáng 07:30 / Chiều 17:26 / Tối 20:30, chuyển timelapse ~4,5 giây, xoay vòng giờ | Morning / sunset / night with a ~4.5s timelapse transition, cycle time |
+| **`1` / `2` / `3`, `L`** | Sáng 07:30 / Chiều 17:26 / Tối 20:30 trên màn của bạn (timelapse ~4,5 giây); nút **Giờ thật** về giờ thật Việt Nam | Morning / sunset / night on your screen only; **Real time** button returns to the real Vietnam clock |
 | **`5` / `6` / `7` / `8`** | Nhảy khu vực 2F Ke ga / 1F Sảnh vé / Cầu bộ hành / Đường phố G | Jump to platform / concourse / skybridge / street |
 | **`Shift`** | Đi nhanh | Walk faster |
 | **`C`** | Ngồi thấp | Crouch |
@@ -78,6 +79,9 @@ Build production & kiểm thử tự động trên headless Chrome:
 ```bash
 npm run build
 npm run verify
+node scripts/test-schedule.mjs   # lịch tàu + đồng hồ giờ thật/preset
+node server/test-realtime.mjs    # relay realtime 2 client giả lập
+node server/realtime.mjs         # server realtime cục bộ ws://127.0.0.1:8787/realtime
 ```
 
 ---

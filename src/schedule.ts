@@ -229,18 +229,47 @@ export function formatMinuteOfDay(minuteOfDay: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Scene clock: starts at the chosen preset, then runs at x60 (1 real second
-// = 1 scene minute) so real timetable departures arrive in reasonable time.
-// The day type follows the visitor's real calendar date (+ day offset as
-// the scene clock crosses midnight).
+// Scene clock, two modes (docs/REALTIME.md):
+//  - 'real' (default): the station clock IS the real Vietnam clock
+//    (Asia/Ho_Chi_Minh) at real speed. Trains/boards follow the real
+//    timetable at the real time, identical for every visitor.
+//  - 'preset': visitor pressed Morning/Sunset/Night — lighting, HUD clock,
+//    trains and boards follow that chosen time on THEIR screen only,
+//    running x60 from the preset so departures arrive in reasonable time.
+//    Other visitors (and their 3D person models) are unaffected.
+// "Giờ thật" returns to real mode.
 // ---------------------------------------------------------------------------
 
-export const SCENE_CLOCK_RATE = 60 // scene seconds per real second
+export const SCENE_CLOCK_RATE = 60 // preset mode: scene seconds per real second
+export type ClockMode = 'real' | 'preset'
 
+const vnFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+})
+
+export interface VnNow { date: Date; minutes: number }
+
+// Real Vietnam wall clock right now. `date` is a local Date carrying the
+// VN calendar fields so dayTypeOf() reads the VN weekday/special days.
+export function vnNow(at: Date = new Date()): VnNow {
+  const parts: Record<string, number> = {}
+  for (const part of vnFormat.formatToParts(at)) {
+    if (part.type !== 'literal') parts[part.type] = Number(part.value)
+  }
+  const date = new Date(parts.year, parts.month - 1, parts.day)
+  const minutes =
+    (parts.hour % 24) * 60 + parts.minute + (parts.second + at.getMilliseconds() / 1000) / 60
+  return { date, minutes }
+}
+
+const bootVn = vnNow()
 export const sceneClock = {
-  minutes: 17 * 60 + 26, // absolute within current scene day, wraps at 1440
+  mode: 'real' as ClockMode,
+  minutes: bootVn.minutes, // within current scene day, wraps at 1440
   dayOffset: 0,
-  baseDate: new Date()
+  baseDate: bootVn.date
 }
 
 export function sceneDayTypeAt(dayOffset: number): DayType {
@@ -253,13 +282,37 @@ export function sceneNow(): number {
   return sceneClock.minutes
 }
 
+// Back to the real clock: re-anchor the calendar to today in Vietnam so a
+// preset excursion that swept past midnight cannot skew the date.
+export function setRealClockMode(): void {
+  const now = vnNow()
+  sceneClock.mode = 'real'
+  sceneClock.baseDate = now.date
+  sceneClock.dayOffset = 0
+  sceneClock.minutes = now.minutes
+}
+
+export function setPresetClockMode(): void {
+  sceneClock.mode = 'preset'
+}
+
 // Advance the scene clock by real dt seconds. Returns true when the clock
-// jumped (preset change / timelapse sweep) so trains and boards re-sync
-// instead of chasing departures that were swept past.
+// jumped (preset change / timelapse sweep / tab slept) so trains and
+// boards re-sync instead of chasing departures that were swept past.
 export function advanceSceneClock(dt: number, displayMinutes: number, transitioning: boolean): boolean {
   if (transitioning) {
-    sceneClock.minutes = displayMinutes
+    sceneClock.minutes = ((displayMinutes % 1440) + 1440) % 1440
     return true
+  }
+  if (sceneClock.mode === 'real') {
+    const now = vnNow()
+    const jumped =
+      Math.abs(now.minutes - sceneClock.minutes) > 2 ||
+      now.date.getTime() !== sceneClock.baseDate.getTime()
+    sceneClock.baseDate = now.date
+    sceneClock.dayOffset = 0
+    sceneClock.minutes = now.minutes
+    return jumped
   }
   const drift = Math.abs(displayMinutes - sceneClock.minutes)
   if (drift > 1.5 && drift < 1440 - 1.5) {
