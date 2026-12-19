@@ -144,7 +144,7 @@ export async function buildCity(root: T.Group) {
   const bridgeConcrete = paint(0xa5aaae, 0.78, 0.06)
   bridgeConcrete.userData = {
     noAtlas: true,
-    pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.6 }
+    pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.35 }
   }
   const metroBlue = paint(0x0077c8, 0.4, 0.2)
   const railSteel = paint(0x6e7378, 0.34, 0.8)

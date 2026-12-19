@@ -7,14 +7,19 @@ const concreteMat = new T.MeshStandardMaterial({
   roughness: 0.8,
   metalness: 0.02
 })
-concreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.7, normal: 0.8 } }
+// Normal strength 0.35 (was 0.8): at grazing sun the strong concrete
+// normal map sparkled/shimmered across the big girder and plinth walls.
+concreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.7, normal: 0.35 } }
 
 const darkConcreteMat = new T.MeshStandardMaterial({
-  color: 0x9a9890,
+  // Lightened toward concreteMat so the stacked slab layers (platform
+  // floor / plinth / viaduct girder) read as one structure, not three
+  // unrelated brown bands.
+  color: 0xaca9a0,
   roughness: 0.84,
   metalness: 0.02
 })
-darkConcreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.75, normal: 0.8 } }
+darkConcreteMat.userData = { noAtlas: true, finish: 'concrete', pbr: { set: 'concrete', scale: 2.4, albedo: 0.75, normal: 0.35 } }
 
 const steel = paint(0xcdd3d8, 0.34, 0.72)
 steel.userData = { noAtlas: true, pbr: { set: 'metal', scale: 0.9, albedo: 0, rough: 0.35, normal: 0.2 } }

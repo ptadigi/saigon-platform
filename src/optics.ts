@@ -427,8 +427,12 @@ export function optics(
 
         const mean = m1.div(9)
         const sigma = sqrt(max(m2.div(9).sub(mean.mul(mean)), vec3(1e-6)))
-        const cMin = mean.sub(sigma.mul(1.25))
-        const cMax = mean.add(sigma.mul(1.25))
+        // 1.6 sigma (was 1.25): the tighter box rejected history on
+        // high-contrast shadow penumbras every jitter step, so walls
+        // flickered instead of accumulating. Wider box + the smaller PCF
+        // radius lets TAA converge when standing still.
+        const cMin = mean.sub(sigma.mul(1.6))
+        const cMax = mean.add(sigma.mul(1.6))
 
         const dilatedU = u.add(bestOff.mul(px))
         const ndcUnj = dilatedU.mul(2).sub(1).sub(jitterNDC)
@@ -551,7 +555,9 @@ export function optics(
       const srgbOut: any = sRGBTransferOETF(linearOut)
       const encoded: any = select(toSRGB.greaterThan(0.5), srgbOut, linearOut)
       const grain = noise(fragCoord().add(fract(timeU.mul(13)).mul(243))).sub(0.5)
-      const finalRGB = encoded.add(grain.mul(float(0.016).sub(luma.mul(0.008))))
+      // Halved grain: at 0.016 the animated noise itself read as wall
+      // shimmer on large flat sunlit surfaces.
+      const finalRGB = encoded.add(grain.mul(float(0.008).sub(luma.mul(0.004))))
       return vec4(finalRGB, depth)
     })()
   )

@@ -106,7 +106,7 @@ const slabConcreteMat = new T.MeshStandardMaterial({
 slabConcreteMat.userData = {
   noAtlas: true,
   finish: 'concrete',
-  pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.6 }
+  pbr: { set: 'concrete', scale: 3.6, albedo: 0.5, rough: 0.5, normal: 0.35 }
 }
 
 const plinthConcreteMat = new T.MeshStandardMaterial({

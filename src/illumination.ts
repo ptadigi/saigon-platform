@@ -335,16 +335,21 @@ export async function illuminate(
   const { shadow } = sun
   const isWebGPU = !!(renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend
   const w = isMobile || !isWebGPU ? 2048 : 4096
-  shadow.mapSize.set(w, w / 2)
+  shadow.mapSize.set(w, w)
   Object.assign(shadow.camera, { left: -72, right: 72, bottom: -48, top: 48, near: 2, far: 300 })
   shadow.camera.updateProjectionMatrix()
-  shadow.normalBias = 0.025
-  shadow.bias = -0.0002
+  shadow.normalBias = 0.05
+  shadow.bias = -0.00035
   // PCF radius is in shadow-map texels (Three r187 removed PCFSoft; its PCF
   // is a 5-tap Vogel disk + hardware compare). The 144m ortho span makes one
-  // texel ~3.5cm at 4096 / ~7cm at 2048, so scale the radius to keep a
-  // ~0.25m penumbra on both — 1.6 texels gave a hard ~6cm edge.
-  shadow.radius = w >= 4096 ? 7 : 4
+  // texel ~3.5cm at 4096 / ~7cm at 2048. Radius 7 spread the five taps so
+  // far apart that penumbras broke into stippled dither that shimmered
+  // under TAA jitter (screenshot 19/12); radius 3/2 keeps a ~10-14cm soft
+  // edge — still well past the old hard 1.6-texel cut — with taps dense
+  // enough to stay smooth. Square map halves the vertical texel size so
+  // horizontal wall bands resolve cleanly; the map only re-renders on
+  // timelapse, so the extra texels cost memory, not frame time.
+  shadow.radius = w >= 4096 ? 3 : 2
   shadow.autoUpdate = false
   shadow.needsUpdate = true
 

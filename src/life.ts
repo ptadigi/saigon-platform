@@ -1245,6 +1245,10 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
     const slotPos = queueSlotPos(dir, doorZ, slot)
     return [
       { x: -3.8 + jit, y: -7.4, z: side * 39.5 }, // emerging up stair #5/#6 from G
+      // Land exactly at the stair head (z=36, concourse slab hole edge)
+      // before walking flat: rising straight to z=35 cut through the slab
+      // edge and left heads poking out of the floor (screenshot 19/12).
+      { x: -3.8 + jit, y: -5.4, z: side * 36.0 },
       { x: -3.8 + jit, y: -5.4, z: side * 35.0 },
       { x: -4.6 + jit * 0.5, y: -5.4, z: side * 31.0 },
       { x: lane, y: -5.4, z: side * 27.4, pause: 0.55 + rnd() * 0.5, tag: 'afc' }, // tap card
@@ -1279,6 +1283,9 @@ export function createLivingSaigon(scene: T.Scene, probes: T.Data3DTexture): Liv
       { x: lane, y: -5.4, z: side * 27.6 },
       { x: -4.4 + jit * 0.5, y: -5.4, z: side * 31.5 },
       { x: -3.8 + jit, y: -5.4, z: side * 35.2 },
+      // Flat to the stair head first, then descend inside the slab hole;
+      // sinking straight from z=35.2 clipped heads through the slab edge.
+      { x: -3.8 + jit, y: -5.4, z: side * 36.0 },
       { x: -3.8 + jit, y: -7.4, z: side * 39.5, tag: 'exit' } // down stair #5/#6 to G
     ]
   }
