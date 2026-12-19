@@ -442,23 +442,113 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       }
     }
   }
-  patchGrid(low ? 96 : 64, 5250, groundY - 0.62)
-  patchGrid(16, 1150, groundY - 0.015)
-
-  const waterCol = new T.Color(0x2f4f42)
+  // Water / park polygons parsed up front: the fine ground patchwork
+  // must not pave over them (it previously buried Rach / Ho Van Thanh
+  // and every near park under urban-tone cells), and the density
+  // infill below must not spawn houses in lakes or parks.
+  type PolyBox = { pts: [number, number][]; x0: number; x1: number; z0: number; z1: number; cx: number; cz: number }
+  const polyBox = (pts: [number, number][]): PolyBox => ({
+    pts,
+    x0: Math.min(...pts.map(p => p[0])), x1: Math.max(...pts.map(p => p[0])),
+    z0: Math.min(...pts.map(p => p[1])), z1: Math.max(...pts.map(p => p[1])),
+    cx: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+    cz: pts.reduce((s, p) => s + p[1], 0) / pts.length
+  })
+  const inPolyPts = (x: number, z: number, pts: [number, number][]) => {
+    let inside = false
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, zi] = pts[i]
+      const [xj, zj] = pts[j]
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside
+    }
+    return inside
+  }
+  const waterBoxes: PolyBox[] = []
   for (const w of data.water) {
     const pts = ptsOf(w, 0)
-    if (pts.length >= 3) water.flatPoly(pts, groundY - 1.35, waterCol)
+    if (pts.length >= 3) waterBoxes.push(polyBox(pts))
   }
-  const PARK_TONES = [0x4e7d3e, 0x598a44, 0x43703a, 0x63944c, 0x527f46]
-  const parkPolys: [number, number][][] = []
-  let parkSeed = 0
+  const parkBoxes: PolyBox[] = []
   for (const p of data.parks) {
     const pts = ptsOf(p, 0)
-    if (pts.length >= 3) {
-      parks.flatPoly(pts, groundY - 0.12, pickSeed(parkSeed++ * 7, PARK_TONES))
-      parkPolys.push(pts)
+    if (pts.length >= 3) parkBoxes.push(polyBox(pts))
+  }
+  const parkPolys = parkBoxes.map(b => b.pts)
+  const nearWater = waterBoxes.filter(b => Math.hypot(b.cx, b.cz) < 1600)
+  const nearGreen = [...nearWater, ...parkBoxes.filter(b => Math.hypot(b.cx, b.cz) < 1600)]
+  const inBoxes = (boxes: PolyBox[], x: number, z: number) =>
+    boxes.some(b => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inPolyPts(x, z, b.pts))
+
+  patchGrid(low ? 96 : 64, 5250, groundY - 0.62)
+  // Fine patchwork, skipping cells centred on near water so Ho Van
+  // Thanh / Rach Van Thanh stay open water with a tree-lined bank.
+  {
+    const cell = 16, radius = 1150, y = groundY - 0.015
+    const n = Math.ceil(radius / cell)
+    for (let i = -n; i < n; i++) {
+      for (let j = -n; j < n; j++) {
+        const cx = (i + 0.5) * cell
+        const cz = (j + 0.5) * cell
+        if (Math.hypot(cx, cz) > radius) continue
+        if (inRiver(cx, cz) || inBoxes(nearWater, cx, cz)) continue
+        const r = cellHash(i, j)
+        const tone = GROUND_TONES[Math.floor(r * GROUND_TONES.length)]
+        const col = new T.Color(tone).multiplyScalar(0.92 + cellHash(j, i) * 0.16)
+        const x0 = i * cell, z0 = j * cell
+        ground.quad([x0, y, z0], [x0, y, z0 + cell],
+          [x0 + cell, y, z0 + cell], [x0 + cell, y, z0], col)
+      }
     }
+  }
+
+  // Water sits just above the coarse patchwork (was 1.35 m under it,
+  // so no OSM water was visible at all); near water also gets a green
+  // bank ribbon + bank trees so Rach / Ho Van Thanh read as a
+  // tree-lined canal/lake south-west of the north quarter, at their
+  // true OSM position (lake centroid ~(-22,-758), canal running
+  // west-east through z ~ -510..-1430).
+  const waterCol = new T.Color(0x2f4f42)
+  const canalCol = new T.Color(0x2e5a44)
+  const bankCol = new T.Color(0x4a6b3f)
+  const bankRnd = random(20261220)
+  let bankTrees = 0
+  const bankTreeCap = low ? 110 : 260
+  for (const b of waterBoxes) {
+    const vanThanh = b.cz < -450 && Math.hypot(b.cx, b.cz) < 1600
+    water.flatPoly(b.pts, groundY - 0.55, vanThanh ? canalCol : waterCol)
+    if (!vanThanh) continue
+    parks.ribbon([...b.pts, b.pts[0]], 3.4, groundY - 0.48, bankCol)
+    // Bank trees walked evenly along the shoreline, nudged landward.
+    const bankSpacing = low ? 34 : 24
+    let carry = bankSpacing * bankRnd()
+    for (let i = 1; i <= b.pts.length && bankTrees < bankTreeCap; i++) {
+      const [ax, az] = b.pts[i - 1]
+      const [bx, bz] = b.pts[i % b.pts.length]
+      const seg = Math.hypot(bx - ax, bz - az)
+      if (seg < 1) continue
+      const ux = (bx - ax) / seg, uz = (bz - az) / seg
+      let t = carry
+      while (t < seg && bankTrees < bankTreeCap) {
+        const mx = ax + ux * t, mz = az + uz * t
+        t += bankSpacing
+        if (Math.hypot(mx, mz) > 1450) continue
+        for (const sgn of [1, -1]) {
+          const tx = mx - uz * 3.2 * sgn, tz = mz + ux * 3.2 * sgn
+          if (inPolyPts(tx, tz, b.pts)) continue
+          trees.tree(tx, tz, 6 + bankRnd() * 5, new T.Color(0x5b4636),
+            pickSeed(bankTrees * 13 + 5, LEAVES), bankRnd)
+          bankTrees++
+          break
+        }
+      }
+      carry = t - seg
+    }
+  }
+  const PARK_TONES = [0x4e7d3e, 0x598a44, 0x43703a, 0x63944c, 0x527f46]
+  let parkSeed = 0
+  for (const b of parkBoxes) {
+    // Just above the fine patchwork; asphalt (+0.03) still wins.
+    parks.flatPoly(b.pts, groundY - 0.004, pickSeed(parkSeed++ * 7, PARK_TONES))
   }
 
   // Roads: sidewalk underlay + median on major roads, asphalt ribbon,
@@ -468,6 +558,8 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
   const median = new T.Color(0x5d7d4e)
   const glowCol = new T.Color(0xffc98a)
   const deckCol = new T.Color(0xa8adb1)
+  const streetRnd = random(20261221)
+  const streetTreeCells = new Set<string>()
   let roadWays = 0
   for (const r of data.roads) {
     const [cls, width2, bridge] = r
@@ -521,13 +613,76 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       glow.ribbon(pts, 0.7, ys.map(y => y + 1.0), glowCol)
       continue
     }
+    // North / north-west quarter (Binh Thanh side, x < -64, i.e. west
+    // of the hand-built Dien Bien Phu carriageways): the tertiary
+    // routes here are the named streets of the quarter — Tan Cang,
+    // Nguyen Van Thuong, Vo Oanh, Nguyen Gia Tri — and class 5/6 are
+    // its residential streets and alleys (Hem 38 Tan Cang etc.).
+    // Give the named routes a real sidewalk, dashed centre line and
+    // street trees; keep alleys narrow (OSM width is a class guess,
+    // 7 m residential overstates a hem) with a thin sidewalk edge.
+    const nw = mx < -64 && dist < 1400 && !bridge
+    let asphaltW = width
     if (cls <= 3) {
       roads.ribbon(pts, width + 5.5, groundY - 0.06, sidewalk)
       if (width >= 13) roads.ribbon(pts, 1.8, groundY + 0.045, median)
+    } else if (nw && cls === 4) {
+      roads.ribbon(pts, width + 3.4, groundY - 0.06, sidewalk)
+    } else if (nw && cls === 5) {
+      asphaltW = Math.min(width, 6.2)
+      roads.ribbon(pts, asphaltW + 1.5, groundY - 0.06, sidewalk)
+    } else if (nw && cls === 6) {
+      asphaltW = Math.min(width, 4.2)
+      roads.ribbon(pts, asphaltW + 0.9, groundY - 0.06, sidewalk)
     } else if (cls <= 5) {
       roads.ribbon(pts, width + 2.4, groundY - 0.06, sidewalk)
     }
-    roads.ribbon(pts, width, groundY + 0.03, asphalt)
+    roads.ribbon(pts, asphaltW, groundY + 0.03, asphalt)
+    if (nw && (cls === 4 || cls === 5)) {
+      // Dashed centre line on named routes; street trees on the
+      // sidewalk (both sides class 4, alternating side class 5).
+      const dashCol = new T.Color(0xd8d4c4)
+      const spacing = cls === 4 ? (low ? 34 : 22) : (low ? 48 : 30)
+      const treeReach = cls === 4 ? 1350 : (low ? 680 : 920)
+      let carry = spacing * streetRnd()
+      let sideFlip = 1
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, az] = pts[i - 1]
+        const [bx, bz] = pts[i]
+        const seg = Math.hypot(bx - ax, bz - az)
+        if (seg < 1) continue
+        const ux = (bx - ax) / seg, uz = (bz - az) / seg
+        if (cls === 4) {
+          for (let t = 2; t + 3 < seg; t += 9) {
+            const cxp = ax + ux * (t + 1.5), czp = az + uz * (t + 1.5)
+            if (cxp >= -64 || Math.hypot(cxp, czp) > 1350) continue
+            roads.ribbon([[ax + ux * t, az + uz * t], [ax + ux * (t + 3), az + uz * (t + 3)]],
+              0.28, groundY + 0.055, dashCol)
+          }
+        }
+        // Walk trees evenly along the way (segments can be 100 m+).
+        let t = carry
+        while (t < seg) {
+          const mxp = ax + ux * t, mzp = az + uz * t
+          t += spacing
+          if (mxp >= -70 || Math.hypot(mxp, mzp) > treeReach) continue
+          const sides = cls === 4 ? [1, -1] : [sideFlip = -sideFlip]
+          for (const sgn of sides) {
+            const off = (asphaltW / 2 + 1.45) * sgn
+            const tx = mxp + -uz * off, tz = mzp + ux * off
+            if (tx >= -66 || inRiver(tx, tz) || inBoxes(nearWater, tx, tz)) continue
+            // Keep clear of hand-built Pearl Plaza / ASG tower block.
+            if (tx > -214 && tx < -78 && tz > -256 && tz < -76) continue
+            const k = `${Math.round(tx / 15)},${Math.round(tz / 15)}`
+            if (streetTreeCells.has(k)) continue
+            streetTreeCells.add(k)
+            trees.tree(tx, tz, 6.5 + streetRnd() * 4.5, new T.Color(0x5b4636),
+              pickSeed(streetTreeCells.size * 17 + 3, LEAVES), streetRnd)
+          }
+        }
+        carry = t - seg
+      }
+    }
     if (cls <= 3) {
       for (const side of [-1, 1]) {
         const off = side * (width / 2 - 1.4)
@@ -576,6 +731,11 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
       const cz = pts.reduce((s, p) => s + p[1], 0) / pts.length
       const dist = Math.hypot(cx, cz)
+      // Pearl Plaza exists hand-built (130 m at (-125,-165), compressed
+      // toward the station); its true OSM footprint (area 3,455 m2,
+      // centroid (-241,-482)) also rides in the near layer and would
+      // double the landmark as a 37.5 m block. Drop that one footprint.
+      if (area > 1500 && cx > -282 && cx < -186 && cz > -540 && cz < -434) continue
       if (low) {
         if (area < 55 && dist > 1700) continue
         if (area < 95 && dist > 2900) continue
@@ -622,8 +782,12 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
     const EXCLUDE: [number, number, number, number][] = [
       [-38, 38, -100, 100], [-22, 4, -570, 370], [-64, -22, -360, 500],
       [6, 38, -340, 130], [38, 82, -60, 70], [-132, -64, -155, 70],
-      [78, 350, -450, 80], [-205, -88, -245, -115], [25, 190, -470, -310],
-      [-5, 95, -500, -390], [-400, 430, 108, 262], [340, 430, -570, 120]
+      [78, 350, -450, 80],
+      [-210, -82, -250, -80],    // hand Pearl Plaza pair + ASG tower (margin)
+      [-282, -186, -540, -434],  // true Pearl Plaza footprint (dropped above)
+      [25, 190, -470, -310],
+      [-5, 95, -500, -390], [-400, 430, 108, 262], [340, 430, -570, 120],
+      [-200, -120, 38, 112]      // Ung Van Khiem hand-built corridor + riverfront
     ]
     const excluded = (x: number, z: number) =>
       EXCLUDE.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)
@@ -640,7 +804,20 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       if (pts.length < 3) continue
       const cx = pts.reduce((s2, p2) => s2 + p2[0], 0) / pts.length
       const cz = pts.reduce((s2, p2) => s2 + p2[1], 0) / pts.length
-      if (Math.hypot(cx, cz) < 1500) put(cx, cz)
+      if (Math.hypot(cx, cz) >= 1500) continue
+      put(cx, cz)
+      // Large footprints (markets, schools, blocks): hash the outline
+      // too, or infill spawns inside them far from the centroid.
+      if (b[2] > 350) {
+        for (let i = 0; i < pts.length; i++) {
+          const [ax, az] = pts[i]
+          const [bx, bz] = pts[(i + 1) % pts.length]
+          const steps = Math.max(1, Math.floor(Math.hypot(bx - ax, bz - az) / 9))
+          for (let k = 0; k < steps; k++) {
+            put(ax + (bx - ax) * k / steps, az + (bz - az) * k / steps)
+          }
+        }
+      }
     }
     for (const r of data.roads) {
       const pts = ptsOf(r, 3)
@@ -673,35 +850,48 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
     }
     // Residential zones from satellite reference: dense shophouse fabric
     // north/west of the station (Tan Cang, Binh Thanh), sparser villas on
-    // the Vinhomes edge and Thao Dien bank. [x0,x1,z0,z1,spacing,density]
-    const ZONES: [number, number, number, number, number, number][] = [
-      [-330, -130, -430, 100, 10.5, 0.92],   // Tan Cang / Binh Thanh west
-      [-330, -70, -560, -150, 11.5, 0.85],   // north-west toward Pearl
-      [-300, -70, 262, 430, 12, 0.7],        // Thao Dien bank west
-      [40, 330, 262, 430, 13, 0.55],         // Thao Dien bank east
-      [90, 310, -60, 100, 17, 0.4],          // Vinhomes villa edge (sparse)
-      [-330, -140, -700, -430, 13, 0.75],    // 300 m-1 km west layer
+    // the Vinhomes edge and Thao Dien bank.
+    // [x0,x1,z0,z1,spacing,density,northWestShophouse]
+    const ZONES: [number, number, number, number, number, number, boolean][] = [
+      [-330, -130, -430, 100, 10, 0.95, true],    // Tan Cang / Binh Thanh west
+      [-330, -70, -560, -150, 11, 0.9, true],     // north-west toward Pearl
+      [-300, -70, 262, 430, 12, 0.7, false],      // Thao Dien bank west
+      [40, 330, 262, 430, 13, 0.55, false],       // Thao Dien bank east
+      [90, 310, -60, 100, 17, 0.4, false],        // Vinhomes villa edge (sparse)
+      [-330, -140, -700, -430, 13, 0.8, true],    // 300 m-1 km west layer
       // 300 m-1.2 km ring: Binh Thanh / Tan Cang shophouse fabric north
       // and west (OSM tags only ~30 buildings per 200 m cell here while
       // satellite reference is dense housing), sparser toward the river.
-      [-950, -330, -750, 120, 12.5, 0.88],   // Binh Thanh north-west
-      [-700, -330, 120, 430, 14, 0.6],       // north-east toward river
-      [-330, -70, -950, -560, 12.5, 0.85],   // west toward Van Thanh
-      [-950, -500, -1200, -750, 15, 0.7]     // far west layer edge
+      [-950, -330, -750, 120, 12.5, 0.9, true],   // Binh Thanh north-west
+      [-700, -330, 120, 430, 14, 0.65, true],     // north-east toward river
+      [-330, -70, -950, -560, 12.5, 0.85, true],  // west toward Van Thanh
+      [-950, -500, -1200, -750, 15, 0.7, true]    // far west layer edge
     ]
+    // Satellite roof mix for the north-west shophouse fabric: mostly
+    // grey sheet / flat concrete and red-brown tile, some beige, rare
+    // blue/green (the generic ROOFS palette over-weights blue/green).
+    const NW_ROOFS = [0x6b7178, 0x7d8489, 0x565d63, 0x9aa0a2, 0x8a8f8c,
+      0x9a3b2e, 0xb0503c, 0x8a4438, 0xa85a3c, 0x7a4a3a,
+      0xb8b0a0, 0xd8d2c4, 0xc06a4a, 0x46657a, 0x527a5c]
     const cap = low ? 1700 : 4300
     let placed = 0
-    for (const [x0, x1, z0, z1, spacing, density] of ZONES) {
+    for (const [x0, x1, z0, z1, spacing, density, nw] of ZONES) {
       for (let gx = x0; gx < x1 && placed < cap; gx += spacing) {
         for (let gz = z0; gz < z1 && placed < cap; gz += spacing * 1.25) {
           if (rnd() > density) continue
           const x = gx + (rnd() - 0.5) * spacing * 0.55
           const z = gz + (rnd() - 0.5) * spacing * 0.55
           if (excluded(x, z) || inRiver(x, z)) continue
-          if (!clearOf(x, z, 9.5)) continue
-          const w = 5.5 + rnd() * 3.5
-          const d = 9 + rnd() * 7
-          const rot = (rnd() - 0.5) * 0.22 + (rnd() < 0.24 ? Math.PI / 2 : 0)
+          // Never in a lake/canal/park (Ho Van Thanh, Khu du lich Van
+          // Thanh, Tan Cang park): those polygons are real OSM shapes.
+          if (inBoxes(nearGreen, x, z)) continue
+          if (!clearOf(x, z, nw ? 8.8 : 9.5)) continue
+          const w = nw ? 5 + rnd() * 3.2 : 5.5 + rnd() * 3.5
+          const d = nw ? 8.5 + rnd() * 6.5 : 9 + rnd() * 7
+          // Alley grid here runs along the model axes (Hem 38 Tan Cang,
+          // Hem 340/348 Ung Van Khiem), so keep rows axis-aligned with
+          // only slight jitter in the north-west fabric.
+          const rot = (rnd() - 0.5) * (nw ? 0.14 : 0.22) + (rnd() < 0.24 ? Math.PI / 2 : 0)
           const cos = Math.cos(rot), sin = Math.sin(rot)
           const corner = (lx: number, lz: number): [number, number] =>
             [x + lx * cos - lz * sin, z + lx * sin + lz * cos]
@@ -710,16 +900,18 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
             corner(w / 2, d / 2), corner(-w / 2, d / 2)
           ]
           const seed = Math.floor(rnd() * 997)
-          const h = 6.5 + rnd() * rnd() * 15
+          // 2-5 floors in the north-west fabric (was up to ~7).
+          const h = nw ? 6 + rnd() * rnd() * 10 : 6.5 + rnd() * rnd() * 15
           buildings.building(pts, h, pickSeed(seed, WALLS),
-            pickSeed(seed * 31 + 7, ROOFS), (seed % 4) * 0.25, ((seed >> 2) % 4) * 0.25)
+            pickSeed(seed * 31 + 7, nw ? NW_ROOFS : ROOFS),
+            (seed % 4) * 0.25, ((seed >> 2) % 4) * 0.25)
           placed++
           buildingCount++
-          // Yard tree beside roughly every third house.
-          if (rnd() < 0.34) {
+          // Yard tree beside roughly every third house (denser NW).
+          if (rnd() < (nw ? 0.42 : 0.34)) {
             const tx = x + (rnd() - 0.5) * 14
             const tz = z + (rnd() - 0.5) * 14
-            if (!excluded(tx, tz) && clearOf(tx, tz, 5)) {
+            if (!excluded(tx, tz) && !inBoxes(nearWater, tx, tz) && clearOf(tx, tz, 5)) {
               trees.tree(tx, tz, 5.5 + rnd() * 5,
                 new T.Color(0x5b4636), pickSeed(seed * 13, LEAVES), rnd)
             }
@@ -762,7 +954,7 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
         const span = Math.hypot(maxX - minX, maxZ - minZ) / 2
         let run: [number, number][] = []
         const flush = () => {
-          if (run.length > 1) parks.ribbon(run, 3.2, groundY - 0.04, pathCol)
+          if (run.length > 1) parks.ribbon(run, 3.2, groundY + 0.012, pathCol)
           run = []
         }
         for (let t = -span; t <= span; t += 8) {

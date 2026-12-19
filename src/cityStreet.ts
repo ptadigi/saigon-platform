@@ -343,6 +343,106 @@ function buildSweptProfile(
   return geo
 }
 
+
+// --- Lane A interchange helpers: smooth blends + swept ribbons along a path ---
+function smooth01(t: number): number {
+  const u = Math.max(0, Math.min(1, t))
+  return u * u * (3 - 2 * u)
+}
+function plateau(z: number, a: number, b: number, feather: number): number {
+  return smooth01((z - a + feather) / feather) * smooth01((b + feather - z) / feather)
+}
+
+type PathSample = { x: number; y: number; z: number; tx: number; tz: number; s: number }
+
+function samplePath(pts: [number, number, number][], step = 3): PathSample[] {
+  const curve = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(p[0], p[1], p[2])), false, 'catmullrom', 0.35)
+  const len = curve.getLength()
+  const n = Math.max(2, Math.ceil(len / step))
+  const out: PathSample[] = []
+  for (let i = 0; i <= n; i++) {
+    const t = i / n
+    const p = curve.getPointAt(t)
+    const tan = curve.getTangentAt(t)
+    const hl = Math.max(0.001, Math.hypot(tan.x, tan.z))
+    out.push({ x: p.x, y: p.y, z: p.z, tx: tan.x / hl, tz: tan.z / hl, s: t * len })
+  }
+  return out
+}
+
+// Sweep a closed cross-section profile ([offset, dy] loop, offset + = left of
+// travel when tangent is +z, i.e. +x/east) along path samples.
+function sweepPath(
+  parent: T.Object3D,
+  mat: T.Material,
+  samples: PathSample[],
+  profileFn: (sm: PathSample, i: number) => [number, number][],
+  uvScale = 7,
+  castShadow = false
+) {
+  if (samples.length < 2) return null
+  const nPts = profileFn(samples[0], 0).length
+  const pos: number[] = []
+  const uv: number[] = []
+  const pt = (sm: PathSample, off: number, dy: number): [number, number, number] => [
+    sm.x + sm.tz * off,
+    sm.y + dy,
+    sm.z - sm.tx * off
+  ]
+  for (let i = 0; i < samples.length - 1; i++) {
+    const s0 = samples[i]
+    const s1 = samples[i + 1]
+    const r0 = profileFn(s0, i)
+    const r1 = profileFn(s1, i + 1)
+    for (let k = 0; k < nPts; k++) {
+      const j = (k + 1) % nPts
+      const a = pt(s0, r0[k][0], r0[k][1])
+      const b = pt(s0, r0[j][0], r0[j][1])
+      const c = pt(s1, r1[j][0], r1[j][1])
+      const d = pt(s1, r1[k][0], r1[k][1])
+      pos.push(...a, ...c, ...b, ...a, ...d, ...c)
+      uv.push(r0[k][0] / uvScale, s0.s / uvScale, r1[j][0] / uvScale, s1.s / uvScale, r0[j][0] / uvScale, s0.s / uvScale)
+      uv.push(r0[k][0] / uvScale, s0.s / uvScale, r1[k][0] / uvScale, s1.s / uvScale, r1[j][0] / uvScale, s1.s / uvScale)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.computeVertexNormals()
+  const m = new T.Mesh(geo, mat)
+  m.castShadow = castShadow
+  m.receiveShadow = true
+  parent.add(m)
+  return m
+}
+
+// Flat fan polygon (gore / junction aprons), pts in xz, normal up.
+function flatPolygon(parent: T.Object3D, mat: T.Material, ptsIn: [number, number][], y: number) {
+  let area = 0
+  for (let i = 0; i < ptsIn.length; i++) {
+    const [x0, z0] = ptsIn[i]
+    const [x1, z1] = ptsIn[(i + 1) % ptsIn.length]
+    area += x0 * z1 - x1 * z0
+  }
+  const pts = area < 0 ? [...ptsIn].reverse() : ptsIn
+  const pos: number[] = []
+  const uv: number[] = []
+  for (let i = 1; i < pts.length - 1; i++) {
+    for (const [px, pz] of [pts[0], pts[i + 1], pts[i]]) {
+      pos.push(px, y, pz)
+      uv.push(px / 7, pz / 7)
+    }
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geo.computeVertexNormals()
+  const m = new T.Mesh(geo, mat)
+  m.receiveShadow = true
+  parent.add(m)
+  return m
+}
+
 function buildLatticePylon(
   parent: T.Group,
   steelMat: T.Material,
@@ -914,33 +1014,44 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
 
   // =========================================================================
-  // 3. 8-Lane Dien Bien Phu (x = -58..-29m) & Parallel Cau Sai Gon 1 & 2 (x = -56..-29m)
-  //    Using sampleDienBienPhuY(z) smoothly with ZERO arch ribs / suspender cables!
+  // 3. Dien Bien Phu & Parallel Cau Sai Gon 1 & 2 (Lane A widening)
+  //    Real pair: bridge 1 = 24.0m/4 lanes, bridge 2 = 23.5m/6 lanes, 3m gap,
+  //    ~50.5m total. The compressed core cannot carry 50.5m past the station
+  //    (west facade x=-24.5, metro viaduct deck edge x=-27, skybridge pier
+  //    x=-27.2) or the west shophouse frontage (x=-71.6, sidewalk/nav zone),
+  //    so the decks flare to the FULL real widths over the river span
+  //    (z~125..245: x[-67.5,-43.5] + x[-40.5,-17.0] = 50.5m envelope) and
+  //    taper back to a 30.3m Dien Bien Phu corridor on land
+  //    (x[-58.5,-43.8] + x[-42.2,-28.2]). life.ts lane centres
+  //    (-54.5/-50.2/-45.8 and -39.5/-35.2/-31.0) stay on-deck throughout.
   // =========================================================================
-  const dbpZSamples: number[] = [-320, -180, -60, 45]
-  for (let z = 50; z <= 115; z += 5) dbpZSamples.push(z)
-  dbpZSamples.push(150, 185, 220, 255)
-  for (let z = 260; z <= 325; z += 5) dbpZSamples.push(z)
-  dbpZSamples.push(395, 470)
+  const dbpZSamples: number[] = [-320, -240, -180, -120, -60, -20, 20, 45]
+  for (let z = 50; z <= 325; z += 5) dbpZSamples.push(z)
+  dbpZSamples.push(360, 395, 430, 470)
 
-  // Two parallel carriageways: Cau Sai Gon 1 (West: x in [-57.0, -43.8]) & Cau Sai Gon 2 (East: x in [-42.2, -28.8])
-  // Matching life.ts lanes (-54.5, -50.2, -45.8) and (-39.5, -35.2, -31.0) with >0.6m barrier clearance
-  const outerShoulder = (z: number) => (z <= 45 || z >= 325 ? 1.0 : z < 60 ? 1 - (z - 45) / 15 : z > 310 ? (z - 310) / 15 : 0)
+  const bridgeFlare = (z: number) => smooth01((z - 50) / 75) * smooth01((320 - z) / 75)
+  const b1L = (z: number) => -58.5 - 9.0 * bridgeFlare(z)
+  const b1R = (z: number) => -43.8 + 0.3 * bridgeFlare(z)
+  const b2L = (z: number) => -42.2 + 1.7 * bridgeFlare(z)
+  const b2R = (z: number) => -28.2 + 11.2 * bridgeFlare(z)
   const dashUnit = new T.BoxGeometry(1, 1, 1)
 
   for (const isEastBridge of [false, true]) {
+    const edgeL = isEastBridge ? b2L : b1L
+    const edgeR = isEastBridge ? b2R : b1R
+    const lanes = isEastBridge ? 6 : 4
+
     // Structural concrete deck & prestressed trapezoidal box-girder soffit
     const deckGeo = buildSweptProfile(
       dbpZSamples,
       z => {
         const y = sampleDienBienPhuY(z)
-        const sh = outerShoulder(z)
-        const xL = isEastBridge ? -42.2 : -57.0 - sh
-        const xR = isEastBridge ? -28.8 : -43.8
+        const xL = edgeL(z)
+        const xR = edgeR(z)
         const cx = (xL + xR) * 0.5
         const isElevated = z > 58 && z < 312
         const soffitY = isElevated ? y - 1.95 : groundY - 0.18
-        const bHalf = isElevated ? 3.5 : (xR - xL) * 0.5
+        const bHalf = isElevated ? (xR - xL) * 0.34 : (xR - xL) * 0.5
         return [
           [xL, y],
           [xR, y],
@@ -962,8 +1073,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       dbpZSamples,
       z => {
         const y = sampleDienBienPhuY(z) + 0.024
-        const xL = isEastBridge ? -41.75 : -56.45
-        const xR = isEastBridge ? -29.25 : -44.25
+        const xL = edgeL(z) + 0.55
+        const xR = edgeR(z) - 0.55
         return [
           [xL, y],
           [xR, y],
@@ -977,37 +1088,72 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     roadMesh.receiveShadow = true
     g.add(roadMesh)
 
-    // Outer & inner concrete Jersey parapet barriers on elevated ramps & Cau Sai Gon 1 & 2
-    const bridgeRampZs = dbpZSamples.filter(z => z >= 45 && z <= 325)
-    for (const bx of isEastBridge ? [-41.95, -29.05] : [-56.75, -44.0]) {
-      const barrierGeo = buildSweptProfile(
-        bridgeRampZs,
-        z => {
-          const y = sampleDienBienPhuY(z)
-          return [
-            [bx - 0.2, y + 0.92],
-            [bx + 0.2, y + 0.92],
-            [bx + 0.25, y],
-            [bx - 0.25, y]
+    // Concrete Jersey parapets on elevated ramps & bridges. Gaps where the
+    // Lane A interchange ramps merge/diverge: bridge-2 east parapet z74..94
+    // (Nguyen Huu Canh flyover merge), bridge-1 west parapet z78..90 (exit
+    // ramp down to Ung Van Khiem).
+    const parapetRanges: [number, number][] =
+      isEastBridge
+        ? [
+            [45, 74],
+            [94, 325]
           ]
-        },
-        4
-      )
-      const bm = new T.Mesh(barrierGeo, curbMat)
-      bm.castShadow = true
-      bm.receiveShadow = true
-      g.add(bm)
+        : [
+            [45, 78],
+            [90, 325]
+          ]
+    for (const isOuter of [true, false]) {
+      // Outer parapet only breaks for its ramp; inner parapets run through
+      const ranges = isOuter ? parapetRanges : ([[45, 325]] as [number, number][])
+      for (const [rz0, rz1] of ranges) {
+        const zs = dbpZSamples.filter(z => z >= rz0 && z <= rz1)
+        if (zs[0] !== rz0) zs.unshift(rz0)
+        if (zs[zs.length - 1] !== rz1) zs.push(rz1)
+        const barrierGeo = buildSweptProfile(
+          zs,
+          z => {
+            const y = sampleDienBienPhuY(z)
+            const bx = isEastBridge
+              ? isOuter
+                ? edgeR(z) - 0.25
+                : edgeL(z) + 0.25
+              : isOuter
+                ? edgeL(z) + 0.25
+                : edgeR(z) - 0.25
+            return [
+              [bx - 0.2, y + 0.92],
+              [bx + 0.2, y + 0.92],
+              [bx + 0.25, y],
+              [bx - 0.25, y]
+            ]
+          },
+          4
+        )
+        const bm = new T.Mesh(barrierGeo, curbMat)
+        bm.castShadow = true
+        bm.receiveShadow = true
+        g.add(bm)
+      }
     }
 
-    // Continuous lane edge lines (yellow inner median line, white outer curb line) + dashed white lane dividers
-    for (const [lx, mat] of [
-      [isEastBridge ? -41.55 : -44.45, yellowLine],
-      [isEastBridge ? -29.45 : -56.25, laneWhite]
-    ] as [number, T.Material][]) {
+    // Continuous lane edge lines (yellow inner, white outer), following flare
+    for (const [isInner, mat] of [
+      [true, yellowLine],
+      [false, laneWhite]
+    ] as [boolean, T.Material][]) {
+      const lineX = (z: number) =>
+        isEastBridge
+          ? isInner
+            ? edgeL(z) + 0.75
+            : edgeR(z) - 0.75
+          : isInner
+            ? edgeR(z) - 0.75
+            : edgeL(z) + 0.75
       const lineGeo = buildSweptProfile(
         dbpZSamples,
         z => {
           const y = sampleDienBienPhuY(z) + 0.034
+          const lx = lineX(z)
           return [
             [lx - 0.07, y],
             [lx + 0.07, y],
@@ -1020,20 +1166,29 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       g.add(new T.Mesh(lineGeo, mat))
     }
 
+    // Dashed lane dividers: bridge 1 = 4 lanes end to end; bridge 2 outer
+    // splits only appear once the flare gives >=2.9m lanes (4 lanes on land,
+    // fanning to the real 6 over the river).
     const dashGeos: T.BufferGeometry[] = []
-    for (const lx of isEastBridge ? [-37.35, -33.1] : [-52.35, -48.0]) {
-      for (let dz = -310; dz <= 455; dz += 10) {
+    for (let li = 1; li < lanes; li++) {
+      const frac = li / lanes
+      const splitX = (z: number) => edgeL(z) + (edgeR(z) - edgeL(z)) * frac
+      for (let dz = -314; dz <= 458; dz += 10) {
+        const wHere = edgeR(dz + 2) - edgeL(dz + 2)
+        if (wHere / lanes < 2.9 && (li === 1 || li === lanes - 1)) continue
         const y0 = sampleDienBienPhuY(dz) + 0.034
         const y1 = sampleDienBienPhuY(dz + 4) + 0.034
         const slope = Math.atan2(y1 - y0, 4)
-        dashGeos.push(xformGeo(dashUnit, lx, (y0 + y1) * 0.5, dz + 2, 0.12, 0.015, 4.0, -slope, 0, 0))
+        const yaw = Math.atan2(splitX(dz + 4) - splitX(dz), 4)
+        dashGeos.push(
+          xformGeo(dashUnit, splitX(dz + 2), (y0 + y1) * 0.5, dz + 2, 0.12, 0.015, 4.0, -slope, yaw, 0)
+        )
       }
     }
     const mergedDash = mergeGeometries(dashGeos, false)
     for (const dg of dashGeos) dg.dispose()
     if (mergedDash) g.add(new T.Mesh(mergedDash, laneWhite))
   }
-  dashUnit.dispose()
 
   // Solid MSE concrete abutment walls on land approach ramps (z = 45..66 & z = 304..325)
   for (const [za, zb] of [
@@ -1041,19 +1196,19 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     [304, 325]
   ]) {
     const rampZ = [za, za + 7, za + 14, zb]
-    for (const [xL, xR] of [
-      [-56.8, -44.0],
-      [-42.0, -29.0]
-    ]) {
+    for (const [edgeL, edgeR] of [
+      [b1L, b1R],
+      [b2L, b2R]
+    ] as [(z: number) => number, (z: number) => number][]) {
       const wallGeo = buildSweptProfile(
         rampZ,
         z => {
           const y = sampleDienBienPhuY(z) - 0.35
           return [
-            [xL, y],
-            [xR, y],
-            [xR, groundY],
-            [xL, groundY]
+            [edgeL(z) + 0.2, y],
+            [edgeR(z) - 0.2, y],
+            [edgeR(z) - 0.2, groundY],
+            [edgeL(z) + 0.2, groundY]
           ]
         },
         6
@@ -1065,25 +1220,31 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     }
   }
 
-  // Cau Sai Gon 1 & 2 Twin Reinforced-Concrete Approach & River Piers (z = 74..298m)
+  // Cau Sai Gon 1 & 2 twin piers, caps/columns spread with the flared deck width
   for (const pz of [74, 98, 128, 162, 190, 218, 246, 274, 298]) {
     const deckY = sampleDienBienPhuY(pz)
     const inRiver = pz >= 120 && pz <= 250
     const baseFootY = inRiver ? -14.2 : groundY
     const capY = deckY - 2.3
-    for (const cx of [-50.4, -35.5]) {
-      tileBox(g, concreteMat, cx, capY, pz, 9.8, 1.15, 2.2, 5)
+    for (const [edgeL, edgeR] of [
+      [b1L, b1R],
+      [b2L, b2R]
+    ] as [(z: number) => number, (z: number) => number][]) {
+      const cx = (edgeL(pz) + edgeR(pz)) * 0.5
+      const w = edgeR(pz) - edgeL(pz)
+      tileBox(g, concreteMat, cx, capY, pz, w * 0.78, 1.15, 2.2, 5)
       if (inRiver) {
-        tileBox(g, bridgeConcrete, cx, -12.4, pz, 10.6, 2.6, 3.6, 5)
+        tileBox(g, bridgeConcrete, cx, -12.4, pz, w * 0.84, 2.6, 3.6, 5)
       }
       const colH = capY - 0.5 - baseFootY
-      for (const sx of [-2.8, 2.8]) {
+      for (const sx of [-w * 0.3, w * 0.3]) {
         tileBox(g, concreteMat, cx + sx, baseFootY + colH * 0.5, pz, 1.75, colH, 1.75, 5)
       }
     }
   }
 
-  // Land Median Barrier along x = -43.0m (z <= 45 and z >= 325) + High-Mast Twin-Arm Streetlamps along x = -43.0m
+  // Land median barrier x=-43 (z <= 45 and z >= 325) + high-mast twin-arm
+  // streetlamps following the median gap centre as the decks flare apart
   for (const [z0, z1] of [
     [-320, 45],
     [325, 470]
@@ -1097,22 +1258,24 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
   for (let lz = -260; lz <= 420; lz += 26) {
     if (Math.abs(lz + 14.2) < 6) continue
-    const baseY = sampleDienBienPhuY(lz) + 0.72
-    rod(g, silver, -43.0, baseY, lz, -43.0, baseY + 7.2, lz, 0.1, 6)
+    const gx = (b1R(lz) + b2L(lz)) * 0.5
+    const baseY = sampleDienBienPhuY(lz) + (bridgeFlare(lz) < 0.05 ? 0.72 : 0.05)
+    rod(g, silver, gx, baseY, lz, gx, baseY + 7.2, lz, 0.1, 6)
     for (const side of [-1, 1]) {
-      rod(g, silver, -43.0, baseY + 7.1, lz, -43.0 + side * 2.1, baseY + 7.65, lz, 0.055, 5)
-      box(g, metal, -43.0 + side * 2.15, baseY + 7.62, lz, 0.76, 0.15, 0.34)
-      box(g, lampGlow, -43.0 + side * 2.15, baseY + 7.53, lz, 0.64, 0.06, 0.28)
+      rod(g, silver, gx, baseY + 7.1, lz, gx + side * 2.1, baseY + 7.65, lz, 0.055, 5)
+      box(g, metal, gx + side * 2.15, baseY + 7.62, lz, 0.76, 0.15, 0.34)
+      box(g, lampGlow, gx + side * 2.15, baseY + 7.53, lz, 0.64, 0.06, 0.28)
     }
   }
 
-  // Green Highway Overhead Gantries over Dien Bien Phu (pillars outside active lanes [-56, -29])
+  // Green highway overhead gantries over Dien Bien Phu (pillars clear of the
+  // widened carriageways and the frontage roads)
   for (const gz of [-74, 348]) {
     const gy = sampleDienBienPhuY(gz)
-    rod(g, silver, -58.4, gy, gz, -58.4, gy + 6.8, gz, 0.16, 8)
-    rod(g, silver, -28.0, gy, gz, -28.0, gy + 6.8, gz, 0.16, 8)
-    rod(g, silver, -58.4, gy + 6.65, gz, -28.0, gy + 6.65, gz, 0.13, 8)
-    for (const sx of [-50.4, -35.5]) {
+    rod(g, silver, -59.6, gy, gz, -59.6, gy + 6.8, gz, 0.16, 8)
+    rod(g, silver, -27.4, gy, gz, -27.4, gy + 6.8, gz, 0.16, 8)
+    rod(g, silver, -59.6, gy + 6.65, gz, -27.4, gy + 6.65, gz, 0.13, 8)
+    for (const sx of [-51.15, -35.2]) {
       box(g, metal, sx, gy + 6.7, gz, 6.2, 1.65, 0.16)
       box(g, highwaySignMat, sx, gy + 6.7, gz - 0.09, 6.0, 1.5, 0.02, 0, Math.PI, 0)
       box(g, highwaySignMat, sx, gy + 6.7, gz + 0.09, 6.0, 1.5, 0.02)
@@ -1120,103 +1283,210 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
 
   // =========================================================================
-  // 4. 4-Lane Nguyen Huu Canh (x = +14..+29m), Signalized Crosswalk (z = -14.2m) & Bus Shelters
+  // 4. Nguyen Huu Canh (Lane A: curved + widened), crosswalk z=-14.2 & shelters
+  //    Real road ~30m/6 lanes with planted median, curving east under the
+  //    Cau Sai Gon foot to meet Dien Bien Phu. Core caps: station entrance
+  //    pillars x=14.1 / skybridge piers x=12.6+31.2 / elevator x=34.2 /
+  //    east plaza + shophouse frontage x=46.4, and life.ts fixed lane
+  //    centres x=16.0/19.2/23.8/27.0 + crosswalk median x=21.5 at z=-14.2.
+  //    Achieved: 19.3m at the crosswalk, 20.5m typical, 23.3m at the south
+  //    end, fanning east to a 35m junction mouth at the riverfront connector
+  //    (z~102); 3+3 marked lanes around a 1.6m planted median that curves
+  //    with the road (pinned to x=21.5 only at the crosswalk refuge).
   // =========================================================================
-  // Active travel lanes x in [+15.5, +27.5] kept 100% clear of static props/vehicles!
-  paving(g, asphaltMat, 21.5, groundY + 0.015, -105, 15.0, 428, 7)
-  // West sidewalk buffer between Ground G Plaza (x = +9) and Nguyen Huu Canh curb (x = +14)
-  paving(g, sidewalkMat, 11.5, groundY + 0.06, -105, 5.2, 428, 4.5)
-  // Raised curbs along x = +14.0 & x = +29.2 (broken cleanly at z = -14.2 crosswalk curb ramps)
-  for (const [z0, z1] of [
-    [-318, -16.8],
-    [-11.6, 106]
-  ]) {
-    const len = z1 - z0
-    const zm = (z0 + z1) * 0.5
-    box(g, curbMat, 14.0, groundY + 0.12, zm, 0.4, 0.24, len)
-    box(g, curbMat, 29.2, groundY + 0.12, zm, 0.4, 0.24, len)
+  const nhcWest = (z: number) => 12.7 + 1.3 * plateau(z, -6, 6, 10)
+  const nhcEast = (z: number) =>
+    33.2 - 1.1 * plateau(z, -20, -8, 8) + 14.8 * smooth01((z - 52) / 50) + 2.8 * smooth01((-z - 120) / 180)
+  const nhcMedian = (z: number) => {
+    const centre = (nhcWest(z) + nhcEast(z)) * 0.5
+    return 21.5 + (centre - 21.5) * (1 - plateau(z, -26, -2, 16))
   }
-  // East-West Riverfront Connector Drive north of East Commerce Plaza (z = +102, x = +29..+185)
+  const nhcSamples = (z0: number, z1: number, step = 4): PathSample[] => {
+    const out: PathSample[] = []
+    for (let z = z0; z <= z1 + 0.001; z += step) {
+      const zz = Math.min(z, z1)
+      const cx = (nhcWest(zz) + nhcEast(zz)) * 0.5
+      const dcx = ((nhcWest(zz + 2) + nhcEast(zz + 2)) * 0.5 - (nhcWest(zz - 2) + nhcEast(zz - 2)) * 0.5) / 4
+      const hl = Math.hypot(dcx, 1)
+      out.push({ x: cx, y: groundY, z: zz, tx: dcx / hl, tz: 1 / hl, s: zz - z0 })
+      if (zz === z1) break
+    }
+    return out
+  }
+  // Profile helper: offsets are x-distances from the sample centreline
+  const nhcProfile =
+    (left: (z: number) => number, right: (z: number) => number, topDy: number, botDy: number) =>
+    (sm: PathSample): [number, number][] => {
+      const cx = (nhcWest(sm.z) + nhcEast(sm.z)) * 0.5
+      return [
+        [left(sm.z) - cx, topDy],
+        [right(sm.z) - cx, topDy],
+        [right(sm.z) - cx, botDy],
+        [left(sm.z) - cx, botDy]
+      ]
+    }
+
+  // Carriageway ribbon following the curve
+  sweepPath(
+    g,
+    asphaltMat,
+    nhcSamples(-318, 104),
+    nhcProfile(z => nhcWest(z), z => nhcEast(z), 0.015, -0.13),
+    7
+  )
+  // West sidewalk buffer (station apron side), east sidewalk strip by the plaza
+  sweepPath(
+    g,
+    sidewalkMat,
+    nhcSamples(-318, 64),
+    nhcProfile(z => nhcWest(z) - 5.4, z => nhcWest(z) - 0.05, 0.06, -0.04),
+    4.5
+  )
+  sweepPath(
+    g,
+    sidewalkMat,
+    nhcSamples(-318, -80),
+    nhcProfile(z => nhcEast(z) + 0.05, z => nhcEast(z) + 3.0, 0.06, -0.04),
+    4.5
+  )
+  sweepPath(
+    g,
+    sidewalkMat,
+    nhcSamples(-80, 56),
+    nhcProfile(z => nhcEast(z) - 0.2, () => 34.2, 0.055, -0.04),
+    4.5
+  )
+  // Junction mouth apron where the fan meets the riverfront connector drive
+  flatPolygon(g, asphaltMat, [[12.7, 94], [36, 94], [44, 106], [12.7, 106]], groundY + 0.018)
+  // East-West riverfront connector drive (z=+102, x=+29..+185)
   paving(g, asphaltMat, 106, groundY + 0.02, 102, 156, 10.4, 7)
   box(g, yellowLine, 106, groundY + 0.032, 102, 152, 0.015, 0.12)
 
-  // Nguyen Huu Canh lane markings (double yellow center x = +21.5, outer white edges, dashed lane splits)
-  for (const [z0, z1] of [
-    [-318, -18.5],
-    [-9.8, 106]
-  ]) {
-    const len = z1 - z0
-    const zm = (z0 + z1) * 0.5
-    box(g, yellowLine, 21.38, groundY + 0.032, zm, 0.1, 0.015, len)
-    box(g, yellowLine, 21.62, groundY + 0.032, zm, 0.1, 0.015, len)
-    box(g, laneWhite, 14.7, groundY + 0.032, zm, 0.12, 0.015, len)
-    box(g, laneWhite, 28.3, groundY + 0.032, zm, 0.12, 0.015, len)
-    for (const lx of [17.6, 25.4]) {
-      for (let dz = z0 + 4; dz <= z1 - 4; dz += 9) {
-        box(g, laneWhite, lx, groundY + 0.032, dz, 0.12, 0.015, 3.8)
-      }
+  // Raised curbs both edges, broken at the z=-14.2 crosswalk ramps
+  for (const edge of [nhcWest, nhcEast]) {
+    for (const [z0, z1] of [
+      [-318, -16.8],
+      [-11.6, 104]
+    ] as [number, number][]) {
+      sweepPath(
+        g,
+        curbMat,
+        nhcSamples(z0, z1),
+        nhcProfile(z => edge(z) - 0.2, z => edge(z) + 0.2, 0.24, 0),
+        4
+      )
     }
   }
 
-  // Raised planted median (real Nguyen Huu Canh is ~30m / 6 lanes with a central
-  // divider; the model corridor is compressed to 15m / 4 lanes to fit the station
-  // footprint and life.ts lane centres x=16.0/19.2/23.8/27.0, so the divider is
-  // narrowed to 1.2m at x=21.5 — clear of inner-lane vehicle envelopes — instead
-  // of the previous double-yellow paint. See docs/DOI_CHIEU_GOOGLE_MAPS.md.)
+  // Edge lines + median yellow lines, broken at the crosswalk
+  for (const [z0, z1] of [
+    [-318, -19],
+    [-9.5, 100]
+  ] as [number, number][]) {
+    sweepPath(g, laneWhite, nhcSamples(z0, z1), nhcProfile(z => nhcWest(z) + 0.64, z => nhcWest(z) + 0.76, 0.032, 0.02), 6)
+    sweepPath(g, laneWhite, nhcSamples(z0, z1), nhcProfile(z => nhcEast(z) - 0.76, z => nhcEast(z) - 0.64, 0.032, 0.02), 6)
+  }
+  for (const [z0, z1] of [
+    [-318, -19],
+    [-9.5, 82]
+  ] as [number, number][]) {
+    sweepPath(g, yellowLine, nhcSamples(z0, z1), nhcProfile(z => nhcMedian(z) - 1.0, z => nhcMedian(z) - 0.9, 0.032, 0.02), 6)
+    sweepPath(g, yellowLine, nhcSamples(z0, z1), nhcProfile(z => nhcMedian(z) + 0.9, z => nhcMedian(z) + 1.0, 0.032, 0.02), 6)
+  }
+
+  // Dashed lane splits: 3 lanes each carriageway, following the curve/fan
+  {
+    const dashGeos: T.BufferGeometry[] = []
+    const splits: ((z: number) => number)[] = [
+      z => nhcWest(z) + 0.4 + ((nhcMedian(z) - 0.8 - (nhcWest(z) + 0.4)) * 1) / 3,
+      z => nhcWest(z) + 0.4 + ((nhcMedian(z) - 0.8 - (nhcWest(z) + 0.4)) * 2) / 3,
+      z => nhcMedian(z) + 0.8 + ((nhcEast(z) - 0.4 - (nhcMedian(z) + 0.8)) * 1) / 3,
+      z => nhcMedian(z) + 0.8 + ((nhcEast(z) - 0.4 - (nhcMedian(z) + 0.8)) * 2) / 3
+    ]
+    for (const splitX of splits) {
+      for (let dz = -314; dz <= 98; dz += 9) {
+        if (dz > -22 && dz < -7) continue
+        const yaw = Math.atan2(splitX(dz + 3.8) - splitX(dz), 3.8)
+        dashGeos.push(xformGeo(dashUnit, splitX(dz + 1.9), groundY + 0.032, dz + 1.9, 0.12, 0.015, 3.8, 0, yaw, 0))
+      }
+    }
+    const mergedDash = mergeGeometries(dashGeos, false)
+    for (const dg of dashGeos) dg.dispose()
+    if (mergedDash) g.add(new T.Mesh(mergedDash, laneWhite))
+  }
+  dashUnit.dispose()
+
+  // Raised planted median following the curve (gap + refuge at crosswalk)
   {
     const medianGrass = paint(0x3a6e32, 0.92, 0.02)
     const medianShrub = paint(0x2d5a32, 0.9, 0.02)
-    // Local LCG so palm jitter does not shift the shared procedural layout RNG
     let seed = 20261219
     const mrnd = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0
       return seed / 4294967296
     }
+    const medianHalf = (z: number) => 0.8 * (1 - smooth01((z - 76) / 8))
     for (const [z0, z1] of [
       [-318, -18],
-      [-10, 106]
+      [-10, 84]
     ] as [number, number][]) {
-      const len = z1 - z0
-      const zm = (z0 + z1) * 0.5
-      box(g, curbMat, 21.5, groundY + 0.09, zm, 1.2, 0.18, len)
-      box(g, medianGrass, 21.5, groundY + 0.19, zm, 0.96, 0.04, len)
+      sweepPath(
+        g,
+        curbMat,
+        nhcSamples(z0, z1),
+        nhcProfile(z => nhcMedian(z) - medianHalf(z), z => nhcMedian(z) + medianHalf(z), 0.18, 0),
+        4
+      )
+      sweepPath(
+        g,
+        medianGrass,
+        nhcSamples(z0, z1),
+        nhcProfile(
+          z => nhcMedian(z) - medianHalf(z) * 0.8,
+          z => nhcMedian(z) + medianHalf(z) * 0.8,
+          0.21,
+          0.17
+        ),
+        4
+      )
       for (let sz = z0 + 3; sz <= z1 - 3; sz += 6) {
-        if (Math.abs(sz + 14.2) < 8) continue
-        box(g, medianShrub, 21.5, groundY + 0.42, sz, 0.78, 0.44, 1.7)
+        if (Math.abs(sz + 14.2) < 8 || sz > 74) continue
+        const yaw = Math.atan2(nhcMedian(sz + 2) - nhcMedian(sz - 2), 4)
+        box(g, medianShrub, nhcMedian(sz), groundY + 0.42, sz, 0.78, 0.44, 1.7, 0, yaw, 0)
       }
     }
     // Pedestrian refuge island in the median gap at the z=-14.2 crosswalk
     box(g, curbMat, 21.5, groundY + 0.05, -14.2, 1.2, 0.1, 4.4)
     box(g, yellowLine, 21.5, groundY + 0.105, -14.2, 0.9, 0.02, 0.5)
-    for (const pz of [-162, -126, -90, -54, 18, 54, 90]) {
-      addPalmTree(g, leafMat, barkMat, 21.5, groundY + 0.2, pz, 6.2 + mrnd() * 1.4, mrnd)
+    for (const pz of [-198, -162, -126, -90, -54, 18]) {
+      addPalmTree(g, leafMat, barkMat, nhcMedian(pz), groundY + 0.2, pz, 6.2 + mrnd() * 1.4, mrnd)
     }
   }
 
-  // Signalized Pedestrian Zebra Crosswalk at z = -14.2m (traffic poles, crosswalk arms, tactile curb ramps — life.ts adds blinking LEDs!)
+  // Signalized pedestrian zebra crosswalk at z=-14.2 (life.ts adds blinking
+  // LEDs; pedestrian lanes x=14.2..28.8 and median refuge x=21.5 unchanged)
   {
     const cwZ = -14.2
-    for (let sx = 14.9; sx <= 28.1; sx += 1.2) {
+    for (let sx = 14.2; sx <= 31.4; sx += 1.2) {
       box(g, laneWhite, sx, groundY + 0.034, cwZ, 0.56, 0.016, 4.0)
     }
-    // Stop bars & approach arrows
-    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 4.2, 6.2, 0.016, 0.42)
-    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 4.2, 6.2, 0.016, 0.42)
-    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 8.5, 0.18, 0.014, 2.2)
-    box(g, laneWhite, 25.4, groundY + 0.034, cwZ - 7.3, 0.52, 0.014, 0.55)
-    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 8.5, 0.18, 0.014, 2.2)
-    box(g, laneWhite, 17.6, groundY + 0.034, cwZ + 7.3, 0.52, 0.014, 0.55)
+    // Stop bars & approach arrows, centred on each carriageway
+    box(g, laneWhite, 17.2, groundY + 0.034, cwZ - 4.2, 7.4, 0.016, 0.42)
+    box(g, laneWhite, 26.8, groundY + 0.034, cwZ + 4.2, 9.2, 0.016, 0.42)
+    box(g, laneWhite, 26.8, groundY + 0.034, cwZ - 8.5, 0.18, 0.014, 2.2)
+    box(g, laneWhite, 26.8, groundY + 0.034, cwZ - 7.3, 0.52, 0.014, 0.55)
+    box(g, laneWhite, 17.2, groundY + 0.034, cwZ + 8.5, 0.18, 0.014, 2.2)
+    box(g, laneWhite, 17.2, groundY + 0.034, cwZ + 7.3, 0.52, 0.014, 0.55)
 
-    // Tactile yellow curb ramps on both curbs (x = 14.0 & x = 29.2)
+    // Tactile yellow curb ramps on both curbs
     for (const [rx, dirX] of [
-      [13.8, 1],
-      [29.4, -1]
+      [12.6, 1],
+      [32.3, -1]
     ] as [number, number][]) {
       box(g, sidewalkMat, rx, groundY + 0.06, cwZ, 0.9, 0.12, 4.4, 0, 0, -dirX * 0.08)
       box(g, yellowLine, rx - dirX * 0.15, groundY + 0.125, cwZ, 0.42, 0.02, 4.0)
     }
 
-    // 4 Corner Traffic Signal Poles + Crosswalk Arms + Pedestrian Push-Button Posts
     const crosswalkSign = label(128, 128, c => {
       c.fillStyle = '#0369a1'
       c.fillRect(0, 0, 128, 128)
@@ -1231,8 +1501,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       c.fillText('WALK', 64, 86)
     })
     for (const [poleX, armEndX, poleZ] of [
-      [13.4, 20.5, cwZ + 3.0],
-      [29.7, 22.5, cwZ - 3.0]
+      [12.1, 19.5, cwZ + 3.0],
+      [32.9, 24.5, cwZ - 3.0]
     ] as [number, number, number][]) {
       rod(g, silver, poleX, groundY, poleZ, poleX, groundY + 5.3, poleZ, 0.1, 8)
       rod(g, silver, poleX, groundY + 5.05, poleZ, armEndX, groundY + 5.05, poleZ, 0.07, 6)
@@ -1241,8 +1511,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       box(g, yellowLine, poleX, groundY + 1.15, poleZ, 0.14, 0.22, 0.16)
     }
     for (const [pedX, pedZ] of [
-      [13.4, cwZ - 3.0],
-      [29.7, cwZ + 3.0]
+      [12.1, cwZ - 3.0],
+      [32.9, cwZ + 3.0]
     ]) {
       rod(g, silver, pedX, groundY, pedZ, pedX, groundY + 3.1, pedZ, 0.065, 6)
       box(g, darkSteel, pedX, groundY + 2.45, pedZ, 0.24, 0.52, 0.2)
@@ -1252,8 +1522,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
 
     // Stainless corner safety bollards flanking crosswalk
     for (const [bxBase, dir] of [
-      [13.5, -1],
-      [29.6, 1]
+      [12.3, -1],
+      [32.8, 1]
     ] as [number, number][]) {
       for (const bz of [cwZ - 2.6, cwZ + 2.6]) {
         rod(g, silver, bxBase + dir * 0.2, groundY + 0.12, bz, bxBase + dir * 0.2, groundY + 0.94, bz, 0.055, 6)
@@ -1262,30 +1532,33 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     }
   }
 
-  // Green Highway Gantry spanning Nguyen Huu Canh at z = -72m
+  // Green highway gantry spanning Nguyen Huu Canh at z=-72m
   {
     const gz = -72
-    rod(g, silver, 13.4, groundY, gz, 13.4, groundY + 6.4, gz, 0.14, 8)
-    rod(g, silver, 29.6, groundY, gz, 29.6, groundY + 6.4, gz, 0.14, 8)
-    rod(g, silver, 13.4, groundY + 6.3, gz, 29.6, groundY + 6.3, gz, 0.11, 8)
-    box(g, metal, 21.5, groundY + 6.35, gz, 5.8, 1.55, 0.14)
-    box(g, highwaySignMat, 21.5, groundY + 6.35, gz - 0.08, 5.6, 1.4, 0.02, 0, Math.PI, 0)
-    box(g, highwaySignMat, 21.5, groundY + 6.35, gz + 0.08, 5.6, 1.4, 0.02)
+    rod(g, silver, 12.0, groundY, gz, 12.0, groundY + 6.4, gz, 0.14, 8)
+    rod(g, silver, 34.0, groundY, gz, 34.0, groundY + 6.4, gz, 0.14, 8)
+    rod(g, silver, 12.0, groundY + 6.3, gz, 34.0, groundY + 6.3, gz, 0.11, 8)
+    box(g, metal, 23.0, groundY + 6.35, gz, 7.0, 1.55, 0.14)
+    box(g, highwaySignMat, 23.0, groundY + 6.35, gz - 0.08, 6.8, 1.4, 0.02, 0, Math.PI, 0)
+    box(g, highwaySignMat, 23.0, groundY + 6.35, gz + 0.08, 6.8, 1.4, 0.02)
   }
 
-  // Nguyen Huu Canh High-Mast Twin-Side Streetlamps (exteriorEmissive: true) & Tree Planters
+  // Nguyen Huu Canh streetlamps following both curbs (exteriorEmissive via
+  // lampGlow) & west-curb tree planters. East lamps at z=18/40 are skipped:
+  // the Cau Vuot Nguyen Huu Canh flyover deck passes over those spots.
   for (let z = -152; z <= 96; z += 22) {
     for (const [lx, armDir] of [
-      [13.3, 1],
-      [29.7, -1]
+      [nhcWest(z) - 0.7, 1],
+      [nhcEast(z) + 0.7, -1]
     ] as [number, number][]) {
       if (Math.abs(z + 14.2) < 9.5) continue
+      if (armDir < 0 && (Math.abs(z - 18) < 2 || Math.abs(z - 40) < 2)) continue
+      if (armDir > 0 && Math.abs(z - 40) < 2) continue // west bus shelter
       rod(g, silver, lx, groundY, z, lx, groundY + 7.2, z, 0.09, 7)
       rod(g, silver, lx, groundY + 7.1, z, lx + armDir * 1.85, groundY + 7.55, z, 0.055, 6)
       box(g, metal, lx + armDir * 1.9, groundY + 7.5, z, 0.72, 0.15, 0.36)
       box(g, lampGlow, lx + armDir * 1.9, groundY + 7.41, z, 0.6, 0.06, 0.32)
     }
-    // Trees on West Nguyen Huu Canh curb buffer (x = 11.4, skipping skybridge & park edge)
     const tz = z + 9.0
     if (Math.abs(tz + 14.2) > 9.0 && tz < 60 && Math.abs(tz) > 58) {
       box(g, planterBrick, 11.4, groundY + 0.24, tz, 1.4, 0.26, 1.4)
@@ -1294,7 +1567,9 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     }
   }
 
-  // Green HCMC Metro Bus Shelters (clear of crosswalk, stairs, and travel lanes)
+  // Green HCMC Metro bus shelters (moved clear of the widened carriageways:
+  // east shelters onto the plaza edge x=35, west shelter onto the narrowed
+  // Dien Bien Phu sidewalk x=-65.8, clear of the new frontage road)
   const busHeaderMat = label(256, 64, c => {
     c.fillStyle = '#15803d'
     c.fillRect(0, 0, 256, 64)
@@ -1305,9 +1580,9 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     c.fillText('XE BUÝT METRO · BUS', 128, 32)
   })
   for (const [bx, bz, faceDir] of [
-    [30.4, 26.5, -1],
-    [30.4, -38.5, -1],
-    [-59.6, 24.0, 1]
+    [35.0, -38.5, -1],
+    [11.2, 38.0, 1],
+    [-65.8, 24.0, 1]
   ] as [number, number, number][]) {
     box(g, darkSteel, bx - faceDir * 0.55, groundY + 1.4, bz, 0.12, 2.6, 4.0)
     box(g, glassRail, bx - faceDir * 0.52, groundY + 1.4, bz, 0.04, 2.2, 3.6)
@@ -1321,6 +1596,474 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   }
 
   // =========================================================================
+  // 4b. Northeast interchange (Lane A): Cau Vuot Nguyen Huu Canh flyover ramp,
+  //     Ung Van Khiem, Dien Bien Phu frontage/service roads, street-name signs
+  //     OSM: flyover = primary bridge lanes=3; Ung Van Khiem = secondary
+  //     lanes=2 running NW into Binh Thanh (model: -x/+z quadrant, curving
+  //     west to stay south of the river). Houses along Ung Van Khiem are
+  //     another lane's work — here: carriageway, sidewalks, curbs, trees,
+  //     lamps, hem mouths. Ramps stay clear of the station entrance,
+  //     skybridge (z=-14.2) and parking; piers sit in the NHC median / park,
+  //     walking routes pass underneath.
+  // =========================================================================
+  {
+    const ptAt = (sm: PathSample, off: number, dy: number): [number, number, number] => [
+      sm.x + sm.tz * off,
+      sm.y + dy,
+      sm.z - sm.tx * off
+    ]
+
+    const buildRamp = (
+      pts: [number, number, number][],
+      width: number,
+      lanes: number,
+      piers: [number, number, number][]
+    ) => {
+      const samples = samplePath(pts, 3)
+      const hw = width * 0.5
+      // Trapezoidal concrete deck + asphalt wearing course
+      sweepPath(
+        g,
+        bridgeConcrete,
+        samples,
+        () => [
+          [-hw, 0],
+          [hw, 0],
+          [hw, -0.42],
+          [hw * 0.55, -1.1],
+          [-hw * 0.55, -1.1],
+          [-hw, -0.42]
+        ],
+        8,
+        true
+      )
+      sweepPath(
+        g,
+        asphaltMat,
+        samples,
+        () => [
+          [-hw + 0.45, 0.03],
+          [hw - 0.45, 0.03],
+          [hw - 0.45, -0.02],
+          [-hw + 0.45, -0.02]
+        ],
+        7
+      )
+      // Jersey parapets, height tapering out at the at-grade merge/diverge ends
+      for (const side of [-1, 1]) {
+        sweepPath(
+          g,
+          curbMat,
+          samples,
+          sm => {
+            const h = 0.92 * smooth01((sm.y - groundY - 0.3) / 1.8)
+            const c = side * (hw - 0.25)
+            return [
+              [c - 0.2, h],
+              [c + 0.2, h],
+              [c + 0.25, 0],
+              [c - 0.25, 0]
+            ]
+          },
+          4,
+          true
+        )
+        // Edge line
+        sweepPath(
+          g,
+          side < 0 ? yellowLine : laneWhite,
+          samples,
+          () => {
+            const c = side * (hw - 0.7)
+            return [
+              [c - 0.06, 0.045],
+              [c + 0.06, 0.045],
+              [c + 0.06, 0.03],
+              [c - 0.06, 0.03]
+            ]
+          },
+          6
+        )
+      }
+      // Lane dashes along the ramp
+      const unit = new T.BoxGeometry(1, 1, 1)
+      const dashGeos: T.BufferGeometry[] = []
+      for (let li = 1; li < lanes; li++) {
+        const off = -hw + (width * li) / lanes
+        for (let i = 2; i < samples.length - 2; i += 3) {
+          const sm = samples[i]
+          const [px, py, pz] = ptAt(sm, off, 0.045)
+          const yaw = Math.atan2(sm.tx, sm.tz)
+          const pitch = Math.atan2(samples[i + 1].y - samples[i - 1].y, samples[i + 1].s - samples[i - 1].s)
+          dashGeos.push(xformGeo(unit, px, py, pz, 0.12, 0.015, 3.6, -pitch, yaw, 0))
+        }
+      }
+      const mergedDash = mergeGeometries(dashGeos, false)
+      for (const dg of dashGeos) dg.dispose()
+      unit.dispose()
+      if (mergedDash) g.add(new T.Mesh(mergedDash, laneWhite))
+      // MSE abutment walls where the ramp is low, piers where it flies
+      let run: PathSample[] = []
+      const flushRun = () => {
+        if (run.length >= 2) {
+          sweepPath(
+            g,
+            concreteMat,
+            run,
+            sm => [
+              [-hw + 0.3, -0.75],
+              [hw - 0.3, -0.75],
+              [hw - 0.3, groundY - sm.y + 0.05],
+              [-hw + 0.3, groundY - sm.y + 0.05]
+            ],
+            6,
+            true
+          )
+        }
+        run = []
+      }
+      for (const sm of samples) {
+        if (sm.y - groundY < 2.6) run.push(sm)
+        else flushRun()
+      }
+      flushRun()
+      for (const [px, pz, deckY] of piers) {
+        let best = samples[0]
+        for (const sm of samples) {
+          if (Math.hypot(sm.x - px, sm.z - pz) < Math.hypot(best.x - px, best.z - pz)) best = sm
+        }
+        const yaw = Math.atan2(best.tx, best.tz)
+        const colH = deckY - 1.1 - groundY
+        tileBox(g, concreteMat, px, groundY + colH * 0.5, pz, 1.35, colH, 1.35, 4)
+        box(g, concreteMat, px, deckY - 1.55, pz, width * 0.82, 0.95, 1.7, 0, yaw, 0)
+        blockAt(px, pz, 1.6, 1.6, groundY, groundY + 3.2)
+      }
+      return samples
+    }
+
+    // Cau Vuot Nguyen Huu Canh: diverges from the NHC northbound carriageway,
+    // flies over the southbound lanes + median, under the metro viaduct north
+    // end (deck soffit y=-2.28, ramp deck y~-6.5 => ~3.8m clear), and merges
+    // into Cau Sai Gon 2 through the east-parapet gap at z~79..88.
+    buildRamp(
+      [
+        [30.5, groundY, -2],
+        [33.5, groundY + 0.9, 18],
+        [34.5, groundY + 2.6, 38],
+        [28.0, groundY + 4.2, 54],
+        [16.0, groundY + 4.7, 61],
+        [2.0, groundY + 4.8, 66],
+        [-12.0, groundY + 4.85, 70],
+        [-24.0, groundY + 4.85, 78],
+        [-31.5, groundY + 4.75, 88]
+      ],
+      7.6,
+      3,
+      [
+        [34.5, 38, groundY + 2.6],
+        [12, 62, groundY + 4.7],
+        [-4, 66, groundY + 4.8],
+        [-17, 71, groundY + 4.85]
+      ]
+    )
+    // Diverge gore between NHC east edge and the flyover
+    flatPolygon(g, asphaltMat, [[33.2, -4], [30.8, 12], [33.2, 22]], groundY + 0.02)
+    for (let i = 0; i < 4; i++) {
+      box(g, yellowLine, 32.4 - i * 0.35, groundY + 0.035, 2 + i * 5, 0.14, 0.015, 3.2, 0, 0.5, 0)
+    }
+
+    // Exit ramp: Cau Sai Gon 1 west carriageway down to Ung Van Khiem
+    buildRamp(
+      [
+        [-56.0, groundY + 5.55, 94],
+        [-62.0, groundY + 4.2, 84],
+        [-68.0, groundY + 2.6, 74],
+        [-76.0, groundY + 1.0, 64],
+        [-85.0, groundY, 58]
+      ],
+      7.6,
+      2,
+      [[-68, 74, groundY + 2.6]]
+    )
+
+    // --- Ung Van Khiem (secondary, 2 lanes, 13m carriageway + sidewalks) ---
+    const uvkPts: [number, number, number][] = [
+      [-56, groundY, 50],
+      [-78, groundY, 60],
+      [-104, groundY, 72],
+      [-132, groundY, 84],
+      [-160, groundY, 94],
+      [-186, groundY, 101]
+    ]
+    const uvk = samplePath(uvkPts, 3.5)
+    sweepPath(g, asphaltMat, uvk, () => [[-6.5, 0.015], [6.5, 0.015], [6.5, -0.13], [-6.5, -0.13]], 7)
+    for (const side of [-1, 1]) {
+      // Sidewalk + curb (houses front onto these; built by another lane).
+      // Offsets sorted ascending so profile winding stays outward both sides.
+      const band = (a: number, b: number, top: number, bot: number): [number, number][] => {
+        const lo = Math.min(side * a, side * b)
+        const hi = Math.max(side * a, side * b)
+        return [
+          [lo, top],
+          [hi, top],
+          [hi, bot],
+          [lo, bot]
+        ]
+      }
+      sweepPath(g, sidewalkMat, uvk, () => band(6.7, 9.7, 0.06, -0.04), 4.5)
+      sweepPath(g, curbMat, uvk, () => band(6.3, 6.7, 0.24, 0), 4)
+      sweepPath(g, laneWhite, uvk, () => band(5.64, 5.76, 0.032, 0.02), 6)
+      sweepPath(g, yellowLine, uvk, () => band(0.12, 0.24, 0.032, 0.02), 6)
+    }
+    // Junction apron tying Ung Van Khiem + west frontage into Dien Bien Phu
+    flatPolygon(
+      g,
+      asphaltMat,
+      [[-64, 40], [-58.4, 44], [-58.2, 58], [-68, 67], [-79, 60], [-74, 45]],
+      groundY + 0.02
+    )
+    // Hem (alley) mouths off both sides
+    for (const [sAt, side] of [
+      [38, 1],
+      [66, -1],
+      [96, 1],
+      [118, -1]
+    ] as [number, number][]) {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - sAt) < Math.abs(a.s - sAt) ? b : a))
+      const a = ptAt(sm, side * 6.4, 0)
+      const b = ptAt(sm, side * 17, 0)
+      const t: [number, number] = [sm.tx * 2.3, sm.tz * 2.3]
+      flatPolygon(
+        g,
+        asphaltMat,
+        [
+          [a[0] - t[0], a[2] - t[1]],
+          [a[0] + t[0], a[2] + t[1]],
+          [b[0] + t[0], b[2] + t[1]],
+          [b[0] - t[0], b[2] - t[1]]
+        ],
+        groundY + 0.018
+      )
+    }
+    // Zebra crossings + street trees + lamps along Ung Van Khiem
+    for (const sAt of [24, 82]) {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - sAt) < Math.abs(a.s - sAt) ? b : a))
+      const yaw = Math.atan2(sm.tx, sm.tz)
+      for (let off = -5; off <= 5; off += 1.25) {
+        const [px, , pz] = ptAt(sm, off, 0)
+        box(g, laneWhite, px, groundY + 0.034, pz, 0.56, 0.016, 3.6, 0, yaw, 0)
+      }
+    }
+    let uvkTreeSide = 1
+    for (let sAt = 16; sAt < 145; sAt += 17) {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - sAt) < Math.abs(a.s - sAt) ? b : a))
+      const [tx, , tz] = ptAt(sm, uvkTreeSide * 8.3, 0)
+      box(g, planterBrick, tx, groundY + 0.2, tz, 1.4, 0.26, 1.4)
+      box(g, earthMat, tx, groundY + 0.32, tz, 1.18, 0.06, 1.18)
+      woodland.tree(tx, groundY + 0.32, tz, 5.6 + rnd() * 2.0, true)
+      blockAt(tx, tz, 1.4, 1.4, groundY, groundY + 2.5)
+      uvkTreeSide *= -1
+    }
+    let uvkLampSide = -1
+    for (let sAt = 10; sAt < 150; sAt += 26) {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - sAt) < Math.abs(a.s - sAt) ? b : a))
+      const [lx, , lz] = ptAt(sm, uvkLampSide * 7.5, 0)
+      const [ax, , az] = ptAt(sm, uvkLampSide * 5.8, 0)
+      rod(g, silver, lx, groundY, lz, lx, groundY + 7.0, lz, 0.09, 7)
+      rod(g, silver, lx, groundY + 6.9, lz, ax, groundY + 7.35, az, 0.055, 6)
+      box(g, metal, ax, groundY + 7.3, az, 0.72, 0.15, 0.36, 0, Math.atan2(sm.tx, sm.tz), 0)
+      box(g, lampGlow, ax, groundY + 7.21, az, 0.6, 0.06, 0.32, 0, Math.atan2(sm.tx, sm.tz), 0)
+      uvkLampSide *= -1
+    }
+
+    // --- Dien Bien Phu frontage / service roads (duong gom) ---
+    const frontage = (cx: number, w: number, z0: number, z1: number) => {
+      const len = z1 - z0
+      const zm = (z0 + z1) * 0.5
+      paving(g, asphaltMat, cx, groundY + 0.018, zm, w, len, 7)
+      box(g, laneWhite, cx - w * 0.5 + 0.55, groundY + 0.032, zm, 0.12, 0.015, len)
+      box(g, laneWhite, cx + w * 0.5 - 0.55, groundY + 0.032, zm, 0.12, 0.015, len)
+      for (let dz = z0 + 5; dz <= z1 - 5; dz += 9) {
+        box(g, laneWhite, cx, groundY + 0.032, dz, 0.12, 0.015, 3.6)
+      }
+    }
+    // West frontage x[-63.5,-59], broken at the skybridge pier island z=-14.2
+    frontage(-61.25, 4.5, -160, -20)
+    frontage(-61.25, 4.5, -8, 44)
+    box(g, curbMat, -63.65, groundY + 0.12, -90, 0.3, 0.24, 140)
+    box(g, curbMat, -63.65, groundY + 0.12, 18, 0.3, 0.24, 52)
+    // Planted strip between frontage and the main carriageway
+    for (const [z0, z1] of [
+      [-160, -20],
+      [-8, 42]
+    ] as [number, number][]) {
+      box(g, paint(0x3a6e32, 0.92, 0.02), -58.75, groundY + 0.1, (z0 + z1) * 0.5, 0.5, 0.2, z1 - z0)
+      for (let sz = z0 + 4; sz <= z1 - 4; sz += 8) {
+        box(g, paint(0x2d5a32, 0.9, 0.02), -58.75, groundY + 0.38, sz, 0.44, 0.4, 1.5)
+      }
+    }
+    // Pedestrian crossing over the west frontage on the skybridge desire line
+    for (const sx of [-62.9, -61.7, -60.5, -59.3]) {
+      box(g, laneWhite, sx, groundY + 0.034, -14.2, 0.56, 0.016, 3.6)
+    }
+    // East frontage x[-28.6,-25.2] in two segments (station facade between),
+    // with merge/entry tapers back into the main carriageway
+    frontage(-26.9, 3.4, -160, -62)
+    frontage(-26.9, 3.4, 62, 102)
+    flatPolygon(g, asphaltMat, [[-28.6, -62], [-25.2, -62], [-28.4, -45]], groundY + 0.018)
+    flatPolygon(g, asphaltMat, [[-28.6, 62], [-25.2, 62], [-28.4, 45]], groundY + 0.018)
+    paving(g, asphaltMat, -21, groundY + 0.08, 103, 14, 6, 7)
+    for (let i = 0; i < 3; i++) {
+      box(g, yellowLine, -27.2 + i * 0.5, groundY + 0.035, -58 + i * 4, 0.14, 0.015, 3.0, 0, -0.45, 0)
+      box(g, yellowLine, -27.2 + i * 0.5, groundY + 0.035, 58 - i * 4, 0.14, 0.015, 3.0, 0, 0.45, 0)
+    }
+
+    // Parked vehicles on the frontage roads / Ung Van Khiem shoulder
+    const parked = (x: number, z: number, ry: number, kind: 'sedan' | 'taxi' | 'moto', color: number) => {
+      addVehicle(
+        g,
+        x,
+        groundY + 0.02,
+        z,
+        ry,
+        kind,
+        {
+          bodyMat: paint(color, 0.32, 0.5),
+          darkGlass: paint(0x1c2b36, 0.18, 0.6),
+          tireMat: paint(0x14181d, 0.85, 0.1),
+          rimMat: silver,
+          chromeMat: silver,
+          headLamp: ctx.carHead,
+          tailLamp: ctx.carTail,
+          taxiRoof: paint(0xfacc15, 0.4, 0.2)
+        },
+        -1
+      )
+    }
+    parked(-62.2, -96, Math.PI, 'sedan', 0xd8dde2)
+    parked(-62.2, -64, Math.PI, 'taxi', 0xf8fafc)
+    parked(-62.2, 18, Math.PI, 'sedan', 0x1e3a8a)
+    parked(-26.9, -110, 0, 'sedan', 0x991b1b)
+    parked(-26.9, 84, 0, 'moto', 0x047857)
+    {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - 52) < Math.abs(a.s - 52) ? b : a))
+      const [px, , pz] = ptAt(sm, -5.1, 0)
+      parked(px, pz, Math.atan2(sm.tx, sm.tz) + Math.PI, 'sedan', 0x334155)
+    }
+
+    // Traffic signals at the Ung Van Khiem / Dien Bien Phu junction
+    const sigRed = paint(0xdc2626, 0.35, 0.1, 1.6)
+    const sigGreen = paint(0x22c55e, 0.35, 0.1, 1.6)
+    for (const [px, pz, faceYaw] of [
+      [-64.5, 42, 0.6],
+      [-64, 65, -2.2],
+      [-70, 42, 1.8]
+    ] as [number, number, number][]) {
+      rod(g, silver, px, groundY, pz, px, groundY + 4.6, pz, 0.09, 7)
+      box(g, darkSteel, px, groundY + 4.15, pz, 0.34, 0.95, 0.3, 0, faceYaw, 0)
+      const nx = Math.sin(faceYaw) * 0.17
+      const nz = Math.cos(faceYaw) * 0.17
+      box(g, sigRed, px + nx, groundY + 4.45, pz + nz, 0.16, 0.16, 0.04, 0, faceYaw, 0)
+      box(g, sigGreen, px + nx, groundY + 3.85, pz + nz, 0.16, 0.16, 0.04, 0, faceYaw, 0)
+      blockAt(px, pz, 0.5, 0.5, groundY, groundY + 3.0)
+    }
+
+    // --- Street-name signs (canvas labels, Vietnamese diacritics) ---
+    const streetSignMat = (text: string) => {
+      const m = label(
+        1024,
+        192,
+        c => {
+          c.fillStyle = '#0b4ea2'
+          c.fillRect(0, 0, 1024, 192)
+          c.strokeStyle = '#ffffff'
+          c.lineWidth = 8
+          c.strokeRect(10, 10, 1004, 172)
+          c.fillStyle = '#ffffff'
+          c.font = 'bold 96px "DejaVu Sans", sans-serif'
+          c.textAlign = 'center'
+          c.textBaseline = 'middle'
+          c.fillText(text, 512, 100)
+        },
+        0.55
+      )
+      m.userData = { exteriorEmissive: true, cityLamp: true }
+      return m
+    }
+    const signPanel = (mat: T.Material, x: number, y: number, z: number, len: number, h: number, yaw: number) => {
+      box(g, metal, x, y, z, len, h, 0.1, 0, yaw, 0)
+      const nx = Math.sin(yaw)
+      const nz = Math.cos(yaw)
+      box(g, mat, x + nx * 0.06, y, z + nz * 0.06, len - 0.1, h - 0.08, 0.03, 0, yaw, 0)
+      box(g, mat, x - nx * 0.06, y, z - nz * 0.06, len - 0.1, h - 0.08, 0.03, 0, yaw + Math.PI, 0)
+    }
+    const signPosts = (x: number, z: number, yaw: number, len: number, topY: number) => {
+      const dx = Math.cos(yaw) * len * 0.36
+      const dz = -Math.sin(yaw) * len * 0.36
+      for (const s of [-1, 1]) {
+        rod(g, silver, x + s * dx, groundY, z + s * dz, x + s * dx, topY, z + s * dz, 0.07, 6)
+        blockAt(x + s * dx, z + s * dz, 0.4, 0.4, groundY, groundY + 2.6)
+      }
+    }
+    // Dien Bien Phu — west sidewalk, panel along the road
+    signPanel(streetSignMat('Điện Biên Phủ'), -65.2, groundY + 3.6, -38, 7.5, 1.35, Math.PI / 2)
+    signPosts(-65.2, -38, Math.PI / 2, 7.5, groundY + 3.0)
+    // Nguyen Huu Canh — east plaza edge
+    signPanel(streetSignMat('Nguyễn Hữu Cảnh'), 35.4, groundY + 3.6, -52, 8.2, 1.35, Math.PI / 2)
+    signPosts(35.4, -52, Math.PI / 2, 8.2, groundY + 3.0)
+    // Ung Van Khiem — just past the junction, panel along the road
+    {
+      const sm = uvk.reduce((a, b) => (Math.abs(b.s - 18) < Math.abs(a.s - 18) ? b : a))
+      const [sx, , sz] = ptAt(sm, 8.6, 0)
+      const yaw = Math.atan2(-sm.tz, sm.tx)
+      signPanel(streetSignMat('Ung Văn Khiêm'), sx, groundY + 3.4, sz, 7.5, 1.35, yaw)
+      signPosts(sx, sz, yaw, 7.5, groundY + 2.8)
+    }
+    // Cau Sai Gon — name gantry over the widened pair at the river span
+    {
+      const gz = 122
+      const deckY = sampleDienBienPhuY(gz)
+      for (const px of [-68.6, -15.8]) {
+        tileBox(g, concreteMat, px, (-12.4 + deckY + 6.6) * 0.5, gz, 0.85, deckY + 6.6 + 12.4, 0.85, 4)
+      }
+      rod(g, silver, -68.6, deckY + 6.5, gz, -15.8, deckY + 6.5, gz, 0.14, 8)
+      rod(g, silver, -68.6, deckY + 5.9, gz, -15.8, deckY + 5.9, gz, 0.08, 6)
+      for (let px = -64; px <= -20; px += 5.5) {
+        rod(g, silver, px, deckY + 5.9, gz, px + 2.75, deckY + 6.5, gz, 0.045, 5)
+      }
+      signPanel(streetSignMat('Cầu Sài Gòn'), -42.2, deckY + 4.55, gz, 17, 2.3, 0)
+      for (const px of [-48, -36.4]) {
+        rod(g, silver, px, deckY + 5.7, gz, px, deckY + 5.95, gz, 0.05, 5)
+      }
+    }
+    // Directional sign at the flyover diverge (NHC northbound)
+    {
+      const dirMat = label(
+        1024,
+        256,
+        c => {
+          c.fillStyle = '#046a38'
+          c.fillRect(0, 0, 1024, 256)
+          c.strokeStyle = '#ffffff'
+          c.lineWidth = 8
+          c.strokeRect(10, 10, 1004, 236)
+          c.fillStyle = '#ffffff'
+          c.textAlign = 'center'
+          c.textBaseline = 'middle'
+          c.font = 'bold 84px "DejaVu Sans", sans-serif'
+          c.fillText('Cầu Sài Gòn ↗', 512, 72)
+          c.font = 'bold 72px "DejaVu Sans", sans-serif'
+          c.fillText('Điện Biên Phủ', 512, 182)
+        },
+        0.55
+      )
+      dirMat.userData = { exteriorEmissive: true, cityLamp: true }
+      signPanel(dirMat, 40.5, groundY + 3.6, 48, 6.5, 1.7, 0)
+      signPosts(40.5, 48, 0, 6.5, groundY + 2.8)
+    }
+  }
+
+  // =========================================================================
   // 5. 110kV High-Voltage Steel Lattice Pylons & Cong Vien Da Cau Sai Gon (z = +66..+112m)
   // =========================================================================
   const pylonSteel = paint(0x7c8691, 0.44, 0.72)
@@ -1329,8 +2072,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   const avRed = paint(0xdc2626, 0.42, 0.15)
   const avWhite = paint(0xf1f5f9, 0.42, 0.12)
 
-  const pylonTipsW1 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 106, 0)
-  const pylonTipsW2 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 268, 0)
+  const pylonTipsW1 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -71.5, groundY, 106, 0)
+  const pylonTipsW2 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -71.5, groundY, 268, 0)
   const pylonTipsW3 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, -68, groundY, 398, 0)
   const pylonTipsE1 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, 4, groundY, 106, 0)
   const pylonTipsE2 = buildLatticePylon(g, pylonSteel, insulatorPorcelain, avRed, avWhite, 4, groundY, 268, 0)
@@ -1375,17 +2118,20 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       [-74, 24],
       [-21, 12],
       [6, 14],
-      [44, 26]
+      [52, 10]
     ] as [number, number][]) {
       paving(g, grassParkMat, px, groundY + 0.05, 86, pw, 36, 6)
       paving(g, pathStoneMat, px, groundY + 0.07, 86, 2.8, 36, 3)
       for (const pz of [74, 92]) {
         box(g, curbMat, px - 2.1, groundY + 0.32, pz, 0.55, 0.42, 1.8)
         woodland.tree(px + (px < 0 ? -3.4 : 3.4), groundY + 0.06, pz + 2, 6.2 + rnd() * 2.4, true)
-        addPalmTree(g, leafMat, barkMat, px + (px < 0 ? 3.2 : -3.2), groundY + 0.06, pz - 4, 6.4 + rnd() * 1.8, rnd)
+        if (!(px === -74 && pz === 74)) {
+          addPalmTree(g, leafMat, barkMat, px + (px < 0 ? 3.2 : -3.2), groundY + 0.06, pz - 4, 6.4 + rnd() * 1.8, rnd)
+        }
       }
       // Park post lamps (exteriorEmissive: true)
       for (const pz of [70, 88, 106]) {
+        if (px === -74 && pz === 70) continue // under the Ung Van Khiem exit ramp
         rod(g, darkSteel, px + 1.8, groundY + 0.06, pz, px + 1.8, groundY + 3.4, pz, 0.055, 6)
         box(g, lampGlow, px + 1.8, groundY + 3.5, pz, 0.34, 0.32, 0.34)
       }
@@ -1511,8 +2257,8 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       blockAt(tx, tz, 1.4, 1.4, groundY, groundY + 2.5)
     }
 
-    // Skybridge Support Piers: portal bents straddling East crosswalk (x = 12.6, 31.2 at z = -17.2 & -11.2) + West piers
-    for (const px of [12.6, 31.2]) {
+    // Skybridge Support Piers: portal bents straddling East crosswalk (x = 11.9, 32.6 at z = -17.2 & -11.2, clear of the widened NHC edges) + West piers
+    for (const px of [11.9, 32.6]) {
       const pierH = deckY - 0.62 - groundY
       for (const pz of [sbZ - 3.0, sbZ + 3.0]) {
         tileBox(g, concreteMat, px, groundY + pierH * 0.5, pz, 0.78, pierH, 0.78, 4)
@@ -1724,7 +2470,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   // =========================================================================
   {
     // East sidewalk apron bridging deck.ts granite slab (x = +10.5) to Nguyen Huu Canh curb (x = +14.0)
-    paving(g, sidewalkMat, 12.25, groundY + 0.014, -6, 3.5, 128, 4)
+    paving(g, sidewalkMat, 11.2, groundY + 0.014, -6, 2.8, 128, 4)
 
     // Yellow parking stall lines in 5 zones under the station (avoiding deck.ts piers at x = -21.8 & +4.8)
     const stallGeos: T.BufferGeometry[] = []
@@ -1817,28 +2563,28 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
   //    Saigon Sidewalk Commerce along x = +32..+42m, z = -34..+22m + West Sidewalk
   // =========================================================================
   {
-    paving(g, sidewalkMat, 37.8, groundY + 0.06, -12, 17.6, 136, 4.5)
-    // West Dien Bien Phu Sidewalk (x in [-71, -58], z in [-85, +66])
-    paving(g, sidewalkMat, -64.5, groundY + 0.06, -10, 13.0, 152, 4.5)
-    box(g, curbMat, -58.0, groundY + 0.12, -10, 0.4, 0.24, 152)
+    paving(g, sidewalkMat, 40.3, groundY + 0.06, -12, 12.6, 136, 4.5)
+    // West Dien Bien Phu Sidewalk (x in [-71.6, -63.5], z in [-85, +66];
+    // narrowed by the Lane A frontage road x[-63.5,-59])
+    paving(g, sidewalkMat, -67.55, groundY + 0.06, -10, 8.1, 152, 4.5)
 
     // Drain grates along East & West curbs
     for (let dz = -64; dz <= 44; dz += 14) {
       if (Math.abs(dz + 14.2) < 4) continue
-      box(g, drainIron, 29.55, groundY + 0.065, dz, 0.42, 0.04, 0.72)
-      box(g, drainIron, -58.45, groundY + 0.065, dz, 0.42, 0.04, 0.72)
+      box(g, drainIron, 33.7, groundY + 0.065, dz, 0.42, 0.04, 0.72)
+      box(g, drainIron, -59.3, groundY + 0.065, dz, 0.42, 0.04, 0.72)
     }
 
     // Brick-rimmed shade trees along East & West sidewalks (strictly clear of stairs, crosswalk, stalls, & (32.8, -4.0))
     for (const [tx, tz] of [
-      [31.8, -56],
-      [31.8, -38],
-      [31.8, 16],
-      [31.8, 36],
-      [-61.5, -52],
-      [-61.5, -30],
-      [-61.5, 10],
-      [-61.5, 34]
+      [35.2, -44],
+      [43.5, -56],
+      [43.5, 16],
+      [43.5, 36],
+      [-66.5, -52],
+      [-66.5, -30],
+      [-66.5, 10],
+      [-66.5, 34]
     ]) {
       box(g, planterBrick, tx, groundY + 0.2, tz, 1.4, 0.26, 1.4)
       box(g, earthMat, tx, groundY + 0.32, tz, 1.18, 0.06, 1.18)
@@ -1961,7 +2707,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       [41.4, -20.5, redPlastic, false],
       [35.4, 3.6, redPlastic, true],
       [41.4, 9.5, bluePlastic, false],
-      [37.2, 13.8, bluePlastic, true],
+      [41.4, 13.8, bluePlastic, true],
       [41.4, 19.2, redPlastic, true]
     ] as [number, number, T.Material, boolean][]) {
       // Low stainless/plastic table
@@ -2005,13 +2751,14 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
       [-33.5, -19.0],
       [1.5, 21.5]
     ]) {
-      for (const xPole of [34.8, 41.8]) {
+      const xWest = zA > 0 ? 43.2 : 34.8 // north span clears the flyover deck
+      for (const xPole of [xWest, 41.8]) {
         rod(g, darkSteel, xPole, groundY + 0.06, zA, xPole, groundY + 3.15, zA, 0.045, 6)
         rod(g, darkSteel, xPole, groundY + 0.06, zB, xPole, groundY + 3.15, zB, 0.045, 6)
       }
       const bulbRows: [T.Vector3, T.Vector3][] = [
-        [new T.Vector3(34.8, groundY + 3.1, zA), new T.Vector3(41.8, groundY + 3.1, zB)],
-        [new T.Vector3(41.8, groundY + 3.1, zA), new T.Vector3(34.8, groundY + 3.1, zB)],
+        [new T.Vector3(xWest, groundY + 3.1, zA), new T.Vector3(41.8, groundY + 3.1, zB)],
+        [new T.Vector3(41.8, groundY + 3.1, zA), new T.Vector3(xWest, groundY + 3.1, zB)],
         [new T.Vector3(38.4, groundY + 3.1, zA), new T.Vector3(38.4, groundY + 3.1, zB)]
       ]
       for (const [p0, p1] of bulbRows) {
@@ -2090,7 +2837,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     labelVi: 'Lối đi bộ & Quảng trường Tầng G',
     labelEn: 'Ground G East Station Apron',
     minX: 9.8,
-    maxX: 14.0,
+    maxX: 12.6,
     minZ: -66.0,
     maxZ: 66.0,
     y0: -11.2,
@@ -2102,7 +2849,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     labelVi: 'Vạch qua đường Nguyễn Hữu Cảnh',
     labelEn: 'Nguyen Huu Canh Crosswalk',
     minX: 9.0,
-    maxX: 30.2,
+    maxX: 33.6,
     minZ: -16.5,
     maxZ: -11.8,
     y0: -11.2,
@@ -2113,7 +2860,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     id: 'sidewalk_east',
     labelVi: 'Phố ẩm thực vỉa hè Tầng G',
     labelEn: 'East Sidewalk Commerce Plaza',
-    minX: 29.5,
+    minX: 33.4,
     maxX: 44.8,
     minZ: -68.0,
     maxZ: 42.0,
@@ -2127,7 +2874,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     labelVi: 'Vỉa hè Điện Biên Phủ',
     labelEn: 'Dien Bien Phu West Sidewalk',
     minX: -70.6,
-    maxX: -58.2,
+    maxX: -63.7,
     minZ: -68.0,
     maxZ: 56.0,
     y0: -11.2,
@@ -2151,7 +2898,7 @@ export function buildCityStreets(g: T.Group, ctx: CityStreetContext) {
     id: 'park_east',
     labelVi: 'Công viên Bờ Sông Tân Cảng',
     labelEn: 'Tan Cang Riverside Park',
-    minX: 29.5,
+    minX: 43.0,
     maxX: 56.0,
     minZ: 41.5,
     maxZ: 96.5,

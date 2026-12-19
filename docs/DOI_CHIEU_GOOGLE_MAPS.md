@@ -358,3 +358,114 @@ tháp đen cửa sổ sáng đèn, nhà lấp đầy thưa ở mép. Đối chi�
 - **Tháp/nhà ban ngày:** kính vẽ cứng màu vàng sáng vào albedo và mặt
   tiền tháp tối. Đã đổi kính ban ngày xanh xám phản chiếu, đèn vàng chỉ
   còn ở lớp phát sáng ban đêm, mặt tiền tháp tông sáng tự nhiên.
+
+## 10. Đối chiếu tên đường/cấu trúc quanh ga theo OSM + ảnh vệ tinh anh gửi (19/12/2026 tối)
+
+Phạm vi mục này chỉ phân tích, không sửa code cảnh. Nguồn: dữ liệu OSM đã
+tải trong dự án (`public/data/osm-city.json.gz`,
+`public/data/osm-near.json.gz`, cache gần ga `scripts/.osm-cache-near/`,
+`scripts/osm_build.py`, `scripts/osm_near_build.py`) và ảnh vệ tinh/bản đồ
+anh gửi `image-2526e399.png` dùng làm tham chiếu vị trí/tên đường, không
+chép ảnh vào sản phẩm. Ảnh `image-32858ccd.png` là ảnh mô hình anh chụp
+trước đợt lấp đầy bắc–tây ga `c5c1fac`, dùng để chỉ vùng từng trống/tháp
+sáng đèn ban ngày; chưa soi mắt lại bản sau sửa trên máy GPU thật.
+
+Quy ước đọc bảng: gốc ga OSM 10,79865/106,72332; trục mô hình `+z` chạy
+ĐB thật theo tuyến metro (bearing 81,6°), `+x` là ĐN thật phía Nguyễn Hữu
+Cảnh/Vinhomes, `-x` là TB thật phía Điện Biên Phủ. “Gần nhất” là khoảng
+cách từ gốc ga tới điểm OSM gần nhất của tuyến, không phải mép nhà ga.
+OSM gần ga gần như không có thẻ `width`; độ rộng trong cảnh suy từ
+`lanes` nếu có, còn lại theo cấp đường trong `scripts/osm_build.py`
+(trunk 21 m, primary 17 m, secondary 13 m, tertiary 10,5 m,
+residential/unclassified 7 m, service 4,5 m, footway/path 2,6 m; riêng
+đường có `lanes` dùng `lanes × 3,2 + 1,2` m). Tên đường không được giữ
+trong file render `osm-city.json.gz`/`osm-near.json.gz` (chỉ giữ cấp,
+độ rộng, cờ cầu, toạ độ), nên trong cảnh khớp theo hình tuyến chứ không
+hiện nhãn tên đường OSM.
+
+### 10.1 Tuyến chính quanh ga
+
+| Tuyến/cấu trúc | Thực tế OSM + vệ tinh: hướng, vị trí so với ga, làn/độ rộng | Khu hai phía | Mô hình hiện tại khớp/lệch |
+|---|---|---|---|
+| Điện Biên Phủ (QL52 trên vệ tinh) | Trục chính phía bắc/TB ga, chạy WNW–ESE rồi lên cầu về ĐB; điểm OSM gần nhất ~41 m phía bắc gốc ga; class primary/trunk + link, thẻ lanes rời rạc 1–7 tuỳ đoạn/link, không có width. Vệ tinh thấy hành lang rất rộng: hai chiều chính, dải phân cách, đường gom/frontage hai bên, nút giao cong với Nguyễn Hữu Cảnh/Ung Văn Khiêm | Bắc: nhà phố dày Tân Cảng, Pearl Plaza phía tây bắc, Hẻm 38 Tân Cảng, Khu du lịch Tân Cảng/Bến tàu Tân Cảng phía ĐB ven sông. Nam: nhà ga, cầu cạn metro, bãi xe, rồi Nguyễn Hữu Cảnh/Vinhomes | **Khớp quan hệ vị trí** ở phía `-x`, hai chiều song song, có phân cách/đèn/cổng biển. **Lệch nén/thẳng hoá:** mô hình x[-58,-29] tổng ~29 m, mỗi chiều ~13,2–13,4 m/3 làn xe chạy; chưa có đường gom hai bên, chưa cong theo vệ tinh, chưa có đủ nhánh rẽ/nút giao. Ngoài vùng dựng tay, tuyến OSM thật nối vào ở rìa nên điểm nối có thể lệch vài mét |
+| Cầu Sài Gòn 1 + Cầu Sài Gòn 2 | Hai cầu song song phía đông/ĐB ga qua sông Sài Gòn, trục ~79–80°; OSM gần nhất Cầu Sài Gòn ~42 m, Cầu Sài Gòn 2 ~81 m theo điểm node gần gốc; lanes OSM 1–2 và 2–3 tuỳ way/link, không width. Tài liệu mục 2: cầu 1 dài 986,12 m rộng 24 m/4 làn, cầu 2 >987 m rộng 23,5 m/6 làn, cách nhau ~3 m | Tây: ga/Điện Biên Phủ/Nguyễn Hữu Cảnh. Đông: Võ Nguyên Giáp, Song Hành, Thảo Điền/An Phú. Dưới cầu: sông, kè, công viên dạ cầu | **Khớp dấu nhận diện:** cặp cầu song song không tháp/vòm, cầu 2 phía hạ lưu/đông. **Lệch nén:** tổng bề ngang mô hình ~29 m so với ~50,5 m thật, chiều dài qua sông nén theo sông mô hình 140 m; trụ/dốc dẫn đơn giản hoá |
+| Võ Nguyên Giáp + Song Hành Võ Nguyên Giáp | Phía đông sông, tiếp nối Điện Biên Phủ/Cầu Sài Gòn về Thủ Đức/Suối Tiên; Song Hành OSM gần nhất ~673 m ĐB ga, secondary, lanes=2, trục ~85°. Trong đĩa 5 km OSM: Võ Nguyên Giáp 17,59 km đoạn có tên, Song Hành 8,0 km (gồm hai chiều/link) | Bắc/đông: Thảo Điền, An Phú, nhà thấp/biệt thự + tháp. Nam: An Khánh/Thủ Thiêm xa hơn | **Khớp tuyến ngoài vùng gần** nhờ OSM 5 km tỉ lệ thật. **Lệch ở đầu cầu gần ga:** đoạn chuyển Điện Biên Phủ → cầu → Võ Nguyên Giáp trong vùng dựng tay bị thẳng hoá/nén, tên đường không hiện trong cảnh |
+| Nguyễn Hữu Cảnh | Phía nam/ĐN ga, chạy SSW–NNE ở đoạn xa rồi cong đông dưới chân cầu Sài Gòn, hội tụ Điện Biên Phủ; điểm OSM gần nhất ~55 m ĐB gốc ga theo node nút giao, trục tổng thể ~21°, primary, lanes=2–3 mỗi chiều/link, không width. Nguồn mục 2: dài 3,2 km, rộng ~30 m, 6 làn, dải phân cách | Tây/bắc: ga, bãi xe, nhà phố/plaza mô hình. Đông/nam: Vinhomes Central Park khép kín, Trần Trọng Kim, biệt thự Đường số 1–9, công viên/marina ven sông; xa hơn về tây nam là Saigon Pearl/The Manor | **Khớp phía đường và dải phân cách trồng cây.** **Lệch lớn nhất gần ga:** mô hình thẳng song song x[14,29], rộng 15 m/4 làn thay vì ~30 m/6 làn và cong hội tụ; phía đông sát ga mô hình là plaza/nhà phố thương mại mở, thật là hàng rào/cây xanh Vinhomes khép kín (đã ghi mục 2). Ngoài vùng dựng tay OSM cong đúng tuyến |
+| Cầu vượt Nguyễn Hữu Cảnh | Nhánh cầu vượt/ramp tại nút giao ĐB ga nối Nguyễn Hữu Cảnh lên trục Điện Biên Phủ/Cầu Sài Gòn; OSM primary bridge, lanes=3, trục đoạn ~67°, gần nhất ~55 m | Nằm trên nút giao ga–Vinhomes–dạ cầu; quanh là đường gom, công viên dạ cầu, kè sông | **Chưa dựng riêng trong vùng gần ga.** `osm_near_build.py` bỏ road class ≤3 và bridge, vùng OSM 5 km loại phần lớn road trong rect dựng tay; vì vậy nút giao trong cảnh thiếu cầu vượt/ramp cong như vệ tinh. Đây là lệch cấu trúc rõ nhất ở góc ĐB ga |
+| Ung Văn Khiêm | Phía bắc/ĐB ga, từ nút giao Điện Biên Phủ/Nguyễn Hữu Cảnh chạy NW vào Bình Thạnh; OSM secondary/link, lanes=2, trục ~139°, gần nhất ~55 m tại nút giao | Hai phía là nhà phố dày, hẻm 340/348/362 Ung Văn Khiêm, phía đông gần Khu du lịch Tân Cảng/ven sông | **Chưa có hình riêng trong lõi gần ga** vì secondary bị loại khỏi lớp near và rect dựng tay; chỉ xuất hiện khi ra ngoài vùng loại trừ trong lớp OSM 5 km. Vệ tinh thấy tuyến này rõ ở góc trên phải ga, mô hình gần ga đang thiếu |
+| Nguyễn Văn Thương | Tây bắc ga, chạy NE–SW, nối khu Pearl Plaza/Điện Biên Phủ vào lưới nhà phố Bình Thạnh; OSM tertiary, lanes=2, gần nhất ~579 m hướng tây bắc, trục ~43° | Nhà phố dày hai phía, hẻm 16/Hẻm 4A/2 trên vệ tinh, Pearl Plaza gần đầu Điện Biên Phủ | **Có hình tuyến OSM** ở lớp near/5 km với độ rộng suy tertiary/lanes, nhưng nhà hai phía phần lớn là nhà lấp đầy procedural vì OSM thiếu footprint; vị trí từng căn chưa khớp vệ tinh |
+| Đường Tân Cảng + Hẻm 38 Tân Cảng | Đường Tân Cảng phía tây/TB ga chạy NNE–SSW, tertiary, gần nhất ~259 m phía tây, trục ~25°. Hẻm 38 Tân Cảng phía bắc ga chạy E–W, residential, gần nhất ~210 m TB, trục ~91° | Nhà phố dày, quán/cafe, lối vào Khu du lịch Tân Cảng phía đông hẻm | **Có tuyến/hẻm OSM lớp near** (residential/tertiary), độ rộng mặc định 7–10,5 m có thể rộng hơn hẻm thật; nhà quanh là footprint thật một phần + lấp đầy, chưa khớp từng căn/mái như vệ tinh |
+| Trần Trọng Kim + Đường số 1–9 (Vinhomes) | Trong Vinhomes phía nam/ĐN ga. Trần Trọng Kim residential lanes=2, trục ~10° N–S, gần nhất ~139 m ĐN. Đường số 9/8/7/6/5/3/2/1 là các đường biệt thự chạy NW–SE trục ~113–122°, gần nhất lần lượt ~167/171/190/220/267/320/380/443 m; Đường số 4 không thấy trong cache gần | Biệt thự thấp, sân vườn, cây xanh, hồ/kênh nội khu, công viên/marina ven sông phía đông; tháp Vinhomes/Landmark 81 phía tây/nam | **Một phần khớp:** road residential lớp near không bị loại theo rect nhà nên một số tuyến nội khu có thể hiện, nhưng tháp/biệt thự dựng tay + lấp đầy thưa không khớp từng lô/Đường số như vệ tinh; Trần Trọng Kim trong cảnh chưa thành trục nội khu rõ, dễ bị tháp dựng tay/plaza che lệch |
+| Xô Viết Nghệ Tĩnh / Đinh Bộ Lĩnh | Xa hơn về tây/tây nam Bình Thạnh, ngoài cache gần 950 m. Trong đĩa 5 km, Xô Viết Nghệ Tĩnh có 4,85 km đoạn có tên trong metadata OSM; Đinh Bộ Lĩnh không nằm top tên đường metadata giữ lại nên không khẳng định từ file render | Nhà phố/chung cư Bình Thạnh dày, trục đi trung tâm/Gò Vấp | **Khớp hình tuyến ở lớp OSM 5 km** nếu OSM có geometry; không phải tuyến sát ga, không nên dùng để kết luận lõi 0–300 m. Tên không hiện trong cảnh |
+| Sông Sài Gòn + kè/công viên ven sông | Phía đông/ĐB ga và ôm Vinhomes phía đông/nam; vệ tinh thấy sông rộng, cong, nước xanh-nâu đục, kè + công viên/marina Vinhomes, Bến tàu/Khu du lịch Tân Cảng bờ tây phía bắc cầu | Tây: ga, dạ cầu, Vinhomes park/marina, biệt thự. Đông: Thảo Điền/An Phú. Bắc cầu: Khu du lịch Tân Cảng/Bến tàu Tân Cảng | **Khớp quan hệ bờ/kè/promenade/marina**, màu nước đã sửa xanh-nâu. **Lệch hình:** sông gần ga thẳng hoá z[115,255] rộng 140 m + nhánh đông x>345, hẹp và thẳng hơn sông thật; Khu du lịch/Bến tàu Tân Cảng phía bắc cầu chưa dựng đúng cụm ven sông như vệ tinh |
+| Metro số 1/cầu cạn qua ga | Trục qua ga bearing 81,6°, tây nam về Bến Thành, ĐB qua cầu metro sông Sài Gòn về Thảo Điền/Suối Tiên; OSM rail 28 đoạn trong đĩa 5 km | Song song Điện Biên Phủ phía bắc và Nguyễn Hữu Cảnh phía nam ở đoạn ga; qua sông song song Cầu Sài Gòn | **Khớp trục và quan hệ song song**; cầu cạn gần ga dựng tay chi tiết, ngoài vùng OSM rail đúng tuyến. Chiều cao ga/mái vẫn là điểm chưa chốt ở tài liệu ga, không thuộc đối chiếu đường này |
+
+### 10.2 Khu nhà/cấu trúc từng phía
+
+| Phía so với ga | Thực tế vệ tinh/OSM | Mô hình hiện tại |
+|---|---|---|
+| Bắc/TB qua Điện Biên Phủ | Nhà phố 2–6 tầng san sát Tân Cảng–Bình Thạnh, mái đỏ/xám/xanh/be, hẻm nhỏ; Pearl Plaza tây bắc; Nguyễn Văn Thương, Tân Cảng, Hẻm 38; ĐB là Ung Văn Khiêm, Khu du lịch Tân Cảng, Bến tàu Tân Cảng ven sông | Sau `c5c1fac` đã lấp nhà phố tới 1,2 km bắc/tây và sửa cửa sổ ban ngày/công viên, nhưng vị trí từng căn procedural, OSM chỉ có 161 footprint + 182 đoạn hẻm/đường nhỏ trong rect near; Ung Văn Khiêm/cụm du lịch ven sông còn thiếu/thưa. Ảnh `image-32858ccd.png` là trạng thái trước sửa này |
+| Tây/Tây nam | Điện Biên Phủ kéo về Văn Thánh/Bình Thạnh; nhà phố dày, Pearl Plaza, xa hơn Khu du lịch Văn Thánh/Hồ Văn Thánh/Rạch Văn Thánh; Nguyễn Hữu Cảnh cong xuống Saigon Pearl/The Manor | Pearl Plaza đúng phía nhưng nén khoảng cách (~207 m mô hình so với ~600 m thật); Saigon Pearl/The Manor đúng thứ tự tương đối nhưng nén mạnh; Văn Thánh/kênh chỉ đúng ở lớp OSM xa, lõi gần chưa chi tiết |
+| Nam/ĐN | Vinhomes Central Park: Landmark 81, tháp cao, biệt thự Đường số 1–9, Trần Trọng Kim, công viên 14 ha, hồ/kênh nội khu, marina, kè sông | Landmark 81 đúng chiều cao 461,2 m nhưng vị trí nén ~269 m so với ~418 m thật; 17 tháp + Landmark 81 thay vì 18 tháp gồm Landmark, mặt bằng tháp nhỏ hơn thật; biệt thự/đường số/công viên là dựng tay + lấp đầy thưa, chưa khớp từng lô/hồ/kênh vệ tinh |
+| Đông/ĐB qua sông | Cầu Sài Gòn 1/2, Võ Nguyên Giáp/Song Hành, Thảo Điền nhà thấp/biệt thự nhiều cây + tháp Masteri/An Phú | Cầu/sông nén; Thảo Điền gần cầu dựng tay + OSM ngoài rect, tháp chiều cao đã hạ gần thật nhưng vị trí từng tháp/lô biệt thự chưa khớp vệ tinh |
+| Lõi 0–300 m | Ga nằm giữa Điện Biên Phủ bắc, Nguyễn Hữu Cảnh nam, nút giao/cầu vượt ĐB, nhà phố bắc, Vinhomes nam/đông, sông đông | Đây là vùng **lệch nhiều nhất** vì dựng tay để đi bộ/tương tác: đường thẳng hoá, bề rộng nén, thiếu cầu vượt/Ung Văn Khiêm/đường gom, plaza đông ga khác thật. Ngược lại ga/cầu bộ hành/bãi xe chi tiết hơn lớp OSM |
+| Lớp 300 m–5 km | Đường/footprint/sông/công viên OSM thật; nhà chưa vẽ trên OSM vẫn thiếu, chiều cao 97% suy đoán | **Khớp hình tuyến/footprint OSM 1:1** trong sai số OSM + lượng tử 0,5 m + đơn giản hoá cong 1–3 m; lệch chính là chiều cao/màu mái/cây và nhà thiếu dữ liệu, không phải tên/hướng tuyến |
+
+### 10.3 Kết luận khớp/lệch để chuẩn hoá tiếp
+
+1. **Khớp tốt:** thứ tự không gian quanh ga (Điện Biên Phủ bắc/TB, Nguyễn
+   Hữu Cảnh nam/ĐN, sông/cầu đông/ĐB, Vinhomes nam/ĐN, Pearl Plaza tây
+   bắc, Thảo Điền qua sông) và toàn bộ mạng đường/footprint ngoài rect
+   dựng tay theo OSM tỉ lệ mét thật.
+2. **Lệch cấu trúc cần sửa trước nếu chuẩn hoá lõi gần:** nút giao ĐB ga
+   thiếu Cầu vượt Nguyễn Hữu Cảnh + Ung Văn Khiêm + đường gom Điện Biên
+   Phủ; Nguyễn Hữu Cảnh thẳng/nén 15 m/4 làn thay vì cong ~30 m/6 làn;
+   Điện Biên Phủ/Cầu Sài Gòn nén bề ngang; sông thẳng/hẹp; Trần Trọng
+   Kim/Đường số 1–9 và biệt thự Vinhomes chưa khớp lô; Khu du lịch/Bến
+   tàu Tân Cảng bắc cầu chưa đúng cụm.
+3. **Lệch dữ liệu không sửa bằng mắt thường:** OSM gần ga không có
+   `width`, lanes chỉ có ở đường lớn/link; 36.465/37.509 nhà trong đĩa
+   5 km suy chiều cao; nhà phố bắc/tây ga thiếu footprint nên nhà lấp đầy
+   đúng mật độ/tông mái nhưng không khớp từng căn trên vệ tinh.
+4. **Ưu tiên QA lớp tiếp theo:** chụp toàn cảnh sau `c5c1fac` ở cùng góc
+   `image-32858ccd.png` và góc vệ tinh `image-2526e399.png` để kiểm tra
+   mật độ bắc/tây, công viên, cửa sổ ban ngày; sau đó mới quyết định có
+   dựng lại nút giao ĐB ga/cầu vượt/Ung Văn Khiêm hay giữ nén vì va chạm
+   đi bộ/xe trong lõi.
+
+## 11. Dựng toàn bộ theo lệnh anh Thành (19/12/2026 tối)
+
+Bốn lane song song, mỗi lane một file: `cityStreet.ts` (nút giao ĐB ga,
+cầu vượt Nguyễn Hữu Cảnh 3 làn, Ung Văn Khiêm 13 m/2 làn, đường gom
+Điện Biên Phủ hai bên, Cầu Sài Gòn 1+2 đạt đủ 24 m/4 làn + 23,5 m/6 làn
+= 50,5 m trên sông, thu 30,3 m trên đất vì mặt tiền ga/metro/nhà phố;
+Nguyễn Hữu Cảnh cong 3+3 làn, rộng 19,3–23,3 m thay 15 m thẳng, chưa tới
+~30 m thật vì trụ ga/skybridge/thang máy/plaza; biển tên Điện Biên Phủ,
+Nguyễn Hữu Cảnh, Ung Văn Khiêm, Cầu Sài Gòn), `city.ts` (sông cong mở
+rộng bờ đông, kè/promenade/marina, Khu du lịch + Bến tàu Tân Cảng bắc
+cầu, công viên đầu cầu đông; mặt tiền đông Nguyễn Hữu Cảnh thành
+Vinhomes khép kín hàng rào/cổng/biệt thự/clubhouse thay nhà phố mở, cổng
+bộ hành thẳng skybridge; Trần Trọng Kim + Đường số 1–9 với 27 biệt thự,
+hồ/kênh/marina nam, biển Landmark 3/6 + Saigon Pearl, thêm City Garden
+96/108 m), `cityOsm.ts` (Nguyễn Văn Thương/Tân Cảng/Võ Oanh/Nguyễn Gia
+Trí vỉa hè + cây hai phía, hẻm thu 6,2 m; sửa lỗi nước/công viên OSM bị
+nền phủ — Hồ/Rạch Văn Thánh hiện đúng vị trí; gỡ footprint Pearl Plaza
+trùng landmark dựng tay; infill bắc/tây bắc 2–5 tầng mái xám/đỏ, không
+mọc trong hồ/công viên, trần 4.300/1.700 giữ nguyên), `cityFar.ts`
+fallback (Masteri Thảo Điền 5 tháp 136–148 m + Vincom Mega Mall, Trần
+Não/Lương Định Của/Xuân Thủy/Quốc Hương/lưới Đường số An Phú–An Khánh,
+nội khu Thảo Điền biệt thự thấp nhiều cây, công viên dạ cầu; Thanh Đa
+nam dày 0,80 + cư xá slab 5 tầng, Bình Quới bắc xanh 0,45, kênh Thanh
+Đa 46 m; Thủ Thiêm đất trống lõi, quận 1 dải xanh Tôn Đức Thắng, Bình
+Thạnh thêm Đinh Bộ Lĩnh).
+
+Còn lệch có lý do: lõi sát ga vẫn nén khoảng cách (Nguyễn Hữu Cảnh
+19,3–23,3 m thay ~30 m, ramp cầu vượt dốc ~9%, sông bờ bắc Thảo Điền
+chưa nới vì nhà OSM sát bờ); xe `life.ts` chưa dùng hết làn mới kẻ
+(3+3 trên cầu, 2+2 Nguyễn Hữu Cảnh); Ung Văn Khiêm chưa có nav đi bộ;
+từng căn nhà phố/biệt thự vẫn procedural đúng mật độ/tông, không khớp
+từng lô vệ tinh; quầy hàng vỉa hè đông Nguyễn Hữu Cảnh giữ ngoài hàng
+rào Vinhomes như vỉa hè thương mại. Ước tính draws +≤26 tổng, tris ròng
+desktop khoảng +40–55K, mobile +7–10K; số thật chờ verify runtime/GPU.
+Build PASS; test-schedule, test-physics-visitor/people/train,
+test-realtime ALL PASS (19/12/2026). Chưa commit/deploy — chờ gộp.

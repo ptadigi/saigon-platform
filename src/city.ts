@@ -506,43 +506,180 @@ export async function buildCity(root: T.Group) {
     }
   }
 
-  // East Blocks (x > +46m, facing -X toward Nguyen Huu Canh & East Sidewalk Commerce Plaza)
-  {
-    const frontX = 46.4
-    const ry = -Math.PI / 2
-    let z = -142
-    while (z < 52) {
-      // Break for side access alley around z = -82
-      if (Math.abs(z + 82) < 6.5) {
-        z += 4
-        continue
-      }
-      const isTube = rnd() < 0.28
-      const bays = isTube ? 1 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3)
-      const w = bays * bayW
-      if (z < -76 && z + w > -87) {
-        z += 4
-        continue
-      }
-      const depth = isTube ? 10.5 + rnd() * 3.5 : 12 + rnd() * 4.5
-      const floors = isTube ? 3 + Math.floor(rnd() * 3) : 4 + Math.floor(rnd() * 5)
-      const style = [0, 1, 2, 4, 5, 6][Math.floor(rnd() * 6)]
-      const stagger = (rnd() - 0.5) * 0.55
-      buildStreetBuilding(frontX + Math.max(0, stagger), z + w * 0.5, ry, bays, depth, floors, style, z > -75 && z < 48)
-      z += w + 0.75 + rnd() * 1.65
+  // ---- Lane B helpers (river / Vinhomes east frontage / villa quarter) ----
+  // Local LCG: new detail must not consume the shared layout RNG.
+  let laneBSeed = 20261219
+  const brnd = () => {
+    laneBSeed = (Math.imul(laneBSeed, 1664525) + 1013904223) >>> 0
+    return laneBSeed / 4294967296
+  }
+  const grassMat = paint(0x3a6e32, 0.92, 0.02)
+  const grassLightMat = paint(0x4a7d3a, 0.92, 0.02)
+  const hedgeMat = paint(0x2d5a32, 0.9, 0.02)
+  const creamMat = paint(0xf3ead8, 0.78, 0.03)
+  const villaWhiteMat = paint(0xf8f6f0, 0.74, 0.03)
+  const tileRoofMat = paint(0x9a4a32, 0.68, 0.08)
+  const tileRoofDarkMat = paint(0x6e4a3a, 0.7, 0.08)
+  const poolMat = paint(0x2e7f9e, 0.18, 0.2)
+  const pathMat = paint(0xc4b8a8, 0.85, 0.04)
+  const makeSign = (text: string, bg = '#0e3c68') =>
+    label(1024, 128, c => {
+      c.fillStyle = bg
+      c.fillRect(0, 0, 1024, 128)
+      c.fillStyle = '#f8fafc'
+      c.font = 'bold 58px "DejaVu Sans", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(text, 512, 66)
+    })
+
+  // Low villa with tiled pitched roof, garden, hedge and (sometimes) a pool.
+  // Axis: front faces -z local; ry rotates the whole plot.
+  function buildVilla(vx: number, vz: number, ry: number, s = 1, withPool = false) {
+    const vg = new T.Group()
+    vg.position.set(vx, groundY, vz)
+    vg.rotation.y = ry
+    g.add(vg)
+    const wall = brnd() < 0.5 ? creamMat : villaWhiteMat
+    const roof = brnd() < 0.6 ? tileRoofMat : tileRoofDarkMat
+    box(vg, grassLightMat, 0, 0.06, 0, 17 * s, 0.12, 15 * s)
+    box(vg, pathMat, 0, 0.13, -5.4 * s, 3.2 * s, 0.06, 4.4 * s)
+    for (const [hx, hz, hw, hd] of [
+      [0, -7.3 * s, 17 * s, 0.5],
+      [0, 7.3 * s, 17 * s, 0.5],
+      [-8.3 * s, 0, 0.5, 15 * s],
+      [8.3 * s, 0, 0.5, 15 * s]
+    ] as [number, number, number, number][]) {
+      box(vg, hedgeMat, hx, 0.55, hz, hw, 1.0, hd)
     }
-    // 2nd row East behind storefront block (z = -38..+54, clear of Vinhomes Central Park towers at x >= 82, z <= -45)
-    let rz = -38
-    while (rz < 54) {
-      const bays = 3 + Math.floor(rnd() * 3)
-      const w = bays * bayW
-      const depth = 12 + rnd() * 4
-      const floors = 6 + Math.floor(rnd() * 6)
-      const style = Math.floor(rnd() * 8)
-      buildStreetBuilding(66.5 + rnd() * 2.5, rz + w * 0.5, ry, bays, depth, floors, style, false)
-      rz += w + 2.4 + rnd() * 3.5
+    box(vg, wall, 0, 3.1 * s, 0.8 * s, 9.5 * s, 6.2 * s, 8 * s)
+    box(vg, concreteMat, 0, 3.25 * s, 0.8 * s, 9.9 * s, 0.28, 8.4 * s)
+    for (const side of [-1, 1]) {
+      const slabRoof = box(vg, roof, 0, 7.15 * s, (0.8 + side * 2.05) * s, 10.6 * s, 0.22, 5.1 * s, side * 0.46, 0, 0)
+      slabRoof.userData.tinRoof = true
+    }
+    box(vg, roof, 0, 8.25 * s, 0.8 * s, 10.6 * s, 0.3, 0.7)
+    for (const wx of [-3.2, -1.1, 1.1, 3.2]) {
+      box(vg, glassRail, wx * s, 4.6 * s, -3.24 * s, 1.5 * s, 1.7 * s, 0.08)
+      box(vg, glassRail, wx * s, 1.7 * s, -3.24 * s, 1.5 * s, 1.9 * s, 0.08)
+    }
+    box(vg, darkSteel, 0, 1.35 * s, -3.3 * s, 1.3 * s, 2.7 * s, 0.1)
+    box(vg, concreteMat, 0, 3.05 * s, -3.9 * s, 5.6 * s, 0.18, 1.5 * s)
+    for (const cx of [-2.6, 2.6]) {
+      rod(vg, creamMat, cx * s, 0.1, -4.5 * s, cx * s, 3.0 * s, -4.5 * s, 0.14, 6)
+    }
+    if (withPool) {
+      box(vg, poolMat, 6.2 * s, 0.16, 2.6 * s, 3.4 * s, 0.1, 6.5 * s)
+      box(vg, pathMat, 6.2 * s, 0.1, 2.6 * s, 4.0 * s, 0.06, 7.1 * s)
+    }
+    const tx = vx + Math.cos(ry) * -6.4 * s - Math.sin(ry) * 5.2 * s
+    const tz = vz - Math.sin(ry) * -6.4 * s - Math.cos(ry) * 5.2 * s
+    woodland.tree(tx, groundY + 0.1, tz, 5.2 + brnd() * 2.2, true)
+  }
+
+  // Small leisure boat / tour boat, bow toward +z local.
+  function buildBoat(bx: number, bz: number, ry: number, hullMat: T.Material, s = 1, cabin = true) {
+    const bg2 = new T.Group()
+    bg2.position.set(bx, -12.6, bz)
+    bg2.rotation.y = ry
+    g.add(bg2)
+    box(bg2, hullMat, 0, 0.55 * s, 0, 3.4 * s, 1.1 * s, 11 * s)
+    box(bg2, hullMat, 0, 0.75 * s, 6.1 * s, 2.2 * s, 0.9 * s, 2.4 * s, 0, Math.PI / 4, 0)
+    box(bg2, villaWhiteMat, 0, 1.16 * s, -0.4 * s, 3.0 * s, 0.14, 10.2 * s)
+    if (cabin) {
+      box(bg2, villaWhiteMat, 0, 2.0 * s, -0.8 * s, 2.6 * s, 1.6 * s, 5.6 * s)
+      box(bg2, glassRail, 0, 2.25 * s, -0.8 * s, 2.68 * s, 0.7 * s, 5.2 * s)
+      box(bg2, hullMat, 0, 2.95 * s, -0.8 * s, 3.0 * s, 0.18, 6.2 * s)
+    } else {
+      rod(bg2, silver, 0, 1.1 * s, 0.6 * s, 0, 7.6 * s, 0.6 * s, 0.07, 6)
+      box(bg2, villaWhiteMat, 0.02, 4.4 * s, -0.7 * s, 0.06, 4.6 * s, 2.6 * s)
     }
   }
+
+  // Vinhomes gated east frontage on Nguyen Huu Canh (x > +45m). Satellite:
+  // closed residential compound — fence, hedge, gate, towers/villas behind
+  // greenery; no open shophouse row. The walkable east plaza + stalls west
+  // of x=45 live in cityStreet.ts (lane A); the fence sits behind it and
+  // the pedestrian gate is aligned with the skybridge east stair landing
+  // (x=33..35.5, z=-12.4..-3.2) so the landing walk is never blocked.
+  {
+    const fenceX = 45.2
+    const gateSignMat = makeSign('VINHOMES CENTRAL PARK')
+    // Internal park lawn, paths and driveway behind the fence
+    paving(g, grassMat, 67, groundY + 0.05, -46, 42, 208, 8)
+    paving(g, pathMat, 69, groundY + 0.09, -6, 48, 4.2, 4)
+    paving(g, asphaltMat, 66, groundY + 0.07, -64, 44, 9.5, 7)
+    box(g, laneWhite, 66, groundY + 0.1, -64, 42, 0.02, 0.14)
+    paving(g, pathMat, 58, groundY + 0.09, -46, 3.0, 196, 4)
+    // Fence runs with openings at the main gate (z=-70..-58, aligned with
+    // the cityStreet entrance marker at z=-64) and pedestrian gate (z=-11..-1)
+    for (const [z0, z1] of [
+      [-150, -70],
+      [-58, -11],
+      [-1, 58]
+    ] as [number, number][]) {
+      const len = z1 - z0
+      const zm = (z0 + z1) * 0.5
+      box(g, darkSteel, fenceX, groundY + 1.05, zm, 0.14, 1.9, len)
+      box(g, silver, fenceX, groundY + 2.05, zm, 0.2, 0.12, len)
+      box(g, concreteMat, fenceX, groundY + 0.22, zm, 0.55, 0.44, len)
+      box(g, hedgeMat, fenceX + 1.15, groundY + 0.85, zm, 1.1, 1.7, len)
+      for (let pz = z0 + 1; pz <= z1 - 1; pz += 12) {
+        box(g, creamMat, fenceX, groundY + 1.25, pz, 0.72, 2.5, 0.72)
+        box(g, darkSteel, fenceX, groundY + 2.58, pz, 0.9, 0.16, 0.9)
+      }
+    }
+    // Main gate: pillars, beam and sign facing Nguyen Huu Canh (-x)
+    for (const pz of [-70.5, -57.5]) {
+      box(g, creamMat, fenceX, groundY + 3.1, pz, 1.3, 6.2, 1.3)
+      box(g, darkSteel, fenceX, groundY + 6.35, pz, 1.6, 0.3, 1.6)
+    }
+    box(g, darkSteel, fenceX, groundY + 5.6, -64, 0.5, 1.7, 14.5)
+    box(g, gateSignMat, fenceX - 0.3, groundY + 5.6, -64, 13.6, 1.45, 0.06, 0, -Math.PI / 2, 0)
+    // Guard house + barrier inside the main gate
+    box(g, creamMat, 51.5, groundY + 1.5, -56.2, 3.4, 3.0, 3.0)
+    box(g, tileRoofMat, 51.5, groundY + 3.35, -56.2, 4.0, 0.24, 3.6, 0.16, 0, 0)
+    box(g, glassRail, 49.75, groundY + 1.7, -56.2, 0.08, 1.2, 2.4)
+    rod(g, paint(0xdc2626, 0.5, 0.1), 49, groundY + 1.0, -60.5, 49, groundY + 1.0, -67.5, 0.06, 6)
+    // Pedestrian gate on the skybridge axis
+    for (const pz of [-11.4, -0.6]) {
+      box(g, creamMat, fenceX, groundY + 1.9, pz, 0.95, 3.8, 0.95)
+      box(g, lampGlow, fenceX, groundY + 4.0, pz, 0.4, 0.32, 0.4)
+    }
+    box(g, darkSteel, fenceX, groundY + 3.65, -6, 0.4, 0.5, 11.8)
+    box(g, gateSignMat, fenceX - 0.25, groundY + 3.65, -6, 10.8, 0.42, 0.05, 0, -Math.PI / 2, 0)
+    // Villas + clubhouse behind the fence (existing Vinhomes towers from x=92)
+    buildVilla(72, -122, Math.PI / 2, 1.05, true)
+    buildVilla(72, -96, Math.PI / 2, 1.0, false)
+    buildVilla(72, -38, Math.PI / 2, 1.05, true)
+    buildVilla(72, 26, Math.PI / 2, 1.0, false)
+    buildVilla(72, 48, Math.PI / 2, 0.95, true)
+    // Clubhouse with pool between pedestrian path and main driveway
+    box(g, creamMat, 74, groundY + 2.6, -24, 15, 5.2, 11)
+    for (const side of [-1, 1]) {
+      box(g, tileRoofMat, 74, groundY + 6.1, -24 + side * 2.7, 16.4, 0.24, 6.6, side * 0.42, 0, 0)
+    }
+    box(g, glassRail, 66.4, groundY + 2.4, -24, 0.1, 3.4, 9.5)
+    box(g, poolMat, 74, groundY + 0.14, -13.5, 13, 0.1, 5.5)
+    box(g, pathMat, 74, groundY + 0.08, -13.5, 14.2, 0.06, 6.7)
+    // Tree rows inside the fence
+    for (let tz = -142; tz <= 54; tz += 16) {
+      if (Math.abs(tz + 64) < 9 || Math.abs(tz + 6) < 7) continue
+      woodland.tree(51.5, groundY + 0.08, tz + (brnd() - 0.5) * 4, 6.4 + brnd() * 2.4, true)
+      if (tz % 32 === 2) woodland.tree(84, groundY + 0.08, tz, 7.2 + brnd() * 2.2, true)
+    }
+    // North Vinhomes lawn east of the gated strip, up to the bridge-head park
+    paving(g, grassMat, 200, groundY + 0.05, 33, 216, 54, 8)
+    paving(g, pathMat, 200, groundY + 0.09, 33, 216, 3.2, 4)
+    paving(g, asphaltMat, 90, groundY + 0.07, -6, 7, 128, 7)
+    for (const [tx, tz, th] of [
+      [120, 16, 7.0], [152, 48, 7.8], [188, 14, 6.6], [224, 48, 7.4],
+      [258, 16, 7.0], [292, 44, 7.8], [120, 48, 6.8], [292, 12, 6.4]
+    ] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.08, tz, th, true)
+    }
+  }
+
 
   // West Dien Bien Phu Shophouses (x < -68m, front wall at x = -71.6m facing +X)
   {
@@ -604,26 +741,188 @@ export async function buildCity(root: T.Group) {
 
   await yieldPage()
 
-  // 5. Song Sai Gon (z = +115..+255m, y = -12.6m) & Eastern Vinhomes River Waterfront
+  // 5. Song Sai Gon: curved, wider channel near the station. The straight
+  // 140m box (z=115..255) stays as the main water body; a sloped water
+  // ribbon cuts the sharp south-east corner into a natural bend
+  // (bridge-head park -> Vinhomes east waterfront) and curves the east
+  // bank into the former straight lawn edge, so the channel reads wider
+  // and bent like the satellite instead of an L. The ribbon inner edge
+  // sits at groundY+0.02 (just above the hand-built ground slabs, which
+  // cannot be cut from this file) and slopes down to the river level
+  // -12.6 at its outer edge; quay walls + promenade mask the land edge.
+  // Bridge/metro corridor (x=-72..+14, lane A deck widening) is untouched.
+  // North-bank widening is NOT done here: OSM infill houses (cityOsm.ts,
+  // lane C) sit right up to z=262, so a north bulge would flood them.
   const river = box(g, riverMat, 0, -12.74, 185, 1520, 0.28, 142)
   river.userData.saigonRiver = true
   const riverEast = box(g, riverMat, 550, -12.74, -220, 410, 0.28, 700)
   riverEast.userData.saigonRiver = true
 
+  // Curved shoreline: bridge-head park (182,114) sweeping south-east into
+  // the Vinhomes east bank and down past the marina to the villa canal.
+  const shorePts: [number, number][] = [
+    [182, 114], [232, 110], [282, 94], [318, 62], [338, 14], [344, -42],
+    [340, -128], [330, -222], [322, -318], [326, -408], [338, -470]
+  ]
+  {
+    const pos: number[] = []
+    const uv: number[] = []
+    const idx: number[] = []
+    for (let i = 0; i < shorePts.length; i++) {
+      const [sx, sz] = shorePts[i]
+      const [px, pz] = shorePts[Math.max(0, i - 1)]
+      const [nx, nz] = shorePts[Math.min(shorePts.length - 1, i + 1)]
+      let tx = nx - px
+      let tz = nz - pz
+      const tl = Math.hypot(tx, tz) || 1
+      tx /= tl
+      tz /= tl
+      // River side normal (NE of the south-east bend, E of the east bank)
+      const ox = -tz
+      const oz = tx
+      pos.push(sx, groundY + 0.02, sz, sx + ox * 46, -12.58, sz + oz * 46)
+      uv.push(0, 0, 0, 1)
+      if (i > 0) {
+        const a = (i - 1) * 2
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+      }
+    }
+    const geo = new T.BufferGeometry()
+    geo.setIndex(idx)
+    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geo.computeVertexNormals()
+    const bend = new T.Mesh(geo, riverMat)
+    bend.userData.saigonRiver = true
+    bend.receiveShadow = true
+    g.add(bend)
+  }
+
   // Concrete embankment seawalls at y = -11.0m.. -13.2m (respecting river water surface at -12.6m)
   for (const [sx, sw, sz] of [
     [-260, 400, 114.6],
     [-21.8, 12.2, 114.6],
-    [170, 344, 114.6],
     [-260, 400, 255.4],
     [-21.8, 12.2, 255.4],
     [360, 720, 255.4]
   ]) {
     tileBox(g, concreteMat, sx, -12.0, sz, sw, 2.4, 2.2, 8)
   }
-  // Vinhomes Central Park East riverside seawall & lush waterfront lawn (x = 315..344, z = -420..+115)
-  tileBox(g, concreteMat, 343.6, -12.0, -155, 2.6, 2.4, 540, 8)
-  paving(g, paint(0x3a6e32, 0.92, 0.02), 328, groundY + 0.06, -155, 28, 535, 10)
+  // Segmented quay wall + promenade + railing + lamps along the curved
+  // south-east / east shoreline (landward offset from shorePts)
+  for (let i = 0; i < shorePts.length - 1; i++) {
+    const [ax, az] = shorePts[i]
+    const [bx2, bz2] = shorePts[i + 1]
+    const mx = (ax + bx2) * 0.5
+    const mz = (az + bz2) * 0.5
+    const segLen = Math.hypot(bx2 - ax, bz2 - az)
+    const ry = Math.atan2(bx2 - ax, bz2 - az)
+    const inX = Math.cos(ry)
+    const inZ = -Math.sin(ry)
+    box(g, concreteMat, mx + inX * 0.8, groundY - 0.55, mz + inZ * 0.8, 2.2, 2.3, segLen + 1.5, 0, ry, 0)
+    box(g, pathMat, mx + inX * 4.6, groundY + 0.09, mz + inZ * 4.6, 5.6, 0.1, segLen + 1.5, 0, ry, 0)
+    box(g, grassMat, mx + inX * 10.5, groundY + 0.05, mz + inZ * 10.5, 6.4, 0.08, segLen + 1.5, 0, ry, 0)
+    rod(g, silver, ax + inX * 1.9, groundY + 1.05, az + inZ * 1.9, bx2 + inX * 1.9, groundY + 1.05, bz2 + inZ * 1.9, 0.032, 6)
+    if (i % 2 === 0) {
+      const lx = mx + inX * 6.8
+      const lz = mz + inZ * 6.8
+      rod(g, darkSteel, lx, groundY + 0.1, lz, lx, groundY + 3.5, lz, 0.055, 6)
+      box(g, lampGlow, lx, groundY + 3.6, lz, 0.34, 0.32, 0.34)
+      box(g, curbMat, mx + inX * 3.4, groundY + 0.32, mz + inZ * 3.4, 0.55, 0.42, 1.8, 0, ry, 0)
+    }
+  }
+  // Vinhomes east waterfront lawn west of the curved shoreline
+  // (segmented strips replace the old straight x=314..342 rectangle)
+  for (let i = 4; i < shorePts.length - 1; i++) {
+    const [ax, az] = shorePts[i]
+    const [bx2, bz2] = shorePts[i + 1]
+    const mx = (ax + bx2) * 0.5
+    const mz = (az + bz2) * 0.5
+    const segLen = Math.hypot(bx2 - ax, bz2 - az)
+    const ry = Math.atan2(bx2 - ax, bz2 - az)
+    box(g, grassMat, mx - 17, groundY + 0.04, mz, 26, 0.08, segLen + 2, 0, ry, 0)
+  }
+
+  // Bridge-head park east of Cau Sai Gon (cong vien dau cau phia dong):
+  // lawn, gazebo, playground and trees between the connector drive, the
+  // north Vinhomes lawn and the curved shoreline promenade above.
+  {
+    paving(g, grassMat, 218, groundY + 0.05, 84, 68, 40, 8)
+    paving(g, pathMat, 222, groundY + 0.09, 84, 76, 3.0, 4)
+    paving(g, pathMat, 222, groundY + 0.09, 84, 3.0, 40, 4)
+    // Gazebo
+    for (const [gx, gz] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]] as [number, number][]) {
+      rod(g, creamMat, 238 + gx, groundY + 0.1, 78 + gz, 238 + gx, groundY + 3.2, 78 + gz, 0.13, 6)
+    }
+    const gazeboRoof = new T.Mesh(new T.ConeGeometry(4.6, 2.0, 8), tileRoofMat)
+    gazeboRoof.position.set(238, groundY + 4.2, 78)
+    gazeboRoof.castShadow = true
+    g.add(gazeboRoof)
+    box(g, pathMat, 238, groundY + 0.14, 78, 6.4, 0.16, 6.4)
+    // Playground: slide + swings on a sand patch
+    paving(g, paint(0xd8c49a, 0.9, 0.02), 202, groundY + 0.07, 94, 18, 12, 4)
+    box(g, paint(0xdc2626, 0.5, 0.1), 198, groundY + 1.1, 94, 0.7, 0.14, 4.6, 0.62, 0, 0)
+    box(g, paint(0x0284c7, 0.5, 0.1), 198, groundY + 1.9, 91.8, 1.6, 0.16, 1.6)
+    for (const sx of [204, 208]) {
+      rod(g, silver, sx - 1.1, groundY + 0.1, 94, sx, groundY + 2.6, 94, 0.045, 6)
+      rod(g, silver, sx + 1.1, groundY + 0.1, 94, sx, groundY + 2.6, 94, 0.045, 6)
+      box(g, darkSteel, sx, groundY + 0.75, 94, 0.62, 0.07, 0.4)
+    }
+    rod(g, silver, 202.8, groundY + 2.6, 94, 209.2, groundY + 2.6, 94, 0.045, 6)
+    for (const [tx, tz, th] of [
+      [192, 72, 7.2], [212, 70, 6.6], [256, 72, 7.6], [272, 88, 6.8], [196, 100, 6.4]
+    ] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.08, tz, th, true)
+    }
+  }
+
+  // Khu du lich Tan Cang + Ben tau Tan Cang: riverside restaurant quarter
+  // and tour-boat pier on the south bank west (upstream) of Cau Sai Gon,
+  // clear of the bridge/metro corridor (everything at x <= -78).
+  {
+    paving(g, grassMat, -100, groundY + 0.05, 88, 26, 50, 8)
+    paving(g, pathMat, -96, groundY + 0.09, 108, 34, 6, 4)
+    const tanCangSign = makeSign('KHU DU LỊCH TÂN CẢNG', '#7c2d12')
+    for (const pz of [72, 88]) {
+      rod(g, silver, -82, groundY, pz, -82, groundY + 4.6, pz, 0.09, 7)
+    }
+    box(g, darkSteel, -82, groundY + 4.1, 80, 0.24, 1.5, 18)
+    box(g, tanCangSign, -81.85, groundY + 4.1, 80, 17.4, 1.3, 0.06, 0, Math.PI / 2, 0)
+    // Two open restaurant pavilions with tiled roofs and terrace umbrellas
+    for (const [px, pz, pw] of [[-100, 78, 20], [-98, 96, 16]] as [number, number, number][]) {
+      box(g, creamMat, px, groundY + 1.9, pz, pw, 3.8, 10)
+      box(g, glassRail, px + pw * 0.5 + 0.05, groundY + 1.9, pz, 0.1, 2.8, 8.6)
+      for (const side of [-1, 1]) {
+        const roofSlab2 = box(g, tileRoofMat, px, groundY + 4.9, pz + side * 2.6, pw + 1.6, 0.22, 6.4, side * 0.4, 0, 0)
+        roofSlab2.userData.tinRoof = true
+      }
+      for (let u = 0; u < 3; u++) {
+        const ux = px - pw * 0.32 + u * pw * 0.32
+        rod(g, silver, ux, groundY + 0.1, pz + 7.6, ux, groundY + 2.5, pz + 7.6, 0.035, 6)
+        const canopy = new T.Mesh(new T.ConeGeometry(1.7, 0.55, 8), paint(u % 2 ? 0x15803d : 0xb91c1c, 0.6, 0.05))
+        canopy.position.set(ux, groundY + 2.55, pz + 7.6)
+        canopy.castShadow = true
+        g.add(canopy)
+        box(g, silver, ux, groundY + 0.55, pz + 7.6, 0.9, 0.06, 0.9)
+      }
+    }
+    // Ticket kiosk + pier deck into the river + pontoon + moored boats
+    box(g, creamMat, -88, groundY + 1.4, 104, 3.2, 2.8, 2.8)
+    box(g, tileRoofMat, -88, groundY + 3.1, 104, 3.9, 0.2, 3.5, 0.18, 0, 0)
+    const pierSign = makeSign('BẾN TÀU TÂN CẢNG', '#0369a1')
+    box(g, pierSign, -86.35, groundY + 2.2, 104, 2.9, 0.55, 0.05, 0, Math.PI / 2, 0)
+    box(g, concreteMat, -94, -11.55, 128, 7, 0.35, 30)
+    for (const [px, pz] of [[-97, 118], [-91, 118], [-97, 138], [-91, 138]] as [number, number][]) {
+      rod(g, darkSteel, px, -13.2, pz, px, -11.4, pz, 0.16, 7)
+    }
+    box(g, darkSteel, -94, -12.35, 146, 16, 0.35, 5)
+    buildBoat(-104, 154, Math.PI / 2, metroBlue, 1.25, true)
+    buildBoat(-84, 154, Math.PI / 2, paint(0xf8fafc, 0.45, 0.1), 1.0, true)
+    buildBoat(-94, 170, Math.PI / 2, paint(0x15803d, 0.5, 0.1), 0.85, false)
+    for (const [tx, tz, th] of [[-110, 68, 7.0], [-84, 66, 6.4], [-110, 104, 6.8]] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.08, tz, th, true)
+    }
+  }
 
   // River cargo barges cruising Song Sai Gon at y = -12.6m (clear of bridge piers)
   for (const [bx, bz, ry] of [
@@ -634,9 +933,19 @@ export async function buildCity(root: T.Group) {
     box(g, paint(0x4b5563, 0.7, 0.35), bx, -12.25, bz, 28, 1.4, 7.2, 0, ry, 0)
     box(g, paint(0x9a3412, 0.65, 0.3), bx, -11.25, bz, 18, 0.8, 5.4, 0, ry, 0)
     box(g, paint(0xf1f5f9, 0.5, 0.1), bx - Math.cos(ry) * 10.5, -10.75, bz + Math.sin(ry) * 10.5, 4.5, 2.0, 5.6, 0, ry, 0)
+    // Pale wake strip astern
+    box(g, paint(0x9db8a8, 0.35, 0.1), bx - Math.cos(ry) * 22, -12.52, bz + Math.sin(ry) * 22, 16, 0.06, 5.2, 0, ry, 0)
+  }
+  // Navigation buoys marking the bent channel
+  for (const [bx, bz, col] of [
+    [-190, 168, 0xdc2626], [150, 205, 0x15803d], [392, 60, 0xdc2626], [398, -260, 0x15803d]
+  ] as [number, number, number][]) {
+    const buoy = new T.Mesh(new T.ConeGeometry(0.85, 1.9, 8), paint(col, 0.55, 0.1))
+    buoy.position.set(bx, -12.15, bz)
+    g.add(buoy)
+    box(g, lampGlow, bx, -10.95, bz, 0.3, 0.3, 0.3)
   }
 
-  await yieldPage()
 
   // 6. Hero Skyline: Landmark 81 (461.2m), 16 Vinhomes Towers (150-205m), Bitexco (262m), Pearl Plaza (130m), Saigon Pearl, Thao Dien
   const crownLedMat = new T.MeshStandardMaterial({
@@ -813,6 +1122,10 @@ export async function buildCity(root: T.Group) {
     [98, -394, 18, 16, 122, 3],
     // Opal Tower (41 floors, Saigon Pearl phase 3B, river side)
     [140, -394, 20, 18, 138, 2],
+    // City Garden (59 Ngo Tat To, south-west of Vinhomes, west of Saigon
+    // Pearl across Nguyen Huu Canh) — previously missing
+    [44, -352, 20, 18, 96, 2],
+    [44, -398, 22, 20, 108, 5],
     // Thao Dien towers north of Song Sai Gon (z = +320..+460, clear of bridges & viaduct)
     [-145, 348, 24, 20, 142, 1],
     [-98, 376, 24, 20, 152, 0],
@@ -926,6 +1239,7 @@ export async function buildCity(root: T.Group) {
     if (fx > -70 && fx < 20 && Math.abs(fz) > 80) continue
     if (fx > 30 && fx < 180 && fz < -320 && fz > -460) continue // Saigon Pearl / Opal
     if (fx > 0 && fx < 90 && fz < -400) continue // The Manor
+    if (fx > 145 && fz < -335) continue // Tran Trong Kim / Duong so 1-9 villas + south lake
     if (fx > -200 && fx < -90 && fz < -120 && fz > -240) continue // Pearl Plaza
     const fw = 24 + rnd() * 28
     const fd = 22 + rnd() * 26
@@ -939,12 +1253,12 @@ export async function buildCity(root: T.Group) {
   // entirely; placed south of the modelled Nguyen Huu Canh carriageway end,
   // west (inland) of Saigon Pearl, matching the real relative position.
   for (const [mx, mz, mh] of [
-    [36, -448, 92],
-    [36, -502, 84]
+    [48, -448, 92],
+    [48, -502, 84]
   ] as [number, number, number][]) {
-    const podium = towerMesh(g, towerMats[0], mx, groundY, mz, 26, 10, 44, 3.6, 4.5)
+    const podium = towerMesh(g, towerMats[0], mx, groundY, mz, 22, 10, 44, 3.6, 4.5)
     podium.userData.skylineTower = true
-    const slabTower = towerMesh(g, towerMats[0], mx, groundY, mz, 20, mh, 38)
+    const slabTower = towerMesh(g, towerMats[0], mx, groundY, mz, 18, mh, 38)
     slabTower.userData.skylineTower = true
     // Mansard roof: two slate slopes meeting at a ridge along z
     for (const side of [-1, 1]) {
@@ -953,15 +1267,18 @@ export async function buildCity(root: T.Group) {
     box(g, slateRoof, mx, groundY + mh + 4.15, mz, 1.2, 0.5, 38.6)
   }
 
-  // 8. Vinhomes Central Park riverside park details (14ha park, ~1km river
-  // frontage): Japanese red bridge over a pond on the east lawn strip, and
-  // The Marina pontoon with a yellow Saigon Waterbus-style boat on the east
-  // river bend. (The planned Tan Cang waterbus pier is not in regular
-  // operation per public sources — this is the marina pontoon, not a claim
-  // of an operating Tan Cang waterbus station. See docs.)
+  // 8. Vinhomes Central Park riverside park (14ha, ~1km river frontage),
+  // The Marina, and the south/south-east quarter: Tran Trong Kim +
+  // Duong so 1-9 villa streets, lake/canal, south marina. Landmark 3
+  // (180m) and Landmark 6 are existing Vinhomes towers signed below;
+  // Saigon Pearl already has its 6 towers; City Garden is added in the
+  // metroTowers list west of Saigon Pearl. (The planned Tan Cang
+  // waterbus pier is not in regular operation per public sources; the
+  // yellow boat is a moored waterbus-style boat at The Marina, and the
+  // Ben tau Tan Cang pier in section 5 is the tour-boat pier. See docs.)
   {
     const pondMat = paint(0x2e5f5a, 0.22, 0.25)
-    paving(g, pondMat, 328, groundY + 0.09, -80, 22, 36, 6)
+    paving(g, pondMat, 324, groundY + 0.09, -80, 18, 36, 6)
     const bridgeRed = paint(0xb91c1c, 0.55, 0.08)
     let prevY = groundY + 0.45
     for (let i = 0; i <= 8; i++) {
@@ -970,25 +1287,28 @@ export async function buildCity(root: T.Group) {
       const by = groundY + 0.45 + Math.sin(t * Math.PI) * 1.7
       if (i > 0) {
         const slope = Math.atan2(by - prevY, 3.5)
-        box(g, bridgeRed, 328, (by + prevY) * 0.5, bz - 1.75, 3.2, 0.28, 3.9, -slope, 0, 0)
+        box(g, bridgeRed, 324, (by + prevY) * 0.5, bz - 1.75, 3.2, 0.28, 3.9, -slope, 0, 0)
         for (const side of [-1.45, 1.45]) {
-          rod(g, bridgeRed, 328 + side, prevY + 0.95, bz - 3.5, 328 + side, by + 0.95, bz, 0.07, 5)
-          rod(g, bridgeRed, 328 + side, prevY, bz - 3.5, 328 + side, prevY + 0.95, bz - 3.5, 0.06, 5)
+          rod(g, bridgeRed, 324 + side, prevY + 0.95, bz - 3.5, 324 + side, by + 0.95, bz, 0.07, 5)
+          rod(g, bridgeRed, 324 + side, prevY, bz - 3.5, 324 + side, prevY + 0.95, bz - 3.5, 0.06, 5)
         }
       }
       prevY = by
     }
     for (const [tx, tz, th] of [
-      [322, -38, 6.8],
-      [334, -132, 7.6],
-      [322, -228, 6.2],
-      [334, -300, 7.2]
+      [318, -38, 6.8],
+      [326, -168, 7.6],
+      [318, -238, 6.2],
+      [326, -368, 7.2]
     ] as [number, number, number][]) {
       woodland.tree(tx, groundY + 0.06, tz, th, true)
     }
 
-    // Marina pontoon + gangway from the east seawall (x=343.6)
+    // The Marina: main pontoon, finger pontoons, gangway from the curved
+    // east shoreline, moored yachts and the yellow waterbus-style boat
     box(g, darkSteel, 360, -12.35, -120, 16, 0.35, 46)
+    box(g, darkSteel, 366, -12.35, -92, 26, 0.3, 3.2)
+    box(g, darkSteel, 366, -12.35, -148, 26, 0.3, 3.2)
     box(g, concreteMat, 348, -11.85, -120, 10.5, 0.18, 2.4, 0, 0, -0.11)
     for (const [px, pz] of [
       [356, -126],
@@ -999,13 +1319,99 @@ export async function buildCity(root: T.Group) {
       rod(g, silver, px, -12.2, pz, px, -9.9, pz, 0.07, 6)
     }
     box(g, metroBlue, 360, -9.8, -120, 9.5, 0.22, 15)
-    // Yellow waterbus moored east of the pontoon
     const waterbusYellow = paint(0xfacc15, 0.42, 0.12)
     box(g, waterbusYellow, 374, -11.85, -120, 6.2, 1.7, 25)
     box(g, paint(0xf8fafc, 0.45, 0.1), 374, -10.05, -120, 4.8, 2.0, 17)
     box(g, glassRail, 374, -9.75, -120, 4.95, 0.85, 16.4)
     box(g, waterbusYellow, 374, -8.9, -120, 5.4, 0.28, 18.5)
+    buildBoat(390, -104, 0, villaWhiteMat, 0.9, false)
+    buildBoat(390, -136, 0, metroBlue, 0.85, true)
+    buildBoat(384, -172, 0, villaWhiteMat, 0.8, false)
+
+    // South lake + canal to the river + south marina pontoon
+    box(g, pondMat, 286, groundY + 0.07, -292, 38, 0.1, 30)
+    box(g, pondMat, 286, groundY + 0.07, -292, 28, 0.1, 44)
+    box(g, pathMat, 286, groundY + 0.04, -292, 42, 0.06, 34)
+    box(g, pondMat, 328, groundY + 0.1, -292, 48, 0.08, 7)
+    box(g, concreteMat, 328, groundY + 0.16, -296.6, 48, 0.32, 1.6)
+    box(g, concreteMat, 328, groundY + 0.16, -287.4, 48, 0.32, 1.6)
+    for (let i = 0; i < 3; i++) {
+      box(g, pathMat, 332, groundY + 0.42 + Math.sin(((i + 0.5) / 3) * Math.PI) * 0.5, -297 + i * 5, 5.6, 0.22, 5.4, (i - 1) * 0.22, 0, 0)
+    }
+    rod(g, silver, 286, groundY + 0.1, -292, 286, groundY + 2.6, -292, 0.09, 6)
+    box(g, poolMat, 286, groundY + 2.75, -292, 1.5, 0.35, 1.5)
+    box(g, darkSteel, 364, -12.35, -292, 14, 0.35, 30)
+    buildBoat(382, -292, Math.PI / 2, villaWhiteMat, 0.95, true)
+    buildBoat(364, -322, 0, metroBlue, 0.8, false)
+    for (const [tx, tz, th] of [[262, -268, 7.0], [262, -316, 7.4], [308, -262, 6.6]] as [number, number, number][]) {
+      woodland.tree(tx, groundY + 0.08, tz, th, true)
+    }
+
+    // Nguyen Huu Canh continuation south past City Garden / Saigon Pearl /
+    // The Manor (lane A owns the core carriageway north of z=-319; this
+    // extension starts where the modelled road previously ended)
+    paving(g, asphaltMat, 21.5, groundY + 0.015, -421.5, 15, 205, 7)
+    paving(g, sidewalkMat, 11.5, groundY + 0.06, -421.5, 5.2, 205, 4.5)
+    box(g, curbMat, 21.5, groundY + 0.09, -421.5, 1.2, 0.18, 205)
+    box(g, grassMat, 21.5, groundY + 0.19, -421.5, 0.96, 0.04, 205)
+    for (let sz = -330; sz <= -515; sz -= 12) {
+      box(g, hedgeMat, 21.5, groundY + 0.42, sz, 0.78, 0.44, 1.7)
+    }
+    for (const lx of [14.7, 28.3]) {
+      box(g, laneWhite, lx, groundY + 0.032, -421.5, 0.12, 0.015, 205)
+    }
+
+    // East-west internal road + Tran Trong Kim north-south axis
+    paving(g, asphaltMat, 179, groundY + 0.03, -344, 302, 8, 7)
+    box(g, laneWhite, 179, groundY + 0.06, -344, 300, 0.02, 0.14)
+    paving(g, asphaltMat, 162, groundY + 0.03, -418, 8, 156, 7)
+    box(g, laneWhite, 162, groundY + 0.06, -418, 0.14, 0.02, 154)
+    paving(g, grassMat, 245, groundY + 0.02, -424, 158, 152, 10)
+    for (let tz = -356; tz >= -488; tz -= 22) {
+      woodland.tree(155.5, groundY + 0.08, tz, 6.2 + brnd() * 1.8, true)
+    }
+
+    // Duong so 1-9: nine NW-SE villa streets with tiled-roof villas,
+    // gardens and hedges on the south side of each street
+    const streetRy = Math.atan2(0.94, -0.34)
+    for (let i = 0; i < 9; i++) {
+      const cz = -360 - i * 16
+      box(g, asphaltMat, 248, groundY + 0.045, cz, 6.5, 0.07, 138, 0, streetRy, 0)
+      box(g, laneWhite, 248, groundY + 0.09, cz, 0.14, 0.02, 136, 0, streetRy, 0)
+      for (const t of [-50, 0, 50]) {
+        const vx = 248 + 0.94 * t + 0.34 * 9.8
+        const vz = cz - 0.34 * t + 0.94 * 9.8
+        buildVilla(vx, vz, 0.35, 0.8, (i + (t > 0 ? 1 : 0)) % 3 === 0)
+      }
+      const lx = 248 + 0.34 * -5.2
+      const lz = cz + 0.94 * -5.2
+      rod(g, darkSteel, lx, groundY + 0.08, lz, lx, groundY + 3.6, lz, 0.055, 6)
+      box(g, lampGlow, lx, groundY + 3.7, lz, 0.34, 0.32, 0.34)
+    }
+    // South park strip below Duong so 9
+    paving(g, grassMat, 245, groundY + 0.04, -506, 158, 18, 8)
+    paving(g, pathMat, 245, groundY + 0.08, -506, 158, 3, 4)
+    for (const tx of [185, 220, 255, 290, 315]) {
+      woodland.tree(tx, groundY + 0.08, -512, 6.8 + brnd() * 2.0, true)
+    }
+
+    // Name signs: Landmark 3 (180m tower at 128,-148), Landmark 6
+    // (tower at 254,-146), City Garden, Saigon Pearl + Pearl pool deck
+    const lm3Sign = makeSign('LANDMARK 3')
+    box(g, lm3Sign, 112.9, groundY + 8, -148, 20, 3.4, 0.08, 0, -Math.PI / 2, 0)
+    const lm6Sign = makeSign('LANDMARK 6')
+    box(g, lm6Sign, 269.6, groundY + 8, -146, 20, 3.4, 0.08, 0, Math.PI / 2, 0)
+    const cgSign = makeSign('CITY GARDEN', '#14532d')
+    box(g, cgSign, 30.9, groundY + 7, -352, 20, 3.2, 0.08, 0, -Math.PI / 2, 0)
+    const pearlSign = makeSign('SAIGON PEARL', '#713f12')
+    box(g, pearlSign, 61.4, groundY + 7, -372, 20, 3.4, 0.08, 0, -Math.PI / 2, 0)
+    box(g, pathMat, 98, groundY + 0.06, -356, 34, 0.08, 9)
+    box(g, poolMat, 98, groundY + 0.12, -356, 26, 0.08, 5.5)
+    for (const tx of [84, 112]) {
+      woodland.tree(tx, groundY + 0.08, -356, 5.6, true)
+    }
   }
+
 
   woodland.finish()
 

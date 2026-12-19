@@ -23,6 +23,15 @@ import { groundY } from './cityStreet'
 // emissive window map for night), trees, bridge concrete, bridge cables.
 // A private RNG keeps the existing near-field procedural layout unchanged.
 // Density scales with device: mobile builds ~42% of the desktop blocks.
+//
+// District character follows the satellite reading (docs mục 10): Thao Dien
+// interior is low villas/townhouses in gardens, towers only on the Vo Nguyen
+// Giap / Tran Nao / Song Hanh frontages (Masteri Thao Dien + Vincom Mega
+// Mall cluster, An Phu / An Khanh arterial stock); Thanh Da is dense low
+// housing and old 5-storey slabs at the canal-neck entrance, greener and
+// sparser toward Binh Quoi; Thu Thiem keeps a vacant grass core between the
+// west-shore towers and Sala. Daytime facade glass stays blue-grey in the
+// albedo; lit windows live only in the night emissive map.
 // ---------------------------------------------------------------------------
 
 type Pt = [number, number]
@@ -410,7 +419,9 @@ const CANALS: { pts: Pt[]; w: number; y?: number }[] = [
   // Rach Xuyen Tam (north Binh Thanh)
   { pts: [[-772, 196], [-562, 96], [-442, -52]], w: 18 },
   // Thanh Da canal cutting the peninsula neck
-  { pts: [[-902, 352], [-622, 318], [-318, 352]], w: 42 }
+  { pts: [[-902, 352], [-622, 318], [-318, 352]], w: 46 },
+  // Small rach running into the peninsula (gardens / ponds either side)
+  { pts: [[-706, 348], [-664, 524], [-724, 706]], w: 15 }
 ]
 
 type Road = { pts: Pt[]; w: number; glow?: boolean }
@@ -421,41 +432,86 @@ const ROADS: Road[] = [
   { pts: [[586, -626], [732, -576], [902, -472], [1010, -402]], w: 30, glow: true }, // Mai Chi Tho east
   { pts: [[732, -576], [682, -382], [646, -166], [762, -136], [1010, -118]], w: 30, glow: true }, // Mai Chi Tho / An Khanh
   { pts: [[152, -706], [92, -622], [62, -522], [92, -432]], w: 20, glow: true }, // Ton Duc Thang
-  { pts: [[-172, -62], [-332, 58], [-522, 192], [-702, 302], [-862, 346]], w: 24, glow: true }, // Xo Viet Nghe Tinh / Pham Van Dong
+  { pts: [[-172, -62], [-332, 58], [-522, 192], [-702, 302], [-862, 346]], w: 24, glow: true }, // Xo Viet Nghe Tinh -> Kinh Thanh Da bridge
+  { pts: [[-702, 302], [-862, 176], [-1010, 54]], w: 24, glow: true }, // Pham Van Dong (north-west branch)
+  { pts: [[-332, 58], [-428, -164], [-528, -386]], w: 16 }, // Dinh Bo Linh
   { pts: [[-776, 382], [-742, 522], [-652, 702], [-622, 884]], w: 14 }, // Binh Quoi street
+  { pts: [[-742, 522], [-560, 566], [-428, 652]], w: 11 }, // Thanh Da east branch
+  { pts: [[-652, 702], [-512, 762], [-392, 868]], w: 11 }, // Binh Quoi east branch
+  { pts: [[-820, 432], [-520, 432]], w: 9 }, // Cu xa Thanh Da streets
+  { pts: [[-786, 502], [-500, 502]], w: 9 },
+  { pts: [[-702, 402], [-702, 542]], w: 9 },
+  { pts: [[-582, 402], [-582, 562]], w: 9 },
   { pts: [[-712, -182], [-402, -152], [-172, -122]], w: 18 }, // Ung Van Khiem
   { pts: [[-662, 42], [-352, 22], [-122, -8]], w: 18 }, // Nguyen Xi / Xo Viet Nghe Tinh inner
   { pts: [[122, 302], [262, 472], [432, 602], [622, 762]], w: 18, glow: true }, // Nguyen Van Huong (Thao Dien)
   { pts: [[432, 602], [702, 562], [1010, 522]], w: 22, glow: true }, // Song Hanh / An Phu
+  { pts: [[8, 478], [8, 760], [60, 1010]], w: 12 }, // Song Hanh frontage, east of Vo Nguyen Giap
+  // Tran Nao: Saigon Bridge east interchange, along the south Thao Dien /
+  // An Khanh riverbank, south to the Mai Chi Tho junction
+  { pts: [[196, 302], [380, 300], [540, 262], [606, 150], [630, 0], [646, -140]], w: 19, glow: true },
+  { pts: [[606, 150], [800, 112], [1010, 78]], w: 18, glow: true }, // Luong Dinh Cua
+  { pts: [[262, 472], [60, 562], [-180, 662], [-386, 786]], w: 13 }, // Xuan Thuy (Thao Dien interior)
+  { pts: [[-120, 700], [-300, 860], [-430, 1010]], w: 13 }, // Quoc Huong
+  // Duong so grid, An Phu - An Khanh urban area between Song Hanh and
+  // Luong Dinh Cua (numbered streets carve the townhouse blocks)
+  { pts: [[680, 432], [680, 132]], w: 10 },
+  { pts: [[762, 432], [762, 124]], w: 10 },
+  { pts: [[844, 432], [844, 116]], w: 10 },
+  { pts: [[926, 432], [926, 108]], w: 10 },
+  { pts: [[622, 302], [982, 282]], w: 10 },
+  { pts: [[640, 212], [1000, 192]], w: 10 },
   { pts: [[-512, -562], [-62, -642], [152, -706]], w: 22, glow: true }, // Le Duan -> Ba Son bridge
+  { pts: [[238, -540], [252, -700], [232, -880]], w: 14 }, // Ton Duc Thang riverfront (District 1)
   { pts: [[-432, -762], [0, -802], [302, -832]], w: 26, glow: true }, // Vo Van Kiet
   { pts: [[-162, -1010], [-122, -702], [-96, -502]], w: 20 }, // Nam Ky Khoi Nghia
   { pts: [[542, -792], [702, -762], [902, -702]], w: 24, glow: true }, // Tran Bach Dang (Thu Thiem)
   { pts: [[586, -626], [642, -762], [702, -1010]], w: 20 }, // Thu Thiem north-south spine
+  { pts: [[820, -420], [852, -760]], w: 14 }, // Thu Thiem grid (Nguyen Co Thach type)
+  { pts: [[640, -470], [980, -428]], w: 14 },
+  { pts: [[700, -332], [942, -302]], w: 12 },
   { pts: [[-902, -402], [-602, -362], [-302, -392]], w: 18 }, // Bach Dang / Binh Thanh south
-  { pts: [[262, 472], [262, 782], [402, 1010]], w: 16 } // Thao Dien north
+  { pts: [[262, 472], [262, 782], [402, 1010]], w: 16 } // Nguyen Van Huong north
 ]
 
-type Park = { cx: number; cz: number; rx: number; rz: number; ry: number; trees: number }
+type Park = { cx: number; cz: number; rx: number; rz: number; ry: number; trees: number; hex?: number }
 const PARKS: Park[] = [
-  { cx: -432, cz: -42, rx: 118, rz: 78, ry: 0.3, trees: 150 }, // Gia Dinh park
-  { cx: -122, cz: -302, rx: 68, rz: 44, ry: -0.4, trees: 70 }, // Van Thanh
-  { cx: 522, cz: -762, rx: 52, rz: 188, ry: 0.16, trees: 170 }, // Thu Thiem riverside park
-  { cx: 332, cz: 362, rx: 88, rz: 48, ry: 0.5, trees: 90 }, // Thao Dien riverfront
-  { cx: 702, cz: 432, rx: 78, rz: 58, ry: 0.2, trees: 90 }, // An Phu
-  { cx: -32, cz: -522, rx: 72, rz: 52, ry: 0.4, trees: 110 }, // Zoo / botanical gardens
-  { cx: -262, cz: -722, rx: 58, rz: 44, ry: 0.1, trees: 70 }, // Tao Dan
-  { cx: -652, cz: -322, rx: 88, rz: 68, ry: -0.2, trees: 100 }, // Binh Thanh south green
-  { cx: 762, cz: -702, rx: 88, rz: 66, ry: 0.3, trees: 90 }, // Sala park
-  { cx: -602, cz: 562, rx: 148, rz: 108, ry: 0.2, trees: 260 }, // Thanh Da park / green core
-  { cx: -642, cz: 832, rx: 128, rz: 88, ry: -0.1, trees: 240 }, // Binh Quoi tourist village green
-  { cx: 822, cz: -262, rx: 92, rz: 62, ry: 0.2, trees: 80 } // An Khanh / Cat Lai green
+  { cx: -432, cz: -42, rx: 118, rz: 78, ry: 0.3, trees: 120 }, // Gia Dinh park
+  { cx: -122, cz: -302, rx: 68, rz: 44, ry: -0.4, trees: 60 }, // Van Thanh
+  // Thu Thiem riverside park, east of the bank line so the ellipse no
+  // longer juts over the water or under the Metropole tower
+  { cx: 580, cz: -762, rx: 42, rz: 188, ry: 0.16, trees: 140 },
+  { cx: 178, cz: 322, rx: 96, rz: 40, ry: 0.12, trees: 0 }, // Cong vien da cau Sai Gon (east bridgehead, trees placed below)
+  { cx: 332, cz: 362, rx: 88, rz: 48, ry: 0.5, trees: 70 }, // Thao Dien riverfront
+  { cx: 430, cz: 322, rx: 118, rz: 34, ry: -0.08, trees: 46, hex: 0x7a9a58 }, // south Thao Dien riverside grass
+  { cx: 618, cz: 304, rx: 86, rz: 40, ry: 0.1, trees: 36, hex: 0x86a05e }, // An Khanh riverbank vacant grass
+  { cx: 730, cz: 405, rx: 66, rz: 46, ry: 0.2, trees: 80 }, // An Phu (clear of the named towers)
+  { cx: -32, cz: -522, rx: 72, rz: 52, ry: 0.4, trees: 95 }, // Zoo / botanical gardens
+  { cx: -262, cz: -722, rx: 58, rz: 44, ry: 0.1, trees: 60 }, // Tao Dan
+  { cx: 302, cz: -706, rx: 52, rz: 196, ry: 0.08, trees: 110 }, // District 1 riverfront promenade green
+  { cx: -652, cz: -322, rx: 88, rz: 68, ry: -0.2, trees: 85 }, // Binh Thanh south green
+  { cx: 800, cz: -730, rx: 64, rz: 50, ry: 0.3, trees: 75 }, // Sala park (clear of the Sala towers)
+  { cx: 812, cz: -548, rx: 118, rz: 86, ry: 0.25, trees: 42, hex: 0x7f9a5c }, // Thu Thiem vacant core grass
+  { cx: 918, cz: -668, rx: 82, rz: 70, ry: 0.1, trees: 28, hex: 0x8aa065 }, // Thu Thiem east vacant plots
+  { cx: -470, cz: 706, rx: 70, rz: 48, ry: 0.3, trees: 70 }, // Thanh Da east garden green
+  { cx: -764, cz: 646, rx: 62, rz: 52, ry: -0.2, trees: 64 }, // Thanh Da west garden green
+  { cx: -602, cz: 562, rx: 96, rz: 70, ry: 0.2, trees: 150 }, // Thanh Da green core (shrunk: housing fills around it)
+  { cx: -642, cz: 832, rx: 104, rz: 72, ry: -0.1, trees: 190 }, // Binh Quoi tourist village green
+  { cx: 822, cz: -262, rx: 92, rz: 62, ry: 0.2, trees: 70 } // An Khanh / Cat Lai green
+]
+
+// Ponds inside the Binh Quoi tourist-village green.
+const PONDS: [number, number, number, number, number][] = [
+  [-660, 852, 42, 26, 0.3],
+  [-588, 792, 30, 20, -0.2],
+  [-722, 762, 26, 18, 0.5]
 ]
 
 // Existing near-field footprints the far city must not fill over.
 const KEEP_CLEAR_RECTS: [number, number, number, number][] = [
   [-185, 365, -365, 118], // station, Vinhomes, Saigon Pearl / Manor approach
   [-218, 238, 252, 508], // Thao Dien frontage + towers already built
+  [-218, -58, 502, 692], // Masteri Thao Dien + Vincom Mega Mall cluster (built below)
   [-72, -14, -435, 1010], // Dien Bien Phu / Vo Nguyen Giap corridor (road list also covers)
   [6, 38, -335, 118] // Nguyen Huu Canh carriageway
 ]
@@ -509,6 +565,30 @@ function isClear(x: number, z: number, margin = 7): boolean {
   for (const road of ROADS) if (distToPolyline(x, z, road.pts) < road.w / 2 + margin) return false
   if (inPark(x, z, 4)) return false
   return true
+}
+
+// Park trees must not sprout through carriageways, canals, ponds or the
+// two cable-stayed decks that cross riverside parks.
+const BRIDGE_LINES: [Pt, Pt, number][] = [
+  [[214, -506], [710, -666], 16], // Thu Thiem bridge + approach ramps
+  [[25, -678], [669, -820], 18] // Ba Son bridge + approach ramps
+]
+function onRoadOrWater(x: number, z: number): boolean {
+  for (const road of ROADS) if (distToPolyline(x, z, road.pts) < road.w / 2 + 2.5) return true
+  for (const canal of CANALS) if (distToPolyline(x, z, canal.pts) < canal.w / 2 + 2) return true
+  for (const river of RIVERS) if (distToPolyline(x, z, river.pts) < river.w / 2 + 2) return true
+  for (const [cx, cz, rx] of PONDS) if (Math.hypot(x - cx, z - cz) < rx * 0.82) return true
+  for (const [a, b, pad] of BRIDGE_LINES) if (distToSegment(x, z, a, b) < pad) return true
+  return false
+}
+
+// Hand-built clusters a bank tree must not sprout inside (the road
+// corridor rect stays plantable: street trees belong on its sidewalks)
+function inHandBuiltCluster(x: number, z: number): boolean {
+  for (const [x0, x1, z0, z1] of [KEEP_CLEAR_RECTS[1], KEEP_CLEAR_RECTS[2]]) {
+    if (x > x0 && x < x1 && z > z0 && z < z1) return true
+  }
+  return false
 }
 
 // --- facade textures ---------------------------------------------------------
@@ -601,11 +681,16 @@ const ZONES: Zone[] = [
   { name: 'Binh Thanh west', cx: -580, cz: -160, halfW: 410, halfD: 275, angle: 0.1, kind: 'denseLow', fill: 0.86 },
   { name: 'South Binh Thanh / Thi Nghe', cx: -330, cz: -560, halfW: 430, halfD: 150, angle: -0.06, kind: 'denseLow', fill: 0.84 },
   { name: 'District 1 + south fringe', cx: -170, cz: -800, halfW: 560, halfD: 185, angle: -0.04, kind: 'district1', fill: 0.82 },
-  { name: 'Thu Thiem peninsula', cx: 712, cz: -660, halfW: 272, halfD: 332, angle: 0.34, kind: 'thuThiem', fill: 0.58 },
-  { name: 'An Khanh', cx: 748, cz: -108, halfW: 248, halfD: 222, angle: 0.06, kind: 'anKhanh', fill: 0.66 },
-  { name: 'Thao Dien villas', cx: 196, cz: 628, halfW: 452, halfD: 332, angle: 0.42, kind: 'villa', fill: 0.78 },
-  { name: 'An Phu towers', cx: 712, cz: 512, halfW: 282, halfD: 252, angle: -0.12, kind: 'anPhu', fill: 0.7 },
-  { name: 'Thanh Da peninsula', cx: -622, cz: 622, halfW: 332, halfD: 302, angle: 0.18, kind: 'thanhDa', fill: 0.34 },
+  { name: 'Thu Thiem peninsula', cx: 712, cz: -660, halfW: 272, halfD: 332, angle: 0.34, kind: 'thuThiem', fill: 0.5 },
+  // An Khanh / An Phu meet around the Duong so grid (z ~200) instead of
+  // leaving the Song Hanh - Luong Dinh Cua band empty
+  { name: 'An Khanh', cx: 748, cz: -40, halfW: 248, halfD: 270, angle: 0.06, kind: 'anKhanh', fill: 0.62 },
+  { name: 'Thao Dien villas', cx: 120, cz: 660, halfW: 380, halfD: 300, angle: 0.38, kind: 'villa', fill: 0.7 },
+  { name: 'An Phu towers', cx: 712, cz: 470, halfW: 282, halfD: 270, angle: -0.12, kind: 'anPhu', fill: 0.66 },
+  // Thanh Da: dense housing at the canal-neck entrance (cu xa slabs +
+  // townhouses), sparser garden housing toward Binh Quoi in the north
+  { name: 'Thanh Da south', cx: -610, cz: 470, halfW: 310, halfD: 150, angle: 0.18, kind: 'thanhDa', fill: 0.8 },
+  { name: 'Binh Quoi north', cx: -650, cz: 800, halfW: 290, halfD: 170, angle: 0.18, kind: 'thanhDa', fill: 0.45 },
   { name: 'Hiep Binh far bank', cx: -782, cz: 868, halfW: 212, halfD: 122, angle: 0.1, kind: 'sparseLow', fill: 0.55 },
   { name: 'North Binh Thanh strip', cx: -712, cz: 292, halfW: 272, halfD: 58, angle: 0, kind: 'sparseLow', fill: 0.6 }
 ]
@@ -638,7 +723,9 @@ const NAMED_TOWERS: [number, number, number, number][] = [
   [702, -176, 108, 24],
   [782, -162, 98, 24],
   [562, -262, 94, 22],
-  // An Phu / Thao Dien east (Masteri / Vista / Estella type)
+  [672, 198, 102, 24], // Paris Hoang Kim type, Tran Nao / Luong Dinh Cua corner
+  // An Phu / Thao Dien east frontage (Lumiere / Masteri An Phu twin /
+  // Estella Heights / Vista / Gateway type, 28-45 floors)
   [622, 522, 148, 26],
   [682, 472, 134, 24],
   [762, 542, 118, 24],
@@ -657,28 +744,36 @@ function zoneBlock(
   rnd: () => number,
   x: number,
   z: number
-): { h: number; w: number; d: number; tower: boolean; gable: number } {
+): { h: number; w: number; d: number; tower: boolean; gable: number; slab?: boolean } {
   const r = rnd()
   switch (kind) {
     case 'denseLow': {
-      if (r < 0.035) return { h: 52 + rnd() * 62, w: 17 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
-      if (r < 0.16) return { h: 24 + rnd() * 22, w: 13 + rnd() * 6, d: 12 + rnd() * 6, tower: false, gable: 0.15 }
+      // Binh Thanh interior is townhouses; towers hug the canal / arterials
+      if (r < 0.025) return { h: 48 + rnd() * 58, w: 17 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
+      if (r < 0.15) return { h: 24 + rnd() * 22, w: 13 + rnd() * 6, d: 12 + rnd() * 6, tower: false, gable: 0.15 }
       return { h: 6.5 + rnd() * 13, w: 8.5 + rnd() * 5, d: 9 + rnd() * 6, tower: false, gable: 0.58 }
     }
     case 'villa': {
-      if (r < 0.05) return { h: 42 + rnd() * 58, w: 16 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
-      if (r < 0.2) return { h: 16 + rnd() * 16, w: 12 + rnd() * 6, d: 11 + rnd() * 6, tower: false, gable: 0.3 }
-      return { h: 6 + rnd() * 8, w: 9 + rnd() * 6, d: 10 + rnd() * 7, tower: false, gable: 0.72 }
+      // Thao Dien interior: villas / townhouses in gardens. Mid-rise only
+      // near the south frontage (Tran Nao) or the An Phu side; the tall
+      // stock sits in the named Masteri / An Phu clusters, not scattered.
+      const frontage = x > 360 || z < 520
+      if (frontage && r < 0.035) return { h: 48 + rnd() * 62, w: 16 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
+      if (r < 0.14) return { h: 15 + rnd() * 13, w: 12 + rnd() * 6, d: 11 + rnd() * 6, tower: false, gable: 0.3 }
+      return { h: 6 + rnd() * 7.5, w: 10.5 + rnd() * 6.5, d: 11 + rnd() * 7, tower: false, gable: 0.78 }
     }
     case 'thanhDa': {
-      // old 5-storey apartment slabs in the south, scattered low houses north
-      if (z < 520 && r < 0.4) return { h: 15 + rnd() * 4, w: 26 + rnd() * 14, d: 11 + rnd() * 3, tower: false, gable: 0.1 }
+      // Cu xa Thanh Da: old 5-storey slabs at the entrance (south), dense
+      // low houses behind them, garden houses toward Binh Quoi (north)
+      if (z < 520 && r < 0.34)
+        return { h: 15 + rnd() * 4, w: 26 + rnd() * 12, d: 11 + rnd() * 3, tower: false, gable: 0.06, slab: true }
+      if (r < 0.12) return { h: 13 + rnd() * 7, w: 11 + rnd() * 5, d: 10 + rnd() * 5, tower: false, gable: 0.25 }
       return { h: 5.5 + rnd() * 8, w: 8 + rnd() * 5, d: 9 + rnd() * 6, tower: false, gable: 0.66 }
     }
     case 'thuThiem': {
       const shore = Math.max(0, 1 - Math.max(0, x - 470) / 380) // taller near west shore
       if (r < 0.1 + shore * 0.16)
-        return { h: 58 + rnd() * (62 + shore * 55), w: 18 + rnd() * 9, d: 16 + rnd() * 8, tower: true, gable: 0 }
+        return { h: 58 + rnd() * (52 + shore * 48), w: 18 + rnd() * 9, d: 16 + rnd() * 8, tower: true, gable: 0 }
       if (r < 0.42) return { h: 18 + rnd() * 26, w: 14 + rnd() * 8, d: 12 + rnd() * 7, tower: false, gable: 0.08 }
       return { h: 7 + rnd() * 11, w: 9 + rnd() * 6, d: 10 + rnd() * 7, tower: false, gable: 0.4 }
     }
@@ -690,14 +785,22 @@ function zoneBlock(
       return { h: 7 + rnd() * 14, w: 8.5 + rnd() * 5.5, d: 9 + rnd() * 6, tower: false, gable: 0.45 }
     }
     case 'anKhanh': {
-      if (r < 0.13) return { h: 52 + rnd() * 68, w: 17 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
-      if (r < 0.4) return { h: 18 + rnd() * 24, w: 13 + rnd() * 7, d: 12 + rnd() * 6, tower: false, gable: 0.12 }
+      // Towers on the Tran Nao (west) and Mai Chi Tho (south) frontages;
+      // the Duong so interior is townhouses / villas
+      const arterial = x < 700 || z < -120
+      if (r < (arterial ? 0.14 : 0.05))
+        return { h: 52 + rnd() * 66, w: 17 + rnd() * 8, d: 15 + rnd() * 7, tower: true, gable: 0 }
+      if (r < 0.38) return { h: 18 + rnd() * 24, w: 13 + rnd() * 7, d: 12 + rnd() * 6, tower: false, gable: 0.12 }
       return { h: 6.5 + rnd() * 12, w: 8.5 + rnd() * 5.5, d: 9 + rnd() * 6, tower: false, gable: 0.5 }
     }
     case 'anPhu': {
-      if (r < 0.16) return { h: 58 + rnd() * 88, w: 17 + rnd() * 9, d: 15 + rnd() * 8, tower: true, gable: 0 }
-      if (r < 0.42) return { h: 18 + rnd() * 26, w: 13 + rnd() * 7, d: 12 + rnd() * 6, tower: false, gable: 0.14 }
-      return { h: 6.5 + rnd() * 11, w: 9 + rnd() * 6, d: 10 + rnd() * 7, tower: false, gable: 0.55 }
+      // Towers along the Song Hanh / Vo Nguyen Giap spine (south of the
+      // zone); villa streets behind them stay low
+      const spine = z < 590
+      if (r < (spine ? 0.15 : 0.05))
+        return { h: 58 + rnd() * 80, w: 17 + rnd() * 9, d: 15 + rnd() * 8, tower: true, gable: 0 }
+      if (r < 0.38) return { h: 18 + rnd() * 26, w: 13 + rnd() * 7, d: 12 + rnd() * 6, tower: false, gable: 0.14 }
+      return { h: 6.5 + rnd() * 10.5, w: 9.5 + rnd() * 6, d: 10.5 + rnd() * 7, tower: false, gable: 0.6 }
     }
     case 'sparseLow': {
       if (r < 0.1) return { h: 20 + rnd() * 26, w: 13 + rnd() * 6, d: 12 + rnd() * 6, tower: false, gable: 0.15 }
@@ -821,9 +924,17 @@ export function buildFarCity(parent: T.Group): FarCityStats {
   for (const [cx, cz, w, d, ry, hex] of patches) {
     ground.ellipse(cx, groundY - 0.27, cz, w, d, ry, new T.Color(hex), 36)
   }
-  ground.ellipse(-622, groundY - 0.26, 622, 338, 308, 0.18, new T.Color(0x6f9a5c), 40) // Thanh Da green
-  for (const p of PARKS) {
-    ground.ellipse(p.cx, groundY + 0.02, p.cz, p.rx, p.rz, p.ry, new T.Color(0x4e7d3e), 26)
+  ground.ellipse(-622, groundY - 0.26, 622, 338, 308, 0.18, new T.Color(0x74955f), 40) // Thanh Da green
+  // Urban tint over the dense south of the peninsula (cu xa + townhouses),
+  // garden tint over Thao Dien; distinct heights avoid coplanar fighting
+  ground.ellipse(-620, groundY - 0.24, 480, 250, 150, 0.18, new T.Color(0x8b9078), 36)
+  ground.ellipse(110, groundY - 0.23, 710, 300, 250, 0.38, new T.Color(0x7c9468), 36)
+  ground.ellipse(780, groundY - 0.22, 40, 220, 170, 0.06, new T.Color(0x8b9480), 36) // An Khanh Duong so blocks
+  for (let i = 0; i < PARKS.length; i++) {
+    const p = PARKS[i]
+    // Descending micro-offsets: overlapping park ellipses must not fight,
+    // and every park stays below the road ribbons (groundY + 0.03)
+    ground.ellipse(p.cx, groundY + 0.02 - i * 0.0015, p.cz, p.rx, p.rz, p.ry, new T.Color(p.hex ?? 0x4e7d3e), 26)
   }
 
   // Water: river + canals above far ground, still below near-field banks.
@@ -831,6 +942,7 @@ export function buildFarCity(parent: T.Group): FarCityStats {
   const canalCol = new T.Color(0x39584a)
   for (const river of RIVERS) water.ribbon(river.pts, river.w, river.y ?? groundY - 1.35, waterCol)
   for (const canal of CANALS) water.ribbon(canal.pts, canal.w, canal.y ?? groundY + 0.05, canalCol)
+  for (const [cx, cz, rx, rz, ry] of PONDS) water.ellipse(cx, groundY + 0.045, cz, rx, rz, ry, canalCol, 24)
 
   // Roads + night glow centre/edge lines and streetlight dots.
   const asphalt = new T.Color(0x3c4045)
@@ -882,10 +994,21 @@ export function buildFarCity(parent: T.Group): FarCityStats {
         const x = zone.cx + ju * cos - jv * sin
         const z = zone.cz + ju * sin + jv * cos
         if (!isClear(x, z)) continue
+        // East of here the An Phu zone owns the blocks; the villa grid
+        // would double-build the same plots
+        if (zone.kind === 'villa' && x > 480) continue
         const blk = zoneBlock(zone.kind, rnd, x, z)
         const ry = zone.angle + (rnd() - 0.5) * 0.22 + (rnd() < 0.18 ? Math.PI / 2 : 0)
-        const wall = blk.tower ? pick(rnd, TOWER_WALLS, 0.05) : pick(rnd, WALLS)
-        const roof = blk.tower ? pick(rnd, [0x8b9297, 0x6e767d, 0xa7adb1], 0.05) : pick(rnd, ROOFS)
+        const wall = blk.tower
+          ? pick(rnd, TOWER_WALLS, 0.05)
+          : blk.slab
+            ? pick(rnd, [0xd8cfb8, 0xcbbfa5, 0xbfae94, 0xd3c6ae], 0.06) // weathered cu xa concrete
+            : pick(rnd, WALLS)
+        const roof = blk.tower
+          ? pick(rnd, [0x8b9297, 0x6e767d, 0xa7adb1], 0.05)
+          : blk.slab
+            ? pick(rnd, [0x7a7268, 0x8a8074, 0x6e6a62], 0.05)
+            : pick(rnd, ROOFS)
         const roofH = rnd() < blk.gable ? 1.7 + rnd() * 1.5 : 0
         buildings.building(x, z, blk.w, blk.d, blk.h, ry, wall, roof, roofH, Math.floor(rnd() * 4) * 0.25, Math.floor(rnd() * 4) * 0.25)
         buildingCount++
@@ -937,6 +1060,32 @@ export function buildFarCity(parent: T.Group): FarCityStats {
     towerCount++
   }
 
+  // Masteri Thao Dien + Vincom Mega Mall Thao Dien: five 41-45 storey
+  // towers on the north side of Vo Nguyen Giap with the low, wide mall
+  // block in front of them (same buildings bucket, no extra draw call).
+  {
+    const mallWall = new T.Color(0xe8e2d4)
+    const mallRoof = new T.Color(0x9aa0a2)
+    buildings.building(-104, 548, 62, 104, 20, 0.06, mallWall, mallRoof, 0, 0.25, 0)
+    buildings.building(-104, 548, 44, 78, 24.5, 0.06, mallWall, mallRoof, 0, 0.03, 0.97)
+    buildingCount++
+    const masteri: [number, number, number][] = [
+      [-176, 560, 136], // T1
+      [-176, 618, 144], // T2
+      [-138, 666, 140], // T3
+      [-184, 674, 148], // T4
+      [-104, 650, 142] // T5, beside the mall / An Phu station side
+    ]
+    for (const [x, z, h] of masteri) {
+      const wall = pick(rnd, TOWER_WALLS, 0.04)
+      const roof = new T.Color(0x7d848a)
+      buildings.building(x, z, 28, 23, h, 0.06, wall, roof, 0, 0, 0)
+      buildings.building(x, z, 16, 14, h + 6, 0.06, wall, roof, 0, 0, 0)
+      buildingCount++
+      towerCount++
+    }
+  }
+
   // Bridges: Thu Thiem (2008, Nguyen Huu Canh -> Mai Chi Tho) and
   // Ba Son (2022, Ton Duc Thang -> Thu Thiem, 113 m leaning pylon).
   cableStayed(bridgeConcrete, bridgeCables, glow, [338, -546], [586, -626], groundY + 9, 0.52, 82, 0, 21)
@@ -950,7 +1099,9 @@ export function buildFarCity(parent: T.Group): FarCityStats {
   for (const [cx, cz, dx, dz, w] of [
     [-43, -486, 0, -1, 27],
     [-482, -156, 1, 0.1, 18],
-    [-472, 4, 1, -0.1, 18]
+    [-472, 4, 1, -0.1, 18],
+    [-800, 150, -0.79, -0.62, 24], // Pham Van Dong over Rach Xuyen Tam
+    [-438, -188, -0.4, -1, 16] // Dinh Bo Linh over the Thi Nghe canal
   ] as [number, number, number, number, number][]) {
     const ll = Math.hypot(dx, dz)
     const ux = dx / ll
@@ -995,7 +1146,28 @@ export function buildFarCity(parent: T.Group): FarCityStats {
       const lz = Math.sin(a) * p.rz * rr
       const cos = Math.cos(p.ry)
       const sin = Math.sin(p.ry)
-      addTree(p.cx + lx * cos + lz * sin, p.cz - lx * sin + lz * cos, 6.5 + rnd() * 6)
+      const tx = p.cx + lx * cos + lz * sin
+      const tz = p.cz - lx * sin + lz * cos
+      if (onRoadOrWater(tx, tz)) continue
+      addTree(tx, tz, 6.5 + rnd() * 6)
+    }
+  }
+  // Cong vien da cau Sai Gon: lawn + shade trees on the east bridgehead,
+  // kept off Tran Nao and clear of the near-field Thao Dien towers
+  {
+    const n = Math.round(95 * treeDensity)
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2
+      const rr = Math.sqrt(rnd()) * 0.9
+      const tx = 178 + Math.cos(a) * 96 * rr
+      const tz = 322 + Math.sin(a) * 40 * rr
+      if (onRoadOrWater(tx, tz)) continue
+      addTree(tx, tz, 6.5 + rnd() * 6)
+    }
+    // Street trees in front of the Vincom Mega Mall block
+    for (let z = 508; z <= 688; z += 18) {
+      if (rnd() > treeDensity) continue
+      addTree(-58 + (rnd() - 0.5) * 4, z + (rnd() - 0.5) * 6, 6 + rnd() * 4)
     }
   }
   const bankTrees = (pts: Pt[], halfW: number, step: number) => {
@@ -1019,7 +1191,7 @@ export function buildFarCity(parent: T.Group): FarCityStats {
           const tx = x + (-dz / ll) * off
           const tz = z + (dx / ll) * off
           if (Math.hypot(tx, tz) > 985) continue
-          if (inPark(tx, tz)) continue
+          if (inPark(tx, tz) || inHandBuiltCluster(tx, tz) || onRoadOrWater(tx, tz)) continue
           addTree(tx, tz, 6 + rnd() * 6.5)
         }
       }
@@ -1029,13 +1201,29 @@ export function buildFarCity(parent: T.Group): FarCityStats {
   for (const canal of CANALS) bankTrees(canal.pts, canal.w / 2, 22)
   for (const road of ROADS) if (road.glow) bankTrees(road.pts, road.w / 2 + 2, 34)
   // scattered street trees inside districts (accept test keeps them off roads)
-  const scatter = Math.round(1500 * treeDensity)
+  const scatter = Math.round(1150 * treeDensity)
   for (let i = 0; i < scatter; i++) {
     const zone = ZONES[Math.floor(rnd() * ZONES.length)]
     const x = zone.cx + (rnd() - 0.5) * zone.halfW * 2
     const z = zone.cz + (rnd() - 0.5) * zone.halfD * 2
     if (!isClear(x, z, 2)) continue
     addTree(x, z, 5.5 + rnd() * 5.5)
+  }
+  // Garden trees: Thao Dien villas and the Thanh Da peninsula read from
+  // above as canopy first, roofs second
+  const gardenScatter: [number, number, number, number, number][] = [
+    // attempts, x0, x1, z0, z1
+    [420, -420, 460, 300, 980], // Thao Dien
+    [300, -940, -300, 360, 960] // Thanh Da / Binh Quoi
+  ]
+  for (const [attempts, x0, x1, z0, z1] of gardenScatter) {
+    const n = Math.round(attempts * treeDensity)
+    for (let i = 0; i < n; i++) {
+      const x = x0 + rnd() * (x1 - x0)
+      const z = z0 + rnd() * (z1 - z0)
+      if (!isClear(x, z, 2)) continue
+      addTree(x, z, 7 + rnd() * 6)
+    }
   }
 
   // Materials. exteriorEmissive routes night gain through the existing
