@@ -252,15 +252,9 @@ function paintBayWindow(
   const panes = isOffice ? 3 : 2
   const span = (w - 8) / panes
   const glassGrad = c.createLinearGradient(0, y + 6, 0, y + h - 6)
-  if (lit) {
-    glassGrad.addColorStop(0, '#ffd9a0')
-    glassGrad.addColorStop(0.45, '#e8a864')
-    glassGrad.addColorStop(1, '#58412b')
-  } else {
-    glassGrad.addColorStop(0, style === 3 ? '#2c4c63' : style === 4 ? '#4b453e' : '#2d4554')
-    glassGrad.addColorStop(0.52, style === 3 ? '#5e88a3' : style === 4 ? '#7c756c' : '#567485')
-    glassGrad.addColorStop(1, '#18242b')
-  }
+  glassGrad.addColorStop(0, style === 3 ? '#7fa6bd' : style === 4 ? '#9a948a' : '#86a7b8')
+  glassGrad.addColorStop(0.52, style === 3 ? '#a8c4d4' : style === 4 ? '#b8b2a6' : '#aec6d2')
+  glassGrad.addColorStop(1, '#5d7d8f')
 
   for (let k = 0; k < panes; k++) {
     const px = x + 6 + k * span
@@ -292,7 +286,7 @@ function paintBayWindow(
       c.fillStyle = 'rgba(22, 33, 38, 0.28)'
       c.fillRect(px + sx, y + h - 6 - rise, Math.min(14, pw - sx), rise)
     }
-    c.fillStyle = 'rgba(255, 174, 102, 0.16)'
+    c.fillStyle = 'rgba(255, 255, 255, 0.14)'
     c.fillRect(px, y + h * 0.5, pw, h * 0.16)
 
     if (k > 0) {

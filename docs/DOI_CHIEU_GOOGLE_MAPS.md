@@ -338,3 +338,23 @@ Giới hạn: chưa soi mắt runtime trên máy GPU thật; điểm nối nhà 
 với dãy nhà phố dựng tay và mép Vinhomes/Pearl Plaza cần anh chụp toàn
 cảnh 0–300 m đối chiếu vệ tinh để QA lớp đầu trước khi chuẩn hoá tiếp
 lớp 300 m–1 km.
+
+## 9. Lớp quanh ga theo ảnh anh chụp 19/12 tối (khúc bắc–tây ga)
+
+Ảnh toàn cảnh anh gửi: mảng cát trống lớn, công viên xanh phẳng ít cây,
+tháp đen cửa sổ sáng đèn, nhà lấp đầy thưa ở mép. Đối chiếu dữ liệu:
+
+- **Mảng trống ngoài đời là khu dân cư nhà phố dày đặc** Tân Cảng–Bình
+  Thạnh (Nguyễn Văn Thương, Xô Viết Nghệ Tĩnh, Đinh Bộ Lĩnh) — OSM chỉ
+  gắn thẻ khoảng 30 footprint mỗi ô 200 m ở đây trong khi vệ tinh là
+  nhà san sát, và nhà lấp đầy procedural trước đây chỉ phủ tới 330 m.
+  Đã mở vùng lấp đầy lớp 300 m–1,2 km phía bắc/tây (trần 4.300 nhà
+  desktop / 1.700 điện thoại), mặt đất tông đô thị sẫm hơn, ô mịn 16 m
+  tới 1.150 m. Vị trí từng căn lấp đầy vẫn là procedural theo mật độ,
+  chưa khớp từng nhà trên vệ tinh.
+- **Công viên:** lỗi đếm cây theo tổng toàn cục khiến các công viên sau
+  gần như không có cây. Đã sửa đếm theo từng công viên, mật độ cây tán
+  + cây tầng dưới, lối đi bộ cắt qua công viên lớn, tông cỏ đa dạng.
+- **Tháp/nhà ban ngày:** kính vẽ cứng màu vàng sáng vào albedo và mặt
+  tiền tháp tối. Đã đổi kính ban ngày xanh xám phản chiếu, đèn vàng chỉ
+  còn ở lớp phát sáng ban đêm, mặt tiền tháp tông sáng tự nhiên.

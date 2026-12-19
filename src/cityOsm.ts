@@ -313,7 +313,7 @@ function facadeTextures(rnd: () => number): { map: T.CanvasTexture; emissiveMap:
   night.width = S; night.height = S
   const dc = day.getContext('2d')!
   const nc = night.getContext('2d')!
-  dc.fillStyle = '#d7dbdc'
+  dc.fillStyle = '#e9edee'
   dc.fillRect(0, 0, S, S)
   nc.fillStyle = '#000000'
   nc.fillRect(0, 0, S, S)
@@ -329,11 +329,11 @@ function facadeTextures(rnd: () => number): { map: T.CanvasTexture; emissiveMap:
       const w = cw * 0.56
       const h = ch * 0.58
       const lit = rnd()
-      dc.fillStyle = lit < 0.42 ? '#5d6d76' : lit < 0.62 ? '#7d8b90' : '#46545e'
+      dc.fillStyle = lit < 0.34 ? '#8fa8b5' : lit < 0.58 ? '#aebfc7' : lit < 0.8 ? '#728b99' : '#5d7484'
       dc.fillRect(x, y, w, h)
       dc.fillStyle = 'rgba(255,255,255,0.35)'
       dc.fillRect(x, y, w, 3)
-      if (lit < 0.46) {
+      if (lit < 0.3) {
         nc.fillStyle = rnd() < 0.78 ? '#ffb45e' : '#bcd8ff'
         nc.globalAlpha = 0.55 + rnd() * 0.45
         nc.fillRect(x, y, w, h)
@@ -354,7 +354,7 @@ function facadeTextures(rnd: () => number): { map: T.CanvasTexture; emissiveMap:
 
 const WALLS = [0xf2ead8, 0xe8e2d4, 0xdfe5e6, 0xf0d9a8, 0xe6c9b8, 0xc9d6dd, 0xd8cfc0, 0xe9eef0, 0xdcc7a0, 0xc4cdd2]
 const ROOFS = [0x9a3b2e, 0xb0503c, 0xa85a3c, 0x8a4438, 0xc06a4a, 0x6b7178, 0x565d63, 0x7d8489, 0x33566e, 0x2c4a63, 0x46657a, 0x3f6350, 0x527a5c, 0x9aa0a2, 0xb8b0a0, 0xd8d2c4, 0x7a4a3a, 0x8c6a4a]
-const TOWER_WALLS = [0xb9c9d4, 0xd7dde0, 0xc7d3da, 0xe3ddcf, 0xaebfca, 0xd0d8dc]
+const TOWER_WALLS = [0xd6e2e8, 0xeef1f2, 0xe2ebef, 0xf2ecdd, 0xc9d9e2, 0xe8edef]
 const LEAVES = [0x3e7a34, 0x4c8a3a, 0x356b2e, 0x5b9a44, 0x2f6128]
 
 function pickSeed(seed: number, hexes: number[]): T.Color {
@@ -416,8 +416,8 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
   // view reads as city blocks, not an empty sand disc. Radius layers:
   // fine 16 m cells inside 700 m (above the hand-field paving), 64 m
   // cells out to 5.25 km. Deterministic hash per cell, no imagery copied.
-  const GROUND_TONES = [0x8f8a7c, 0x9a9584, 0x84806f, 0xa39a86, 0x7d8471,
-    0x6f7f5e, 0x96876f, 0x8a8d84, 0xa8a294, 0x7a7f74]
+  const GROUND_TONES = [0x7e7a6e, 0x8a8574, 0x74705f, 0x918876, 0x6d7563,
+    0x5f7052, 0x857662, 0x7a7d74, 0x97907e, 0x6b7065]
   const cellHash = (i: number, j: number) => {
     let h = (i * 374761393 + j * 668265263) | 0
     h = (h ^ (h >> 13)) * 1274126177
@@ -443,19 +443,20 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
     }
   }
   patchGrid(low ? 96 : 64, 5250, groundY - 0.62)
-  patchGrid(16, 700, groundY - 0.015)
+  patchGrid(16, 1150, groundY - 0.015)
 
   const waterCol = new T.Color(0x2f4f42)
   for (const w of data.water) {
     const pts = ptsOf(w, 0)
     if (pts.length >= 3) water.flatPoly(pts, groundY - 1.35, waterCol)
   }
-  const parkCol = new T.Color(0x4e7d3e)
+  const PARK_TONES = [0x4e7d3e, 0x598a44, 0x43703a, 0x63944c, 0x527f46]
   const parkPolys: [number, number][][] = []
+  let parkSeed = 0
   for (const p of data.parks) {
     const pts = ptsOf(p, 0)
     if (pts.length >= 3) {
-      parks.flatPoly(pts, groundY - 0.12, parkCol)
+      parks.flatPoly(pts, groundY - 0.12, pickSeed(parkSeed++ * 7, PARK_TONES))
       parkPolys.push(pts)
     }
   }
@@ -639,12 +640,12 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       if (pts.length < 3) continue
       const cx = pts.reduce((s2, p2) => s2 + p2[0], 0) / pts.length
       const cz = pts.reduce((s2, p2) => s2 + p2[1], 0) / pts.length
-      if (Math.hypot(cx, cz) < 900) put(cx, cz)
+      if (Math.hypot(cx, cz) < 1500) put(cx, cz)
     }
     for (const r of data.roads) {
       const pts = ptsOf(r, 3)
       for (let i = 0; i < pts.length; i++) {
-        if (Math.hypot(pts[i][0], pts[i][1]) < 900) put(pts[i][0], pts[i][1])
+        if (Math.hypot(pts[i][0], pts[i][1]) < 1500) put(pts[i][0], pts[i][1])
         if (i > 0) {
           const [ax, az] = pts[i - 1]
           const [bx, bz] = pts[i]
@@ -652,7 +653,7 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
           for (let k = 1; k < steps; k++) {
             const x = ax + (bx - ax) * k / steps
             const z = az + (bz - az) * k / steps
-            if (Math.hypot(x, z) < 900) put(x, z)
+            if (Math.hypot(x, z) < 1500) put(x, z)
           }
         }
       }
@@ -679,9 +680,16 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       [-300, -70, 262, 430, 12, 0.7],        // Thao Dien bank west
       [40, 330, 262, 430, 13, 0.55],         // Thao Dien bank east
       [90, 310, -60, 100, 17, 0.4],          // Vinhomes villa edge (sparse)
-      [-330, -140, -700, -430, 13, 0.75]     // 300 m-1 km west layer
+      [-330, -140, -700, -430, 13, 0.75],    // 300 m-1 km west layer
+      // 300 m-1.2 km ring: Binh Thanh / Tan Cang shophouse fabric north
+      // and west (OSM tags only ~30 buildings per 200 m cell here while
+      // satellite reference is dense housing), sparser toward the river.
+      [-950, -330, -750, 120, 12.5, 0.88],   // Binh Thanh north-west
+      [-700, -330, 120, 430, 14, 0.6],       // north-east toward river
+      [-330, -70, -950, -560, 12.5, 0.85],   // west toward Van Thanh
+      [-950, -500, -1200, -750, 15, 0.7]     // far west layer edge
     ]
-    const cap = low ? 850 : 1900
+    const cap = low ? 1700 : 4300
     let placed = 0
     for (const [x0, x1, z0, z1, spacing, density] of ZONES) {
       for (let gx = x0; gx < x1 && placed < cap; gx += spacing) {
@@ -724,7 +732,7 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
 
   // Trees in parks (point-in-polygon scatter) and along major roads.
   const trunk = new T.Color(0x5b4636)
-  const treeCap = low ? 2600 : 5200
+  const treeCap = low ? 3400 : 7500
   let treeCount = 0
   const inPoly = (x: number, z: number, pts: [number, number][]) => {
     let inside = false
@@ -735,6 +743,7 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
     }
     return inside
   }
+  const pathCol = new T.Color(0xb8b0a0)
   for (const pts of parkPolys) {
     if (treeCount >= treeCap) break
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
@@ -743,20 +752,56 @@ export async function buildOsmCity(parent: T.Group): Promise<OsmCityStats> {
       minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z)
     }
     const area = (maxX - minX) * (maxZ - minZ)
-    const want = Math.min(420, Math.round(area / 900))
-    for (let i = 0; i < want * 2 && treeCount < treeCap; i++) {
+    const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2
+    const distC = Math.hypot(cx, cz)
+    // Walking paths through larger parks: two crossing ribbons sampled
+    // inside the polygon so they never spill onto streets.
+    if (area > 6000 && distC < 1600) {
+      for (const ang of [0.4, 1.9]) {
+        const dx = Math.cos(ang), dz = Math.sin(ang)
+        const span = Math.hypot(maxX - minX, maxZ - minZ) / 2
+        let run: [number, number][] = []
+        const flush = () => {
+          if (run.length > 1) parks.ribbon(run, 3.2, groundY - 0.04, pathCol)
+          run = []
+        }
+        for (let t = -span; t <= span; t += 8) {
+          const x = cx + dx * t, z = cz + dz * t
+          if (inPoly(x, z, pts)) run.push([x, z]); else flush()
+        }
+        flush()
+      }
+    }
+    // Dense multi-layer canopy: one tree per ~260 m2 near the station,
+    // thinning with distance; per-park count (the old loop broke after
+    // the first park because it tested the global treeCount).
+    const density = distC < 700 ? 260 : distC < 1600 ? 520 : 1100
+    const want = Math.min(low ? 260 : 520, Math.round(area / density))
+    let placedHere = 0
+    for (let i = 0; i < want * 3 && placedHere < want && treeCount < treeCap; i++) {
       const x = minX + rnd() * (maxX - minX)
       const z = minZ + rnd() * (maxZ - minZ)
       if (!inPoly(x, z, pts)) continue
-      trees.tree(x, z, 6.5 + rnd() * 6, trunk, pickSeed(treeCount * 13, LEAVES), rnd)
+      const h = 6.5 + rnd() * 6.5
+      trees.tree(x, z, h, trunk, pickSeed(treeCount * 13, LEAVES), rnd)
       treeCount++
-      if (i >= want && treeCount > 0) break
+      placedHere++
+      // Under-storey shrub/small tree beside roughly half the canopy trees.
+      if (rnd() < 0.5 && treeCount < treeCap) {
+        const sx = x + (rnd() - 0.5) * 7
+        const sz = z + (rnd() - 0.5) * 7
+        if (inPoly(sx, sz, pts)) {
+          trees.tree(sx, sz, 3 + rnd() * 2.5, trunk,
+            pickSeed(treeCount * 17, LEAVES), rnd)
+          treeCount++
+        }
+      }
     }
   }
 
   const { map, emissiveMap } = facadeTextures(rnd)
   const buildingMat = new T.MeshStandardMaterial({
-    map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.55,
+    map, emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.4,
     vertexColors: true, roughness: 0.86, metalness: 0.04
   })
   buildingMat.userData = { exteriorEmissive: true, cityFacade: true, noAtlas: true, farCity: 'buildings' }
